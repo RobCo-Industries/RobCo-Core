@@ -184,8 +184,21 @@ def test_licence_not_mit(tmp_path):
 def test_licence_leaves_a_path_out(tmp_path):
     doc = good_doc()
     doc["licences"] = [{"paths": ["holotape-c", "LICENSES"], "spdx": "MIT"}]
-    assert_fails(write(tmp_path, doc=doc),
-                 "sdk.json: licences covers no prefix of templates.json")
+    assert_fails(write(tmp_path, doc=doc), "sdk.json: licences: no prefix covers templates.json")
+
+
+@pytest.mark.parametrize("licences,text", [
+    ([{"paths": [""], "spdx": "MIT AND LicenseRef-X"}],
+     "licences is not MIT for every path of a templates package"),
+    ([{"paths": [""], "spdx": "MIT"}, {"paths": ["holotape-c/src"], "spdx": "GPL-3.0-only"}],
+     "licences[1]: GPL-3.0-only is a GPL licence"),
+    ([{"paths": ["holotape"], "spdx": "MIT"}, {"paths": [""], "spdx": "MIT"}],
+     "licences: the prefix 'holotape' covers no path of files"),
+])
+def test_templates_licence_rules(tmp_path, licences, text):
+    doc = good_doc()
+    doc["licences"] = licences
+    assert_fails(write(tmp_path, doc=doc), f"sdk.json: {text}")
 
 
 def test_licence_per_prefix_passes(tmp_path):

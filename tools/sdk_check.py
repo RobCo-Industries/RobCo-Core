@@ -38,6 +38,8 @@ FIRMWARE_FILES = ("bootcode.bin", "start.elf", "fixup.dat")
 FIRMWARE_REPO = "raspberrypi/firmware"
 # SDK_PACKAGE.md "Layout of pipos": every file but sdk.json and the headers.
 LAYOUT = (
+    "LICENSES/LicenseRef-FatFs.txt",
+    "LICENSES/LicenseRef-Fixedsys-Excelsior.txt",
     "LICENSES/MIT.txt",
     "boot.json",
     "boot/PIPOS.CFG",
@@ -302,12 +304,84 @@ class Kind:
         self.built_from, self.licences, self.layout = built_from, licences, layout
 
 
-def pipos_licences(lic, paths):
-    # "What a package must never contain": no file under the GPL in pipos.
-    # The check reads what sdk.json declares; it cannot read the licence of
-    # a file's bytes.
-    if any("GPL" in e["spdx"].upper() for e in lic):
-        return "licences names a GPL licence, and pipos holds no file under the GPL"
+# SDK_PACKAGE.md "Licences". An identifier is 1 to 64 of these characters.
+# The checker cannot hold one to the SPDX list, which it does not carry.
+SPDX_ID_RE = re.compile(r"[A-Za-z0-9.+-]{1,64}")
+AND = " AND "
+# "What a package must never contain": the identifiers of the GPL family,
+# by prefix and in any case.
+GPL_PREFIXES = ("gpl", "lgpl", "agpl")
+
+
+def covers(prefix, path):
+    """A prefix covers the path itself and every path under it as a folder."""
+    return prefix == "" or path == prefix or path.startswith(prefix + "/")
+
+
+def as_set(lic):
+    """A licences list as a set of (prefixes, identifiers), each a set."""
+    return {(frozenset(e["paths"]), frozenset(e["spdx"].split(AND))) for e in lic}
+
+
+def check_licences(lic, paths, kind, fail):
+    """SDK_PACKAGE.md "Licences": the form of the list, its prefixes, its
+    expressions and their texts, then the list of the kind. `paths` are the
+    paths of files, or None when files cannot be read. The check reads what
+    sdk.json states. It cannot read the licence of a file's bytes."""
+    if not is_list(lic) or not lic or not all(
+            is_dict(e) and is_str(e.get("spdx")) and is_list(e.get("paths"))
+            and e["paths"] and all(is_str(q) for q in e["paths"]) for e in lic):
+        fail("sdk.json: licences is not a list of paths and spdx")
+        return
+    seen, named = [], []
+    for i, e in enumerate(lic):
+        for q in e["paths"]:
+            why = "ends with /" if q.endswith("/") else plain_path_problem(q) if q else None
+            if why:
+                fail(f"sdk.json: licences: the prefix {q!r} {why}")
+            elif q in seen:
+                fail(f"sdk.json: licences: the prefix {q!r} comes twice")
+            elif paths is not None and not any(covers(q, p) for p in paths):
+                fail(f"sdk.json: licences: the prefix {q!r} covers no path of files")
+            seen.append(q)
+        ids = e["spdx"].split(AND)
+        if not all(SPDX_ID_RE.fullmatch(x) for x in ids):
+            fail(f"sdk.json: licences[{i}]: spdx {e['spdx']!r} is not one or more "
+                 "identifiers joined by ' AND '")
+            continue
+        for x in dict.fromkeys(x for x in ids if ids.count(x) > 1):
+            fail(f"sdk.json: licences[{i}]: spdx names {x} twice")
+        for x in ids:
+            if fold(x).startswith(GPL_PREFIXES):
+                fail(f"sdk.json: licences[{i}]: {x} is a GPL licence, and no file of a "
+                     "package that a tape links is under the GPL")
+            if x not in named:
+                named.append(x)
+    if paths is not None:
+        for p in paths:
+            if not any(covers(q, p) for q in seen):
+                fail(f"sdk.json: licences: no prefix covers {p}")
+        for x in named:
+            text = f"LICENSES/{x}.txt"
+            if text not in paths:
+                fail(f"sdk.json: licences: names {x}, and files lists no {text}")
+    if kind:
+        why = kind.licences(lic)
+        if why:
+            fail(f"sdk.json: {why}")
+
+
+# SDK_PACKAGE.md "Licences of pipos", compared as sets.
+PIPOS_LICENCES = [
+    {"paths": [""], "spdx": "MIT"},
+    {"paths": ["boot/PIPOS.IMG", "boot/pipos.elf"],
+     "spdx": "MIT AND LicenseRef-FatFs AND LicenseRef-Fixedsys-Excelsior"},
+]
+
+
+def pipos_licences(lic):
+    if len(lic) != len(PIPOS_LICENCES) or as_set(lic) != as_set(PIPOS_LICENCES):
+        return "licences is not the list of \"Licences of pipos\" in SDK_PACKAGE.md"
     return None
 
 
@@ -438,32 +512,13 @@ def check_manifest(doc, fail, forced=None):
                 or not all(is_str(f.get("sha256")) and HEX64.fullmatch(f["sha256"])
                            for f in fw["files"]):
             fail("sdk.json: firmware is not the pins of bootcode.bin, start.elf and fixup.dat")
-    lic = doc.get("licences")
-    lic_ok = is_list(lic) and lic and all(
-        is_dict(e) and is_str(e.get("spdx")) and e["spdx"]
-        and is_list(e.get("paths")) and all(is_str(p) for p in e["paths"])
-        for e in lic)
-    if not lic_ok:
-        fail("sdk.json: licences is not a list of paths and spdx")
-    else:
-        for e in lic:
-            for q in e["paths"]:
-                why = plain_path_problem(q) if q else None
-                if why:
-                    fail(f"sdk.json: licences: the prefix {q!r} {why}")
     files = doc.get("files")
+    paths = [e["path"] for e in files if is_dict(e) and is_str(e.get("path"))] \
+        if is_list(files) else None
+    check_licences(doc.get("licences"), paths, kind, fail)
     if not is_list(files):
-        if lic_ok and kind:
-            why = kind.licences(lic, [])
-            if why:
-                fail(f"sdk.json: {why}")
         fail("sdk.json: files is not an array")
         return None, kind
-    if lic_ok and kind:
-        why = kind.licences(lic, [e["path"] for e in files
-                                  if is_dict(e) and is_str(e.get("path"))])
-        if why:
-            fail(f"sdk.json: {why}")
     out, prev = {}, None
     for i, e in enumerate(files):
         if not is_dict(e) or not is_str(e.get("path")) \
@@ -521,13 +576,10 @@ HOLOTAPE_C_BYTES = {
 }
 
 
-def templates_licences(lic, paths):
-    """SDK_PACKAGE.md "The templates package": MIT for every path."""
+def templates_licences(lic):
+    """SDK_PACKAGE.md "The templates package": MIT in every entry."""
     if any(e["spdx"] != "MIT" for e in lic):
         return "licences is not MIT for every path of a templates package"
-    for p in paths:
-        if not any(p.startswith(q) for e in lic for q in e["paths"]):
-            return f"licences covers no prefix of {p}, and templates is MIT for every path"
     return None
 
 

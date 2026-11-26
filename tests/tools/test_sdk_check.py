@@ -7,6 +7,7 @@ tools/sdk_package.py build writes for the same files.
 """
 
 import contextlib
+import copy
 import hashlib
 import io
 import json
@@ -60,7 +61,8 @@ FIRMWARE = {
 
 @pytest.fixture
 def package(tmp_path):
-    """A good pipos-1.4.0.zip of stand-in files, as build writes it."""
+    """A good pipos-1.4.0.zip of stand-in files, with the licences list and
+    the three licence texts of SDK_PACKAGE.md "Licences of pipos"."""
     data = {p: f"content of {p}\n".encode() for p in layout_paths()}
     order = sorted(data, key=str.encode)
     doc = {
@@ -75,7 +77,7 @@ def package(tmp_path):
         "tools": [{"name": "gcc", "version": "15.2.1-1.1"},
                   {"name": "qemu", "version": "10.1.2"}],
         "firmware": FIRMWARE,
-        "licences": [{"paths": [""], "spdx": "MIT"}],
+        "licences": copy.deepcopy(pkg.PIPOS_LICENCES),
         "files": [{"path": p, "size": len(data[p]),
                    "sha256": hashlib.sha256(data[p]).hexdigest()} for p in order],
     }
@@ -149,7 +151,7 @@ def assert_fails(path, text, *forbid, users=()):
 def test_good_package_passes(package):
     status, out = check(package, FORBID)
     assert status == 0, out
-    assert out == f"ok: {package}: 25 files, every rule holds\n"
+    assert out == f"ok: {package}: 27 files, every rule holds\n"
 
 
 def test_runs_as_a_program(package):
@@ -406,13 +408,90 @@ def test_no_pipos_h(package):
     assert_fails(package, "include/pipos/pipos.h: the pipos layout has no file of this name")
 
 
-@pytest.mark.parametrize("spdx", ["GPL-2.0-only", "MIT OR GPL-3.0-or-later", "LGPL-2.1"])
-def test_licences_name_no_gpl(package, spdx):
-    items = entries(package)
+def test_old_licence_list_fails(package):
+    # The list Pip-OS writes today: MIT alone.
+    edit(package, lambda d: d.update(licences=[{"paths": [""], "spdx": "MIT"}]))
+    assert_fails(package, 'sdk.json: licences is not the list of "Licences of pipos"')
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d["licences"].reverse(),
+    lambda d: d["licences"][1]["paths"].reverse(),
+    lambda d: d["licences"][1].update(
+        spdx="LicenseRef-Fixedsys-Excelsior AND MIT AND LicenseRef-FatFs"),
+], ids=["entries", "paths", "identifiers"])
+def test_pipos_licences_compare_as_sets(package, change):
+    status, out = check(edit(package, change))
+    assert status == 0, out
+
+
+def set_licence(i, **kw):
+    return lambda d: d["licences"][i].update(**kw)
+
+
+LICENCE_ROWS = [
+    ("prefix ends with /", set_licence(1, paths=["boot/PIPOS.IMG", "boot/"]),
+     "licences: the prefix 'boot/' ends with /"),
+    ("prefix twice in one entry", set_licence(1, paths=["boot/PIPOS.IMG", "boot/PIPOS.IMG"]),
+     "licences: the prefix 'boot/PIPOS.IMG' comes twice"),
+    ("prefix twice in the list", set_licence(1, paths=["", "boot/pipos.elf"]),
+     "licences: the prefix '' comes twice"),
+    ("prefix covers nothing", set_licence(1, paths=["boot/PIPOS.IMG", "boot/pipos"]),
+     "licences: the prefix 'boot/pipos' covers no path of files"),
+    ("prefix of a name only", set_licence(1, paths=["boot/PIPOS.IMG", "boot/pipos.el"]),
+     "licences: the prefix 'boot/pipos.el' covers no path of files"),
+    ("a file no prefix covers", set_licence(0, paths=["boot", "include", "lib", "LICENSES",
+                                                      "boot.json", "flags.json"]),
+     "licences: no prefix covers docs/API.md"),
+    ("OR", set_licence(0, spdx="MIT OR Apache-2.0"),
+     "licences[0]: spdx 'MIT OR Apache-2.0' is not one or more identifiers"),
+    ("and in lower case", set_licence(0, spdx="MIT and X"), "licences[0]: spdx 'MIT and X'"),
+    ("two spaces", set_licence(0, spdx="MIT  AND X"), "licences[0]: spdx 'MIT  AND X'"),
+    ("AND at the end", set_licence(0, spdx="MIT AND"), "licences[0]: spdx 'MIT AND'"),
+    ("parentheses", set_licence(0, spdx="(MIT)"), "licences[0]: spdx '(MIT)'"),
+    ("WITH", set_licence(0, spdx="GPL-3.0 WITH GCC-exception-3.1"), "licences[0]: spdx"),
+    ("empty", set_licence(0, spdx=""), "licences[0]: spdx ''"),
+    ("identifier 65", set_licence(0, spdx="L" * 65), "licences[0]: spdx"),
+    ("identifier twice", set_licence(0, spdx="MIT AND MIT"), "licences[0]: spdx names MIT twice"),
+    ("no text", set_licence(0, spdx="MIT AND LicenseRef-Other"),
+     "licences: names LicenseRef-Other, and files lists no LICENSES/LicenseRef-Other.txt"),
+    ("GPL", set_licence(1, spdx="GPL-2.0-only"),
+     "licences[1]: GPL-2.0-only is a GPL licence"),
+    ("LGPL", set_licence(1, spdx="MIT AND LGPL-2.1"), "licences[1]: LGPL-2.1 is a GPL licence"),
+    ("AGPL", set_licence(1, spdx="AGPL-3.0-or-later"),
+     "licences[1]: AGPL-3.0-or-later is a GPL licence"),
+    ("gpl in lower case", set_licence(1, spdx="gpl-2.0"), "licences[1]: gpl-2.0 is a GPL"),
+    ("pipos list differs", set_licence(1, spdx="MIT AND LicenseRef-FatFs"),
+     'licences is not the list of "Licences of pipos"'),
+    ("pipos list has one more entry",
+     lambda d: d["licences"].append({"paths": ["lib"], "spdx": "MIT"}),
+     'licences is not the list of "Licences of pipos"'),
+    ("no paths", set_licence(1, paths=[]), "licences is not a list of paths and spdx"),
+]
+
+
+@pytest.mark.parametrize("change,text", [(c, t) for _, c, t in LICENCE_ROWS],
+                         ids=[n for n, _, _ in LICENCE_ROWS])
+def test_licence_rules(package, change, text):
+    assert_fails(edit(package, change), f"FAIL: sdk.json: {text}")
+
+
+@pytest.mark.parametrize("prefix,path,ok", [
+    ("", "a/b", True), ("lib", "lib", True), ("lib", "lib/libpip.a", True),
+    ("lib", "libs/x", False), ("lib", "library.h", False), ("lib/a", "lib", False),
+])
+def test_prefix_covers_whole_files_and_folders(prefix, path, ok):
+    assert pkg.covers(prefix, path) == ok
+
+
+def test_licence_text_must_be_listed(package):
+    items = [(i, d) for i, d in entries(package)
+             if i.filename != "LICENSES/LicenseRef-FatFs.txt"]
     doc = manifest(items)
-    doc["licences"].append({"paths": ["boot/"], "spdx": spdx})
+    doc["files"] = [f for f in doc["files"] if f["path"] != "LICENSES/LicenseRef-FatFs.txt"]
     rewrite(package, set_manifest(items, doc))
-    assert_fails(package, "sdk.json: licences names a GPL licence")
+    assert_fails(package, "sdk.json: licences: names LicenseRef-FatFs, and files lists no "
+                 "LICENSES/LicenseRef-FatFs.txt")
 
 
 def test_absolute_name(package):
@@ -495,6 +574,7 @@ def test_new_header_is_allowed(package):
     ("built_from", [{"repo": "Pip-OS", "commit": "ABC"}], "built_from is not"),
     ("requires", {}, "requires is not an array"),
     ("licences", [], "licences is not"),
+    ("licences", [{"paths": [""], "spdx": "MIT"}], "licences is not the list"),
     ("firmware", {"repo": "raspberrypi/firmware"}, "firmware is not"),
 ])
 def test_manifest_breaks(package, field, value, text):
