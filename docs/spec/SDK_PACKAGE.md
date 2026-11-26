@@ -133,7 +133,7 @@ State: RobCo-Studio and the checker refuse `COM1` to `COM9` and `LPT1` to `LPT9`
 
 Two names differ only in case when they are not the same bytes, and become the same bytes once every letter from `A` to `Z` is replaced by its lower case letter. No other character changes. The comparison uses no locale, no normalization and no table of the Unicode Standard. So `README` and `Readme` differ only in case.
 
-Where a Studio spec compares a name "in any case", "without case" or "in lower case", it means this comparison.
+Where a Studio spec compares a name "in any case", "without case" or "in lower case", it uses the same mapping: two texts are equal when they become the same bytes.
 
 Only plain names are compared in pairs. They hold no letter but `A` to `Z` and `a` to `z`, so the comparison finds every pair that a file system could fold into one.
 
@@ -152,7 +152,7 @@ State: RobCo-Studio and the checker compare with the full case mappings of the U
 
 #### Names in a project
 
-A package, a template and an index land on disks that their builder never saw, so their names must be safe on every file system at once. A person's files already sit on that person's disk. No file system holds two names that it takes for one, so two files of a project cannot collide where they are. A project still has a name rule, for another reason: the names that a build reads decide the bytes of the tape.
+A package, a template and an index land on disks that their builder never saw, so the builder must give them names that are safe on every file system at once. A person's files already sit on that person's disk. No file system holds two names that it takes for one, so two files of a project cannot collide where they are. A project still has a name rule, for another reason: the names that a build reads decide the bytes of the tape.
 
 | Name | Rule | Reason |
 |---|---|---|
@@ -161,7 +161,7 @@ A package, a template and an index land on disks that their builder never saw, s
 | `project.name` | The form of [Name rules](./STUDIO_PROJECT.md#name-rules). Every such name is a plain name. | It is the 8.3 stem of the tape on a card |
 | A scenario name and a golden name | The forms of [Scenario files](./STUDIO_CLI.md#scenario-files). Every such name is a plain name, and its file is spelled as its folder holds it. | A test that runs on one system runs on every system |
 | A name that a template substitutes | `@NAME@` becomes `project.name`, and the path of a template file holds no token, by [Tokens](#tokens) | A new project starts with plain names only |
-| The folders above the project root | Valid Unicode text, by [The project folder](./STUDIO_CLI.md#the-project-folder). No rule on characters. | No name of them reaches the tape |
+| The project root and the folders above it | Valid Unicode text, by [The project folder](./STUDIO_CLI.md#the-project-folder). No rule on characters. | No name of them reaches the tape |
 | Every other file of the project, such as a header, a note or an asset | No rule. The tool never names one. | The compiler opens a header by the text of its `#include` line |
 
 Spelled as its folder holds it means that the name equals, byte for byte, the name that a listing of the folder gives. The tool compares the two itself. It does not go by whether the file opens, since a file system that folds case opens `Draw.c` for `draw.c`.
