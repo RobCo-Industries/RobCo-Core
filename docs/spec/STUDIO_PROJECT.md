@@ -71,20 +71,47 @@ Every path in the manifest follows these rules. Rules 1 to 4 are about the text 
 | 1. Relative | It is relative to the project root. It does not start with `/` or a drive letter. | `manifest: path` |
 | 2. Separator | It uses `/` on every system. It holds no `\`. | `manifest: path` |
 | 3. Components | It has no empty component, no `.` and no `..` component | `manifest: path` |
-| 4. Plain names | Every component is a [plain name](./SDK_PACKAGE.md#plain-names): only `A` to `Z`, `a` to `z`, `0` to `9`, `.`, `_`, `-` and `+`, no dot at the end, and no device name such as `CON`, `NUL` or `aux.c`, compared without case. So a path holds no space and nothing outside ASCII. In a source pattern, a `*` in the last component is the wildcard and is set aside for this rule. | `manifest: path` |
+| 4. Plain names | Every component is a [plain name](./SDK_PACKAGE.md#plain-names): only `A` to `Z`, `a` to `z`, `0` to `9`, `.`, `_`, `-` and `+`, no dot at the end, and no device name such as `CON`, `NUL` or `aux.c`, compared without case. So a path holds no space and nothing outside ASCII. In a source pattern, a `*` in the last component is the wildcard, and the table below says how this rule reads it. | `manifest: path` |
 | 5. Inside the root | It names a file inside the project root. A symbolic link that stays inside the root is followed. One that leads outside, and a link loop, are refused. | `manifest: path` |
 | 6. Spelling | Every component spells its file or folder as the folder above it holds it, byte for byte, by [Names in a project](./SDK_PACKAGE.md#names-in-a-project). A name that differs only in case names nothing, also on a file system that would open the file anyway. | The error of a missing file: `manifest: icon` for the icon, `manifest: sources` for a source |
 | 7. A regular file | It names a regular file, or a link to one | `manifest: icon`, `manifest: sources` |
 
 A path that breaks a rule fails with the code of its row and names the key.
 
+Rule 4 and the wildcard. A reader checks the last component of a pattern with `_` in the place of each `*`, and every other component as it stands. `_` is one of the 66 characters and stands in no device name. So a pattern is refused exactly when no file it matches could have a plain name:
+
+| Pattern | Read as | Result |
+|---|---|---|
+| `src/*.c` | `_.c` | Fine |
+| `con*.c` | `con_.c` | Fine. It matches `console.c`. A file `con.c` that it also matches fails as a match, by the next paragraph. |
+| `*ux.c` | `_ux.c` | Fine. It matches `flux.c`. |
+| `aux.*` | `aux._` | `manifest: path`. Every file it matches has the device name `aux` as its stem. |
+| `*.` | `_.` | `manifest: path`. Every file it matches ends with a dot. |
+| `my *.c` | `my _.c` | `manifest: path`, for the space |
+| `s*/main.c` | | `manifest: path`. A `*` stands in the last component only. |
+
+A tool that builds holds this rule. So does every reader of the manifest of a template, by [What the files of a template must hold](./SDK_PACKAGE.md#what-the-files-of-a-template-must-hold): a tool that installs, `robco new` and the checker.
+
 The rules bind what a pattern matches as well as what the manifest writes. A file that a `*` matched becomes a source path like a written one: it is compiled, it names an object under `build/`, and it is an argument of the compiler. So each matched file passes rules 2 to 5 and 7. A matched file whose name breaks one, such as `my file.c`, `café.c` or a name with a `:`, fails the build with `manifest: sources` and names the pattern and the file. The code is `sources` and not `path` because the manifest's own text is fine: a file of the folder is at fault, as with a match that is no `.c` file. A build never skips such a file in silence.
+
+How a tool matches, and in which order it looks at a matched entry. The kind comes first and the name after: an expansion keeps only regular files, so the name rules bind the regular files that remain and nothing else.
+
+| Step | Rule |
+|---|---|
+| 1. Match | A pattern holds only ASCII. The tool compares its characters other than `*` with the name of each entry of the folder, unit by unit: bytes on Linux and macOS, 16-bit units on Windows. A `*` takes any run of units. So the tool can match every name, also one that is not valid Unicode text. |
+| 2. A matched entry that is a link | The tool follows it, by rule 5. A link that leads outside the root, and a link loop, fail with `manifest: path`, whatever the link leads to and whatever its name. A link to nothing is passed over. A link that stays inside the root counts as what it leads to. |
+| 3. A matched entry that is no regular file | A pattern with `*` passes it over, whatever its name: a folder named `x.c`, a folder whose name is not valid Unicode text, a folder with a device name. A pattern without `*` names one entry, so it fails with `manifest: sources`. |
+| 4. A matched regular file whose name is not valid Unicode text | `manifest: sources`, with the pattern and the name as far as it can be shown. Such a name is no plain name. |
+| 5. Any other matched regular file | Its name is a plain name, by rule 4, or the build fails with `manifest: sources`. Then it ends in `.c`, or the build fails with `manifest: sources`. |
+| 6. The source list | The case rule below compares the regular files that steps 4 and 5 kept, and no entry that step 3 passed over |
+
+Invalid text is bytes that are not UTF-8 on Linux and macOS, and an unpaired surrogate on Windows, as for [the project folder](./STUDIO_CLI.md#the-project-folder). An entry that no pattern matches never fails a build, whatever its name.
 
 Rule 4 holds on every system, also where the running system would take the name. The reason is the one of rule 6: a manifest that builds on one system then builds on every system, and gives the same tape there. A project with a file `aux.c` cannot be checked out on Windows at all, so the tool says so on Linux and macOS too. A name outside ASCII can change its bytes when a project moves, which would change the order of the sources and so the tape. [Names in a project](./SDK_PACKAGE.md#names-in-a-project) has the reasons, and says which files of a project the rules leave alone.
 
-No two paths of the source list may differ only in case, by [Names that differ only in case](./SDK_PACKAGE.md#names-that-differ-only-in-case). `src/Draw.c` and `src/draw.c`, which only a file system that keeps case apart can hold together, fail with `manifest: sources`.
+No two paths of the source list may differ only in case, in any component, by [Names that differ only in case](./SDK_PACKAGE.md#names-that-differ-only-in-case). The folders above a source count like the file names: `src/Draw.c` with `src/draw.c`, and `Src/a.c` with `src/b.c`, fail with `manifest: sources`. Only a file system that keeps case apart can hold either pair. A tool that builds makes this check on the whole source list, after every pattern is expanded.
 
-State: RobCo-Studio checks rules 1 to 3, 5 and 7, and rule 6 for the file name of a source. Of rule 4 it refuses a NUL in a written path and a `\` in a matched name. It does not yet apply the plain name rule, rule 6 to folders and to the icon, or the case rule of the source list.
+State: RobCo-Studio holds rules 1 to 7 and the case rule of the source list. Two readings differ. It checks a pattern with `a` in the place of each `*`, and not yet with `_`, so it refuses `*ux.c`. And it refuses a matched name that is not valid Unicode text before it reads the kind of the entry, so a folder with such a name fails a build, against step 3.
 
 ### Format version
 
@@ -132,7 +159,7 @@ For `pipos`, MAJOR must be 1, the Pip-OS ABI major in [PIPOS_ABI.md](./PIPOS_ABI
 
 `abi` has the form of the `abi` of a package in [sdk.json](./SDK_PACKAGE.md#sdkjson): `1.3`, never `1.03` or `01.3`. So one ABI has one spelling in the manifest, in a package, in the `ABI` of a Makefile and in the `abi` key of a `result` line, and a job can compare them as text. `project.version` is another matter: it allows leading zeros, as the `VERSION` of `pipos-app.mk` does.
 
-State: RobCo-Studio reads `1.03` as `1.3`.
+State: RobCo-Studio refuses a leading zero in `abi`.
 
 `abi` does three things:
 
@@ -235,7 +262,7 @@ So every project name is a [plain name](./SDK_PACKAGE.md#plain-names).
 
 This is the stem rule of [Files on the SD card](./IMAGE_FORMAT.md#files-on-the-sd-card), less `~` and less the device names. The tool refuses `~` because FAT short names use it for generated names. It refuses a device name because the name becomes a folder and the files `build/NAME.HTP` and `build/NAME.elf`: on Windows a file named `NUL.HTP` is the null device, so the build would report a tape and write none. Any other name fails with `manifest: name` and the reason. Lower case letters fail too. The tool does not change the case. `robco new` holds its `NAME` to the same rules, with `new: name`.
 
-State: RobCo-Studio accepts the device names.
+State: RobCo-Studio refuses the device names, in `robco build` and in `robco new`.
 
 The header's 16-byte `name` field holds the name, NUL-padded.
 
@@ -487,7 +514,7 @@ backend = "robco"
 sources = ["src/*.c"]
 ```
 
-Culvert, a project that also builds with a Makefile. Its folder, `holotapes/culvert` in Deitrix, holds `Makefile`, `robco.toml`, `icon.pbm`, four `.c` files and their headers. The Makefile says `SRCS := main.c game.c logic.c draw.c` today. It will also say `ABI := 1.4`, the ABI its tape carries today. By [A project that also builds with a Makefile](#a-project-that-also-builds-with-a-makefile), the manifest holds:
+Culvert, a project that also builds with a Makefile. Its folder, `holotapes/culvert` in Deitrix, holds `Makefile`, `robco.toml`, `icon.pbm`, four `.c` files and their headers. The Makefile says `SRCS := main.c game.c logic.c draw.c` and `ABI := 1.4`, the ABI its tape carries. By [A project that also builds with a Makefile](#a-project-that-also-builds-with-a-makefile), the manifest holds:
 
 ```toml
 format = 1
