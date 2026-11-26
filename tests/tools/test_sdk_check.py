@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -1504,6 +1505,116 @@ def test_boot_json_from_the_harness_passes(package):
     assert status == 0, out
 
 
+# TESTING.md "What a tool accepts in boot.json": the parts of a value, as
+# BOOT_ARGS spells them, and the lists of the argument table.
+BOOT_PARTS = {"<address>": "[0-9a-f]{0,7}[048c]", "<word>": "[0-9a-f]{8}", "<core>": "[0-3]"}
+BOOT_LISTS = {"common": "common", "sd": "sd", "A mode": "mode"}
+
+
+def boot_spec_rows(head):
+    """The rows of one table of "What a tool accepts in boot.json", by its head row."""
+    with open(os.path.join(SPEC, "TESTING.md"), encoding="utf-8") as f:
+        text = f.read().split("#### What a tool accepts in boot.json\n", 1)[1]
+    text = text.split("\n### ", 1)[0]
+    assert head in text, head
+    rows = []
+    for line in text.split(head, 1)[1].splitlines()[2:]:
+        if not line.startswith("|"):
+            break
+        rows.append([c.strip() for c in line.strip("|").split("|")])
+    return rows
+
+
+def boot_spec_forms():
+    """The argument table of the spec as {list: {option: [pattern, ...]}}, with
+    [None] for an option without a value."""
+    forms = {}
+    for where, option, value in boot_spec_rows("| List | Option | Value |"):
+        pattern = None
+        if value != "No value":
+            pattern = value.strip("`").replace("{", r"\{").replace("}", r"\}")
+            for part, form in BOOT_PARTS.items():
+                pattern = pattern.replace(part, form)
+        forms.setdefault(BOOT_LISTS[where.strip("`")], {}).setdefault(
+            option.strip("`"), []).append(pattern)
+    return forms
+
+
+def test_boot_json_spec_tables_are_the_checkers():
+    """The names, the arguments and the parts of the spec equal BOOT_TABLE's
+    sets and BOOT_ARGS, pattern for pattern."""
+    names = dict(boot_spec_rows("| Value | Closed set |"))
+    assert set(names) == {"A key of `boards`", "`machine`", "`qemu`", "A key of `modes`",
+                          "A board with `hyp`", "`default_mode`"}
+
+    def first(key):
+        return tuple(re.findall(r"`([^`]+)`", names[key].split(". ")[0]))
+
+    assert first("A key of `boards`") == pkg.BOOT_BOARDS
+    assert first("`qemu`") == pkg.BOOT_QEMU
+    assert first("A key of `modes`") == first("`default_mode`") == pkg.BOOT_MODES
+    assert first("A board with `hyp`") == pkg.BOOT_HYP_BOARDS
+    assert pkg.BOOT_TABLE["board"]["machine"][1] == pkg.BOOT_BOARDS
+    assert {r[0].strip("`") for r in boot_spec_rows("| Part | Form |")} == set(BOOT_PARTS)
+    forms = boot_spec_forms()
+    assert set(forms) == set(pkg.BOOT_ARGS)
+    for key, options in pkg.BOOT_ARGS.items():
+        assert set(forms[key]) == set(options), key
+        for option, value in options.items():
+            if value is None:
+                assert forms[key][option] == [None], option
+            else:
+                assert "|".join(forms[key][option]) == value.pattern, option
+    # Each refused example that is an option and its value matches no row.
+    refused = 0
+    for cell, _ in boot_spec_rows("| In the file | Why |"):
+        m = re.fullmatch(r"`(-[a-z-]+)`, then `([^`]+)`", cell)
+        if m:
+            patterns = [p for o in forms.values() for p in o.get(m[1], []) if p]
+            assert patterns and not any(re.fullmatch(p, m[2]) for p in patterns), cell
+            refused += 1
+    assert refused == 6
+
+
+def test_boot_json_from_the_harness_uses_every_form_of_the_spec():
+    """Every argument the harness writes, for every board and mode, matches
+    one row of the spec's table, and no row goes unused."""
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    try:
+        from harness import bootjson
+    finally:
+        sys.path.pop(0)
+    forms = boot_spec_forms()
+    doc = bootjson.build()
+    used = set()
+
+    def hold(args, key, where):
+        i = 0
+        while i < len(args):
+            patterns = forms[key].get(args[i])
+            assert patterns, (where, args[i])
+            if patterns == [None]:
+                used.add((key, args[i], None))
+                i += 1
+                continue
+            hit = [p for p in patterns if re.fullmatch(p, args[i + 1])]
+            assert len(hit) == 1, (where, args[i + 1])
+            used.add((key, args[i], hit[0]))
+            i += 2
+
+    hold(doc["common"], "common", "common")
+    hold(doc["sd"], "sd", "sd")
+    assert tuple(doc["boards"]) == pkg.BOOT_BOARDS
+    for name, board in doc["boards"].items():
+        assert board["machine"] == name and board["qemu"] in pkg.BOOT_QEMU
+        want = pkg.BOOT_MODES if name in pkg.BOOT_HYP_BOARDS else ("svc",)
+        assert tuple(board["modes"]) == want, name
+        for mode, args in board["modes"].items():
+            hold(args, "mode", f"{name} {mode}")
+    assert used == {(key, option, p) for key, options in forms.items()
+                    for option, patterns in options.items() for p in patterns}
+
+
 # SDK_PACKAGE.md "The package checker": the closed table of what the checker
 # refuses and a tool installs. Each row, by its first four words, names the
 # test that holds it, as "file::function". A new row without a test fails.
@@ -1515,8 +1626,7 @@ CLOSED_ROWS = {
     "A file beyond the": "test_sdk_check.py::test_file_outside_layout",
     "A key of linker_scripts": "test_sdk_check.py::test_flags_json_rules",
     "A header named include/pipos/pipos.h": "test_sdk_check.py::test_no_pipos_h",
-    "{sd} in an argument": "test_sdk_check.py::test_boot_json_rules",
-    "A boot.json key, board,": "test_sdk_check.py::test_boot_json_table",
+    "A boot.json key that": "test_sdk_check.py::test_boot_json_table",
     "A licence prefix that": "test_sdk_check.py::test_licence_rules",
     "A firmware file name,": "test_sdk_check.py::test_firmware_file",
     "A holotape-c template that":

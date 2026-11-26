@@ -6,7 +6,7 @@ State today: Pip-OS builds the `pipos` package with `make sdk-package`, and RobC
 
 ## Who a rule binds
 
-Each rule of this spec names who must keep it. There are four parties:
+Each rule of this spec names who must keep it. There are five parties:
 
 | Party | Who it is | What it must do |
 |---|---|---|
@@ -14,8 +14,9 @@ Each rule of this spec names who must keep it. There are four parties:
 | The checker | [The package checker](#the-package-checker), run on an archive before it is published | Refuse an archive that breaks any rule of this spec, the rules that bind only the builder included |
 | A tool that installs | `robco sdk install`, and every command that installs a package or a tool into the cache | Refuse what the rules marked for a tool refuse, with the code the rule names. It extracts nothing from an archive it refuses. |
 | A tool that builds | `robco build`, and the build step of `robco run` and `robco test` | Refuse a `flags.json` that breaks [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson), and run no command from it |
+| A tool that runs | `robco run` and `robco test`, from the step that reads `boot.json` | Refuse a `boot.json` that breaks [What a tool accepts in boot.json](./TESTING.md#what-a-tool-accepts-in-bootjson), and start no QEMU from it |
 
-A rule that names no party binds all four. A rule with an error code binds a tool, since only a tool reports codes. The checker is stricter than a tool on purpose: a tool refuses what could harm the host or give a wrong build, and the checker refuses everything that is not this spec.
+A rule that names no party binds all five. A rule with an error code binds a tool, since only a tool reports codes. The checker is stricter than a tool on purpose: a tool refuses what could harm the host or give a wrong build, and the checker refuses everything that is not this spec.
 
 ## Packages and tools
 
@@ -449,11 +450,22 @@ A tool that installs reads two files of a `pipos` package by the rules of the co
 | File | Read by | Used by | A failure at the install |
 |---|---|---|---|
 | `flags.json` | [Reading flags.json](#reading-flagsjson) | `robco build`, at every build | `package: manifest`, `package: format` |
-| `boot.json` | The reader rules of [boot.json](./TESTING.md#bootjson), as step 1 of [Starting QEMU](./STUDIO_CLI.md#starting-qemu) applies them | `robco run` and `robco test`, before QEMU starts | `package: manifest`, `package: format` |
+| `boot.json` | The reader rules of [boot.json](./TESTING.md#bootjson) and the closed forms of [What a tool accepts in boot.json](./TESTING.md#what-a-tool-accepts-in-bootjson), as step 1 of [Starting QEMU](./STUDIO_CLI.md#starting-qemu) applies them | `robco run` and `robco test`, before QEMU starts | `package: manifest`, `package: format` |
 
 So an install keeps no `pipos` package whose `flags.json` a build refuses, and none whose `boot.json` a run refuses. A board that a person asks for and the file does not list is `run: board`, and no fault of the package.
 
-State: RobCo-Studio reads both files at the install, by the rules its build and its boot reader use.
+Both files cross the same boundary: their strings become the program and the arguments of a process on the person's machine. What a tool that installs holds in `boot.json`:
+
+| In `boot.json` | A tool that installs |
+|---|---|
+| A board, a `machine`, a `qemu` program or a mode outside the table of names | `package: manifest`, with the field |
+| A string of `common`, of `sd` or of a mode that matches no row of the argument table, or a placeholder outside the place its form gives it | `package: manifest`, with the field and the string |
+| A key it does not know in the top object or in a board entry | Ignored. Nothing of it reaches a command line. |
+| A `format` it does not know | `package: format` |
+
+The two tables are those of [What a tool accepts in boot.json](./TESTING.md#what-a-tool-accepts-in-bootjson). An install starts no QEMU. It holds the forms so that a refused package never enters the cache, and a run holds them again, since the cache is a folder that a person can change.
+
+State: RobCo-Studio reads both files at the install. It holds `flags.json` to the lists its build uses. It holds `boot.json` to the reader rules of its boot reader, and not yet to the closed forms.
 
 What Pip-OS's package job does for the layout:
 
@@ -1600,8 +1612,7 @@ The other direction is open on purpose. These are the archives that a tool insta
 | A file beyond the two tables of the layout of `pipos`, other than one more header in `include/pipos/` | [Layout of pipos](#layout-of-pipos) |
 | A header named `include/pipos/pipos.h` | [Layout of pipos](#layout-of-pipos) |
 | A key of `linker_scripts` or `crt0_defines` beyond those of format 1, or an object without a `rom` key | [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson) |
-| `{sd}` in an argument list of `boot.json` other than `sd` | [boot.json](./TESTING.md#bootjson): a rule of the writer |
-| A `boot.json` key, board, mode or argument outside the checker's table of the example's fields and forms | [boot.json](./TESTING.md#bootjson): the writer writes only these, and a tool ignores a key it does not know |
+| A `boot.json` key that format 1 does not define, in the top object or in a board entry | [What a tool accepts in boot.json](./TESTING.md#what-a-tool-accepts-in-bootjson): a tool ignores such a key. A board, a mode, a program and an argument are closed for both, `{sd}` outside `sd` included. |
 | A licence prefix that covers no path, and an identifier of the GPL family in a `pipos` package. A tool refuses any expression other than `MIT` in a `templates` package, so it installs none with such an identifier. | [Licences](#licences), [What a package must never contain](#what-a-package-must-never-contain) |
 | A firmware file name, and a text of the build machine | [What a package must never contain](#what-a-package-must-never-contain) |
 | A `holotape-c` template that is not the one of this spec | [The one check](#the-one-check) |

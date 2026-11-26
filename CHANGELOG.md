@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `TESTING.md`, `boot.json`: "What a tool accepts in boot.json" gives the closed forms as tables: the four boards, `machine` as its key, the two programs, the modes, and the eight argument forms with the one place of each placeholder. The writer, the checker, a tool that installs and a tool that starts QEMU hold them. A tool ignores an unknown key only in the top object and in a board entry. The section says what the forms still allow, and why that changes the guest only.
+- `SDK_PACKAGE.md`: a tool that installs holds `boot.json` to those forms, with `package: manifest`, and "Who a rule binds" names a tool that runs. The closed table of the checker drops the `{sd}` row and keeps one `boot.json` row, for an unknown key: a tool now refuses the rest too.
+- Tests: `test_sdk_check.py` holds the tables of that section to `BOOT_TABLE` and `BOOT_ARGS`, pattern for pattern, and every argument the harness writes, for every board and mode, to one row.
 - `tools/sdk_check.py`, `boot.json`: each field is read by a table of its keys, types and closed sets. `qemu` is `qemu-system-arm` or `qemu-system-aarch64`, a board is one of the four, `machine` is its key, `hyp` exists only on `raspi2b` and `raspi3b`, and each argument list holds only the options and value forms of the example. An unknown key fails.
 - `SDK_PACKAGE.md`: the State lines of the case rule and of the template files say what the checker now holds. The closed table of the checker splits the layout row in two, adds the `boot.json` table, and says the GPL row is for `pipos`. The checker's TOML row says what bounds `tomli`.
 - Tests: the spec examples hold the keys of `flags.json` against the table of format 1, the pattern table of rule 4 with `_` for `*`, and the rows of the golden image format.

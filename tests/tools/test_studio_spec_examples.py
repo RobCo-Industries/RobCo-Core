@@ -765,12 +765,19 @@ def test_boot_json_example_keeps_placeholders_out_of_names():
         assert "{" not in board["machine"] and "{" not in board["qemu"], name
         assert board["default_mode"] in board["modes"], name
         lists += board["modes"].values()
-    # Any argument list may hold a placeholder, and only the three exist.
+    # Only the three placeholders exist, and each stands where its form has it.
     found = [m for args in lists for s in args for m in re.findall(r"\{[^}]*\}?", s)]
     assert set(found) == {"{stub}", "{image}", "{sd}"}
     assert all(type(s) is str for args in lists for s in args)
+    assert not any("{" in s for s in boot["common"])
+    assert [s for s in boot["sd"] if "{" in s] == ["if=sd,format=raw,file={sd}"]
+    for name, board in boot["boards"].items():
+        for mode, args in board["modes"].items():
+            assert [s for s in args if "{" in s] == [
+                "loader,file={stub},addr=0x0,force-raw=on",
+                "loader,file={image},addr=0x8000,force-raw=on"], (name, mode)
     section_text = section(testing, "boot.json")
-    assert "Any argument list may hold a placeholder: `common`, `sd` and the list of each mode." in section_text
+    assert "Each placeholder stands only where its form has it: `{stub}` and `{image}` in the list of a mode" in section_text
     assert "A `{` in either makes the file invalid" in section_text
 
 
