@@ -656,16 +656,18 @@ State today: Pip-OS builds it from `sdk/examples/runner/` with its SDK and ships
 
 These are facts of the kernel as it is, and the runner is shaped by them. None is a request.
 
+The kernel enters a ROM and a holotape by a launch, which returns, and not by a handoff: see [Handoff and launch](./BOOT_PROTOCOL.md#handoff-and-launch). Every kernel marker that this table names is a row of [Events](./BOOT_PROTOCOL.md#events). [Whose line a marker is](./BOOT_PROTOCOL.md#whose-line-a-marker-is) gives their order around a launch.
+
 | Fact | Consequence |
 |---|---|
 | The kernel loads one ROM, `/PIPBOY/ROM1.ROM`. It has no setting for another path. | The tool copies `boot/RUNNER.ROM` to the card under that name. |
 | A ROM gets no argument. `args` in its startup block is empty. | The runner reads the tape's name from a file on the card, with `file_open` and `file_read`. |
-| A ROM runs in USR mode and prints only through `log`. It cannot read the values of a `boot` marker. | The runner prints no `boot` marker. |
+| A ROM runs in USR mode and prints only through `log`. It cannot read the values of a `boot` marker. | The runner prints no `boot` marker, like every image that a launch entered. |
 | `holo_launch` returns the tape's exit status or a negative code, as [Launching](./PIPOS_ABI.md#launching) says. | The runner prints that value and needs nothing else. |
-| After the ROM exits, the kernel prints `ev=rom_exit` and `ev=ready rom=1` and stays in its main loop. It does not power off. | QEMU keeps running. The tool ends the run. |
+| The launch of the ROM returns. After the ROM exits, the kernel prints `ev=rom_exit` and `ev=ready rom=1` and stays in its main loop. It does not power off. | QEMU keeps running. The tool ends the run. |
 | The kernel sets no time limit on a tape. | A tape that never ends holds the machine. The tool's time limit ends the run. |
 | While a tape runs, the kernel reads the script channel only inside `sleep_ms`, the input calls, `file_read` and `holo_enumerate`. | A key sent to a tape that makes none of those calls is not answered. |
-| The kernel prints `ev=holo_start name=<file>` when a tape starts and `ev=holo_error code=<code> name=<file>` when a load fails. [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md#events) lists `holo_launch path` and neither of these. | A tool reads the runner's lines, not these. |
+| The kernel prints `ev=holo_start name=<file>` when a tape starts and `ev=holo_error code=<code> name=<file>` when a load fails. It prints nothing for a name that it does not find. | A tool reads the runner's lines, not these. |
 | `log` writes its text to the PL011 as it is, with no prefix. A line feed, a tab and every printable ASCII byte pass, `@` included, and any other byte prints as `?`. A ROM and a holotape print through the same call. This is `sys_log()` in Pip-OS's `kernel/sys_system.c`, with `pipos_log_char()` in `kernel/sysabi.c`. | A holotape can start a fresh line and print any text on it, a line in the form of any marker included. The text of a line on the PL011 never proves who printed it. |
 | The kernel prints its own markers on the same PL011. | A holotape can print a line in the form of a kernel marker too. |
 | A holotape may open every file of the boot card outside `/PIPBOY/SAVE`, as [Files](./PIPOS_ABI.md#files) says, and may read the ROM slot, as [Sandbox](./PIPOS_ABI.md#sandbox) says. | A secret in `RUNNER.CFG`, or in a static object of the runner, is no secret. |
@@ -673,7 +675,7 @@ These are facts of the kernel as it is, and the runner is shaped by them. None i
 | No call reads back what was printed on the PL011, and the kernel keeps no copy of it. | A holotape cannot read a line the runner printed. |
 | No call writes the mini UART. Only the kernel prints there: `ready` once, and the answers of the script channel. | An answer on the script channel is the kernel's. |
 | While a holotape runs, the ROM waits inside `holo_launch` and runs no code. | The runner prints nothing while a tape runs. |
-| When a holotape ends, the kernel prints one whole line before `holo_launch` returns: `ev=holo_exit`, `ev=holo_kill` or `ev=error`. | The runner's `done` line starts at the start of a line, whatever the tape left unfinished. |
+| When a holotape ends, the kernel prints one line that ends in a line feed before `holo_launch` returns: `ev=holo_exit`, `ev=holo_kill` or `ev=error code=umode`. This is the rule `Return` of [Whose line a marker is](./BOOT_PROTOCOL.md#whose-line-a-marker-is). | The runner's `done` line starts at the start of a line, whatever the tape left unfinished. |
 | `rand` returns a value from 0 to 2^31 - 1 from the hardware generator, or `-PIP_EIO`. | The runner can make a number that nobody can predict. |
 
 ### RUNNER.CFG

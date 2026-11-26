@@ -27,6 +27,8 @@ The harness is Python with pytest and Pillow in a venv. `tests/harness/` holds t
 
 `tests/conftest.py` adds the `--board` option and the shared fixtures. `tests/fwstub/` holds the firmware stub.
 
+`parse_markers()` in `boot.py` reads markers in the format of [Serial markers](./BOOT_PROTOCOL.md#serial-markers). It keeps every complete line that holds a marker, in order, whatever its stage. It is looser than the format in two ways: it finds a marker that does not start its line, and it accepts upper case letters in a key. It applies none of the rules of [Whose line a marker is](./BOOT_PROTOCOL.md#whose-line-a-marker-is). A test that needs the order of the lines around a handoff or a launch takes it from that section, and takes the stage that prints an event from [Events](./BOOT_PROTOCOL.md#events).
+
 ## Booting images in QEMU
 
 ### Why not plain -kernel
