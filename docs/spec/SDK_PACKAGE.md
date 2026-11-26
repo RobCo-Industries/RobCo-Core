@@ -432,6 +432,17 @@ The headers are the whole of `sdk/include/pipos/`, byte for byte:
 | Any other file beyond the two tables, listed in `files` | Refused | Installed like every listed file. A tool does not refuse a file it does not know. |
 | A file named `include/pipos/pipos.h` | Refused. No file of that name exists. | Installed like every listed file |
 
+A tool that installs reads two files of a `pipos` package by the rules of the command that later uses them, before the package enters the cache:
+
+| File | Read by | Used by | A failure at the install |
+|---|---|---|---|
+| `flags.json` | [Reading flags.json](#reading-flagsjson) | `robco build`, at every build | `package: manifest`, `package: format` |
+| `boot.json` | The reader rules of [boot.json](./TESTING.md#bootjson), as step 1 of [Starting QEMU](./STUDIO_CLI.md#starting-qemu) applies them | `robco run` and `robco test`, before QEMU starts | `package: manifest`, `package: format` |
+
+So an install keeps no `pipos` package whose `flags.json` a build refuses, and none whose `boot.json` a run refuses. A board that a person asks for and the file does not list is `run: board`, and no fault of the package.
+
+State: RobCo-Studio reads neither file at the install yet.
+
 What Pip-OS's package job does for the layout:
 
 1. `make sdk-package` writes `pipos-<version>.zip` with the files of the first table, each from the source the table names, and an `sdk.json` that lists every one of them.
@@ -1051,16 +1062,48 @@ A `path` of a template follows these rules. Each closes one way for a package to
 
 The limits keep `robco new` from filling a disk from one package. They have no bearing on a real template: `holotape-c` holds five files and under 8 KiB.
 
+#### What the files of a template must hold
+
+A project that `robco new` writes must pass the first checks of `robco build`, by [What robco new leaves](./STUDIO_CLI.md#what-robco-new-leaves). So a tool reads four kinds of file of a template, and not only its list. It reads each as it stands in the package, before any substitution, so the result does not depend on the name a person gives later.
+
+| File of a template | Rule |
+|---|---|
+| Every file with `substitute` set to `true` | It holds no token other than `@NAME@`, by [Tokens](#tokens) |
+| `robco.toml` | Its `substitute` is `true`. It is a manifest by [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#robcotoml), read in the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), with the differences of the next table. |
+| Each `path` of the form `tests/<name>.toml` | It is a scenario file by [Scenario files](./STUDIO_CLI.md#scenario-files): its name, its keys and its steps. In a file with `substitute` set to `true`, each `@NAME@` in the text of an `expect` step counts as 8 bytes toward the limit of that text. |
+| Each golden image that a `screen` step of such a file names | `tests/golden/<scenario>/<name>.png` is a `path` of the template, byte for byte, and the file is a PNG in the format of [Golden images](./STUDIO_CLI.md#golden-images) |
+
+How the manifest of a template is read:
+
+| Part | Rule | Reason |
+|---|---|---|
+| `project.name` | Its value is exactly `@NAME@` | The folder, the manifest and the tape carry one name. `robco new` holds that name to the [name rules](./STUDIO_PROJECT.md#name-rules) before it reads a template. |
+| `project.title` | It keeps the form of a title, with each `@NAME@` counted as 8 bytes toward the limit of 64 | 8 is the length of the longest name. A title that fits with it fits with every name. |
+| `project.kind` | It equals the `kind` of the template in `templates.json` | The list says what the template builds |
+| Every other key | It is read as it stands. `@` is in the form of no other value, so a token in another value fails. | Nothing but the name and the title changes with the name |
+| The icon file | `project.icon`, when present, equals a `path` of the template, byte for byte. The bytes of that file pass the icon rules of [IMAGE_FORMAT.md](./IMAGE_FORMAT.md#seal). | The files of the template stand for the project folder: a new project holds those files and no other |
+| The sources | Each pattern of `build.sources`, or the default pattern, matches at least one `path` of the template. Every `path` it matches ends in `.c`. | The same |
+
+A manifest that passes holds for every name. TOML allows `@` only inside a string and a comment. A name holds only `A` to `Z`, `0` to `9`, `_` and `-`, so a name in the place of a token ends no string and starts no escape. So the file parses the same way with any name, and only the values of `project.name` and `project.title` change.
+
+The paths of a template are plain, and no two differ only in case, by the path rules of [templates.json](#templatesjson). So the icon and the sources of a new project pass rules 4 and 6 of [Syntax](./STUDIO_PROJECT.md#syntax) once they pass the rows above.
+
+A template may hold no scenario file. A file under `tests/` in another form, such as `tests/notes.txt` or `tests/lib/a.toml`, is no scenario file and has no rule here.
+
+Every file of `holotape-c` passes these rules.
+
+State: RobCo-Studio checks the tokens, in `robco new` only. It does not yet read the manifest, the scenario files or the golden images of a template. The checker checks the tokens of every template, and compares `robco.toml` and `tests/start.toml` of `holotape-c` with this spec byte for byte. It reads the manifest of no other template.
+
 #### The one check
 
-One check decides whether a package is a valid `templates` package. It is the whole of [The templates package](#the-templates-package) but the tokens in the bytes of a file: the property table, the layout, every row of the tables of `templates.json`, the path rules and the limits. Two places run it, and a tool has one implementation of it for both:
+One check decides whether a package is a valid `templates` package. It is the whole of [The templates package](#the-templates-package): the property table, the layout, every row of the tables of `templates.json`, the path rules, the limits, and [what the files of a template must hold](#what-the-files-of-a-template-must-hold). Two places run it, and a tool has one implementation of it for both:
 
 | Where | When | A failure is |
 |---|---|---|
-| A tool that installs | Before anything is extracted, with the rest of the checks of the archive | `package: manifest`, whatever the rule. The package does not enter the cache. |
-| `robco new` | On the cached folder, before it writes anything. See [robco new](./STUDIO_CLI.md#robco-new). | The code of the table below |
+| A tool that installs | The parts that read no file of a template: before anything is extracted, with the rest of the checks of the archive. What the files of a template must hold: for every template, after the hashes of the files, before the package enters the cache. | `package: manifest`, whatever the rule. The package does not enter the cache. |
+| `robco new` | On the cached folder, before it writes anything. It reads the files of the one template it writes, and of no other. See [robco new](./STUDIO_CLI.md#robco-new). | The code of the table below |
 
-So a package that an install keeps is a package that `robco new` accepts. The checker runs the same rules on the archive.
+So a package that an install keeps is a package that `robco new` accepts, for every template of the package and for every `NAME` that passes the name rules. `robco new` then fails only for what lies outside the package: the name, a `TEMPLATE` that the package does not list, the current folder, or a host that refuses. The checker runs the same rules on the archive.
 
 `robco new` reads the folder in the cache and checks all of it before it writes anything:
 
@@ -1077,8 +1120,10 @@ So a package that an install keeps is a package that `robco new` accepts. The ch
 | A listed file that the package does not hold at `<id>/<path>` | `templates: manifest` |
 | An entry that the layout does not hold, a link, or anything that is no regular file and no folder | `templates: manifest` |
 | A file or a template over a limit | `templates: manifest` |
+| A file of the template with `substitute` set to `true` holds a token other than `@NAME@` | `templates: token` |
+| The `robco.toml`, a scenario file or a golden image of the template breaks a rule of [What the files of a template must hold](#what-the-files-of-a-template-must-hold) | `templates: manifest`, with the file and the rule |
 
-The checks come in this order: `sdk.json` and its property table, `templates.json` by the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), the kinds of the entries, the case rule, the layout, the listed files, `files` of `sdk.json` against the folder, and the limits last.
+The checks come in this order: `sdk.json` and its property table, `templates.json` by the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), the kinds of the entries, the case rule, the layout, the listed files, `files` of `sdk.json` against the folder, and the limits. What the files of a template must hold comes last, template by template in the order of `templates.json`. In one template the order is: the tokens of each file in the order of `files`, then `robco.toml`, then each scenario file in the order of `files`, with its golden images in the order of its steps.
 
 `robco new` reads each file as a regular file, never through a link, and reads no more than the size it checked. It does not hash the files again and compares no record: the install checked every hash, the cache is the person's own folder, and a build does not hash the package's files again either. [Hashes](#hashes) has the rule.
 
@@ -1098,7 +1143,7 @@ A token is `@`, then one or more of `A` to `Z` and `_`, then `@`. Tokens count o
 |---|---|
 | `@NAME@` | The project name given to `robco new`, which follows the [name rules](./STUDIO_PROJECT.md#name-rules) |
 
-The tool replaces every `@NAME@` in the file's bytes and changes nothing else. Any other token in such a file fails with `templates: token` and names the file and the token. A file that needs such text as it stands sets `substitute` to `false`.
+The tool replaces every `@NAME@` in the file's bytes and changes nothing else. Any other token in such a file fails `robco new` with `templates: token` and names the file and the token. An install refuses the package for it with `package: manifest`, by [The one check](#the-one-check), so `robco new` meets such a file only in a package that an older tool installed. A file that needs such text as it stands sets `substitute` to `false`.
 
 The tool never changes line ends, on any system, and a `path` holds no token. Left out on purpose: a title or a version given on the command line, files that depend on an answer, and renamed files.
 

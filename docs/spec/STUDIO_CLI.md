@@ -39,7 +39,9 @@ A command that needs a project runs in the project root. It looks for `robco.tom
 
 Before it looks, and right after the check of the cache, the command checks the path of the current folder. A path that is not valid Unicode text fails with `project: path`: bytes that are not UTF-8 on Linux and macOS, an unpaired surrogate on Windows. The reason is the one of [The cache folder](./SDK_PACKAGE.md#the-cache-folder): a build passes the project folder to the compiler as text, in the path maps too. The command has read no file and deleted nothing by then. A current folder that the host does not let the tool name or read is `io: read`.
 
-State: RobCo-Studio reports this case as `manifest: path`.
+`robco new` needs no project and makes the same check on the same folder, with the same code: the folder it writes is `NAME` in the current folder, and `NAME` is ASCII, so the path of the new project is valid Unicode text exactly when the path of the current folder is. [robco new](#robco-new) has its place among the checks of that command.
+
+State: RobCo-Studio reports this case as `manifest: path` in `robco build`, and does not make the check in `robco new`.
 
 ### Output streams
 
@@ -100,7 +102,7 @@ Every failure has one code. This table maps each code to its exit code, includin
 |---|---|---|---|
 | `usage` | 2 | [Options](#options) | The command line is wrong |
 | `project: none` | 3 | [The project folder](#the-project-folder) | The current folder holds no `robco.toml` |
-| `project: path` | 3 | [The project folder](#the-project-folder) | The path of the project folder is not valid Unicode text, so the tool cannot build in it |
+| `project: path` | 3 | [The project folder](#the-project-folder) | The path of the project folder is not valid Unicode text, so the tool cannot build in it. For `robco new` it is the path of the current folder, which the new project folder lies in. |
 | `manifest: syntax`, `manifest: format`, `manifest: unknown key`, `manifest: type`, `manifest: missing`, `manifest: name`, `manifest: version`, `manifest: title`, `manifest: kind`, `manifest: subtype`, `manifest: platform`, `manifest: abi`, `manifest: path`, `manifest: icon`, `manifest: sources` | 3 | [Errors](./STUDIO_PROJECT.md#errors) | `robco.toml` is refused |
 | `lock: syntax`, `lock: format`, `lock: unknown key`, `lock: entry`, `lock: stale`, `lock: hash`, `lock: missing`, `lock: tool` | 3 | [Reading the lock](./STUDIO_PROJECT.md#reading-the-lock), [A stale lock](./STUDIO_PROJECT.md#a-stale-lock), [What the lock pins](./STUDIO_PROJECT.md#what-the-lock-pins) | `robco.lock` is refused, or no longer matches what it pins |
 | `new: name`, `new: template`, `new: exists` | 3 | [robco new](#robco-new) | The name, the template or the folder is refused |
@@ -343,25 +345,34 @@ The `result` line adds:
 
 `robco new TEMPLATE NAME [--json]` writes a new project into the folder `NAME` of the current folder. Everything it writes comes from the installed `templates` package of [The templates package](./SDK_PACKAGE.md#the-templates-package). It reads no index and installs nothing.
 
+The rule of the command: a project that `robco new` wrote is one that `robco build` accepts. [What robco new leaves](#what-robco-new-leaves) states the rule in full and says where each check of a build is made.
+
 After its command line, `usage`, and the place of the cache, `cache: path`, it makes these checks in order and stops at the first that fails. It writes nothing until all have passed.
 
 | Order | Check | Error |
 |---|---|---|
-| 1 | `NAME` follows the [name rules](./STUDIO_PROJECT.md#name-rules), as given. The command does not change its case. | `new: name`, with the reason |
-| 2 | The cache holds a `templates` package. The command takes the highest version among the installed items of `<cache>/packages/templates/`, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder). | `templates: none`. The detail ends with `run robco sdk install templates`. |
-| 3 | The `sdk.json` of that package in the cache is a regular file of at most 4 MiB, reads by [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson), and the tool knows every format in its `formats` | `package: manifest`, `package: format` |
-| 4 | The package passes [the one check](./SDK_PACKAGE.md#the-one-check) of a `templates` package: its property table, its layout, `templates.json`, the path rules and the limits | `templates: format`, `templates: manifest` or `package: manifest`, by the table of that section |
-| 5 | `templates.json` lists a template whose `id` is `TEMPLATE` | `new: template`. The detail lists the ids. |
-| 6 | Every file of the template reads as a regular file of the size the check saw, and no `substitute` file holds a token other than `@NAME@` | `templates: manifest` for a file that changed. `templates: token` for a token. |
-| 7 | `NAME` in the current folder does not exist, or is an empty folder. A file, a link, also a link to an empty folder, and a folder that holds anything fail. | `new: exists` |
+| 1 | The path of the current folder is valid Unicode text, by [The project folder](#the-project-folder) | `project: path` |
+| 2 | `NAME` follows the [name rules](./STUDIO_PROJECT.md#name-rules), as given. The command does not change its case. | `new: name`, with the reason |
+| 3 | The cache holds a `templates` package. The command takes the highest version among the installed items of `<cache>/packages/templates/`, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder). | `templates: none`. The detail ends with `run robco sdk install templates`. |
+| 4 | The `sdk.json` of that package in the cache is a regular file of at most 4 MiB, reads by [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson), and the tool knows every format in its `formats` | `package: manifest`, `package: format` |
+| 5 | The package passes the part of [the one check](./SDK_PACKAGE.md#the-one-check) that reads no file of a template: its property table, its layout, `templates.json`, the path rules and the limits | `templates: format`, `templates: manifest` or `package: manifest`, by the table of that section |
+| 6 | `templates.json` lists a template whose `id` is `TEMPLATE` | `new: template`. The detail lists the ids. |
+| 7 | Every file of that template reads as a regular file of the size the check saw. The template passes the part of the one check that reads its files, by [What the files of a template must hold](./SDK_PACKAGE.md#what-the-files-of-a-template-must-hold): the tokens, its `robco.toml`, its scenario files and its golden images. | `templates: manifest`, also for a file that changed. `templates: token` for a token. |
+| 8 | The host lets the tool resolve the path of the current folder through every link, as rule 5 of [Syntax](./STUDIO_PROJECT.md#syntax) resolves a project root, and list the entries of that folder | `io: read` |
+| 9 | No entry of the current folder differs from `NAME` only in case, by [Names that differ only in case](./SDK_PACKAGE.md#names-that-differ-only-in-case). `NAME` itself does not exist, or is an empty folder. A file, a link, also a link to an empty folder, and a folder that holds anything fail. | `new: exists` |
 
-A host that refuses to read a folder or a file of the cache, or the current folder, fails the check it is in with `io: read`. A cache folder that cannot be read is not an empty cache.
+A host that refuses to read a folder or a file of the cache, or the current folder, fails the check it is in with `io: read`. A cache folder that cannot be read is not an empty cache. A current folder that the host does not let the tool name fails with `io: read` before check 1.
+
+Check 9 gives one answer on every file system. With a folder `Pipes` in the current folder, `robco new holotape-c PIPES` fails with `new: exists` everywhere. On a file system that folds case, `Pipes` is the entry that `PIPES` names, and the project root would keep the spelling of the older folder. On one that keeps case, the two folders would lie side by side, and no disk that folds case could hold a copy of both.
+
+State: RobCo-Studio makes checks 2 to 6, the token part of check 7 and the second sentence of check 9. It does not yet make check 1, the other parts of check 7, check 8 or the case rule of check 9.
 
 Which names the command refuses:
 
 | Argument | Refused |
 |---|---|
-| `NAME` | Everything the [name rules](./STUDIO_PROJECT.md#name-rules) refuse: a name longer than 8 characters, a lower case letter, any character outside `A` to `Z`, `0` to `9`, `_` and `-`, and a device name such as `CON`, `NUL` or `COM1`. So no name holds a `/`, a `.` or a space, and `NAME` is always one folder of the current folder. |
+| `NAME` | Everything the [name rules](./STUDIO_PROJECT.md#name-rules) refuse: a name longer than 8 characters, a lower case letter, any character outside `A` to `Z`, `0` to `9`, `_` and `-`, and a device name such as `CON`, `NUL` or `COM1`. So no name holds a `/`, a `.` or a space, and `NAME` is one folder of the current folder. Every name that passes is a [plain name](./SDK_PACKAGE.md#plain-names). |
+| A `NAME` that an entry of the current folder spells in another case, such as `PIPES` beside `Pipes` | Refused by check 9, with `new: exists` |
 | A `NAME` that starts with `-` | It is a valid name. On the command line it comes after `--`, by [Options](#options). |
 | `TEMPLATE` | Any text that is no `id` of the package. The command never uses it as a path: it only compares it with the ids. |
 
@@ -371,7 +382,7 @@ Which package the command reads:
 |---|---|
 | Several versions are installed | It takes the highest. It never falls back to a lower one. |
 | A folder of `<cache>/packages/templates/` whose name is no version, or that has no valid record | It is no installed item. The command passes it over. |
-| The highest version fails check 3 or 4. An older tool may have installed it under a narrower check. | The command fails. The detail names the folder of the package and says to delete it and run `robco sdk install templates`. An install alone does not replace it, since an install skips an item the cache holds. No command removes a package in version 1. |
+| The highest version fails check 4, 5 or 7. An older tool may have installed it under a narrower check. | The command fails. The detail names the folder of the package and says to delete it and run `robco sdk install templates`. An install alone does not replace it, since an install skips an item the cache holds. No command removes a package in version 1. |
 | A `templates.json` of a later format | `templates: format`. The detail asks for a newer tool. |
 
 Then it writes:
@@ -390,6 +401,42 @@ The `result` line adds:
 | `name` | string | When `ok` | `NAME` |
 | `path` | string | When `ok` | The folder written, relative to the current folder: `NAME` |
 | `files` | array of strings | When `ok` | The paths written, relative to `path`, sorted in byte order |
+
+### What robco new leaves
+
+`robco new` ends with 0 only when the project it wrote passes every check that a project command makes before it needs the index or a package. Those checks are steps 1, 2, 3 and 5 of [The steps of update, build, run and test](#the-steps-of-update-build-run-and-test) for `robco update`, `robco build`, `robco run` and `robco test`, and step 4 for `robco test`.
+
+The rule holds when the next command is the same tool, runs in the folder `NAME` with the same cache, and nothing changed the folder or the folders above it in between.
+
+`robco new` makes each of those checks itself before it writes anything, or the template rules already settle it. The fourth column says which:
+
+| Step | Check of a project command | Its code | Where `robco new` settles it | Code in `robco new` |
+|---|---|---|---|---|
+| 1 | The place of the cache | `cache: path` | The same check, at the same place | `cache: path` |
+| 1 | The path of the project folder is valid Unicode text | `project: path` | Check 1, on the current folder. `NAME` is ASCII, so the new folder passes when the current folder does. | `project: path` |
+| 1, 2 | The host lets the tool name the project folder and resolve it through every link | `io: read` | Check 8 resolves the current folder the same way. The new folder is one that the tool made in it, and no link. | `io: read` |
+| 2 | `robco.toml` is there | `project: none` | Every template lists `robco.toml` at its root, by the path rules of [templates.json](./SDK_PACKAGE.md#templatesjson). Check 5. | `templates: manifest` |
+| 2 | The host lets the tool read `robco.toml` | `io: read` | The tool creates the file new, as a regular file. A file it cannot write fails the command. | `io: write` |
+| 2 | `robco.toml` parses, has a known `format`, no unknown key, and every key in its form | A `manifest:` code | The manifest of the template is read by the same rules before any substitution, by [What the files of a template must hold](./SDK_PACKAGE.md#what-the-files-of-a-template-must-hold). Check 7. | `templates: manifest` |
+| 2 | `project.name` follows the [name rules](./STUDIO_PROJECT.md#name-rules): its length and characters, and no device name | `manifest: name` | Check 2 holds `NAME` to the same rules. The manifest of a template has `@NAME@` as its whole `project.name`. | `new: name`, `templates: manifest` |
+| 2 | Every component of a path that the manifest writes is a [plain name](./SDK_PACKAGE.md#plain-names), by rules 1 to 4 of [Syntax](./STUDIO_PROJECT.md#syntax) | `manifest: path` | The manifest of the template is read by the same rules, and it holds no token in a path. Check 7. | `templates: manifest` |
+| 2 | The icon is a regular file inside the root, spelled as its folder holds it, and passes the icon rules | `manifest: path`, `manifest: icon` | The icon of the template's manifest is a `path` of the template, byte for byte, and its bytes pass the icon rules. Check 7. The new folder holds no link. | `templates: manifest` |
+| 2 | Each pattern of `sources` matches a regular `.c` file with a plain name, and no two sources differ only in case | `manifest: path`, `manifest: sources` | Each pattern matches a `path` of the template that ends in `.c`. Check 7. Every `path` is plain, and no two differ only in case. Check 5. | `templates: manifest` |
+| 3 | `build` in the project root is a real folder, or is not there | `io: write` | No `path` of a template starts with `build`, in any case. Check 5. The tool makes the new folder itself. | `templates: manifest` |
+| 4 | For `robco test`: each scenario file follows [Scenario files](#scenario-files), and each golden image it names is there, in the format of [Golden images](#golden-images) | A `test:` code but `test: none` | The scenario files and the golden images of the template are read by the same rules. Check 7. | `templates: manifest` |
+| 5 | `robco.lock` reads and is not stale, when it is there | `io: read`, a `lock:` code | No `path` of a template is `robco.lock`, in any case. Check 5. So a new project has no lock. | `templates: manifest` |
+
+What the rule leaves out, on purpose:
+
+| Case | What the next command does | Why `robco new` does not check it |
+|---|---|---|
+| The index offers no `pipos` package for the `target.abi` of the template, or lacks a tool | Step 6 fails with `sdk: no package`, `sdk: no tool` or an `index:` code | `robco new` reads no index |
+| No `--index` on the first `robco build` | Step 6 fails with `index: location` | A new project has no lock, and a command without a lock resolves |
+| A source of the template does not compile or link | Step 11 fails with a `build:` code | RobCo-Reel builds and tests each template before it packs it, by [What RobCo-Reel must add for the templates](./SDK_PACKAGE.md#what-robco-reel-must-add-for-the-templates). A tool compiles nothing in `robco new`. |
+| A template with no scenario file | `robco test` fails with `test: none` | The code says that there is nothing to run. It refuses no file. |
+| The folder, or a folder above it, changed after `robco new` ended | The code of the check that fails | The rule covers what `robco new` left, not what came later |
+
+State: RobCo-Studio does not yet make every check of the fourth column, as the State line under the table of checks says. Until it does, a `robco new` in a folder whose path is not Unicode text can write a project that `robco build` refuses.
 
 ## The steps of update, build, run and test
 
@@ -465,6 +512,26 @@ flowchart TB
     L --> M["13. Write the card"]
     M --> N["14. Start QEMU"]
 ```
+
+## What one command leaves for the next
+
+A command that ends with 0 leaves nothing that the next command refuses. The table lists each pair of commands, what holds, and the section that makes it hold. A check that depends on something else, such as the index, the network or a value on the command line, can still fail.
+
+| First command | Next command | What holds | Made true in |
+|---|---|---|---|
+| `robco sdk install templates` | `robco new` | The package passes the one check of `robco new`, for every template it lists and every `NAME` that passes the name rules | [The one check](./SDK_PACKAGE.md#the-one-check) |
+| `robco sdk install pipos` | `robco build` | `sdk.json` reads by the same rules in both. The install read `flags.json` by the lists that a build uses. The cache holds `gcc` at the version the package names. | [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson), [Layout of pipos](./SDK_PACKAGE.md#layout-of-pipos), [robco sdk install](#robco-sdk-install) |
+| `robco sdk install pipos` | `robco run`, `robco test` | The install read `boot.json` by the rules that step 12 uses. The cache holds `qemu` at the version the package names. | [Layout of pipos](./SDK_PACKAGE.md#layout-of-pipos) |
+| `robco new` | `robco update`, `robco build`, `robco run`, `robco test` | The project passes every step before the first one that needs the index or a package. The one case left out is `robco test` in a project whose template has no scenario: `test: none`. | [What robco new leaves](#what-robco-new-leaves) |
+| `robco update`, or a first `robco build`, `robco run` or `robco test` | A later `robco build`, `robco run` or `robco test` | The lock that the tool wrote reads by [Reading the lock](./STUDIO_PROJECT.md#reading-the-lock). It is not stale on the same host while `[target]` of the manifest stays as it was. | [How the tool writes the lock](./STUDIO_PROJECT.md#how-the-tool-writes-the-lock), [A stale lock](./STUDIO_PROJECT.md#a-stale-lock) |
+| `robco build` | `robco build`, `robco run`, `robco test` | The next command builds again. It removes each output of the older build before it writes its own. | [What a build writes and deletes](#what-a-build-writes-and-deletes) |
+| `robco test --update-golden` | `robco test` | Each image it wrote is at the path its scenario names, in the format that step 4 reads | [Golden images](#golden-images) |
+
+Three limits of the table:
+
+- A package that an older tool installed under a narrower check can fail a later command. The detail then names the folder to delete, as [robco new](#robco-new) says for the `templates` package.
+- A person may change the cache and the project between two commands. Each command checks again what it reads, and hashes no installed file again, by [Hashes](./SDK_PACKAGE.md#hashes).
+- After `robco update` the cache holds the packages and no tool, by [robco update](./STUDIO_PROJECT.md#robco-update). The next `robco build` installs `gcc`, and needs the index for it when the cache lacks it.
 
 ## robco build
 
