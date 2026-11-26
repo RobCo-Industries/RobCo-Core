@@ -25,6 +25,7 @@ Two boot chains will use it:
 - A screen console with four colour schemes and two built-in 8x16 fonts, Fixedsys Excelsior by default and Spleen. See [FONTS.md](./docs/FONTS.md).
 - Hardware-independent code: klibc, `k_printf`, CRC-32, a heap, `rimg` image validation and the boot info block.
 - `tools/rimg.py` to seal, pack and check images, META title and icon included. Every build seals its image. `tools/mksdimage.sh` builds an SD card image, also through the optional `make sdimage` target of `mk/robco.mk`, which a project extends with its own files.
+- `tools/sdk_check.py` to check an SDK package archive against [SDK_PACKAGE.md](./docs/spec/SDK_PACKAGE.md). A repository that builds a package runs it from its pin, as `external/robco-core/tools/sdk_check.py`.
 - Examples in `examples/`, a QEMU test harness, host unit tests, target tests on four QEMU boards, a canary suite and a pinned CI container.
 - For projects that use the library as a submodule: host tests through `mk/host.mk`, a pytest plugin and an interactive runner in `tests/harness`, project commands on the script channel and `tools/check_pins.sh` for the CI pins. [Getting started](./docs/guide/GETTING_STARTED.md) shows each one.
 
