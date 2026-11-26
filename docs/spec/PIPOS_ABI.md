@@ -626,15 +626,15 @@ The target promises one thing: the code calls nothing newer than the target. On 
 
 ### The target ABI in pipos-app.mk
 
-`pipos-app.mk` takes the project's ABI in one optional variable, `ABI`. No Makefile sets it yet, and `pipos-app.mk` does not read it yet.
+`pipos-app.mk` takes the project's ABI in one optional variable, `ABI`. State today: `pipos-app.mk` reads it, and Culvert in Deitrix sets `ABI := 1.4`.
 
 | Rule | Detail |
 |---|---|
-| The variable | `ABI := MAJOR.MINOR`, decimal, with the limits of `target.abi` in [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#target), such as `ABI := 1.3` |
+| The variable | `ABI := MAJOR.MINOR`, decimal, in the form and with the limits of `target.abi` in [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#target), such as `ABI := 1.3`. No part has a leading zero: `1.03` is refused, so the Makefile and the manifest spell one ABI the same way. |
 | What it does | `pipos-app.mk` passes `-DPIPOS_ABI_TARGET=<abi>` to the compile of `crt0.S` and to the compile of every file of `SRCS`. `<abi>` is `0x` and 8 lower case hex digits, `(MAJOR << 16) \| MINOR`, such as `0x00010003`. |
 | The library | `libpip.a` is never compiled with the define. It holds the wrapper of every call of the headers' ABI, and it is the same archive for every project and every target. |
 | Not set | No define is passed. The headers use their own ABI, and the tape has the same bytes as before this variable existed. |
-| A bad value | Make stops before it compiles anything, with a message that names `ABI`: a value that is not `MAJOR.MINOR`, a part above 65535, or a major other than 1 |
+| A bad value | Make stops before it compiles anything, with a message that names `ABI`: a value that is not `MAJOR.MINOR`, a part with a leading zero, a part above 65535, or a major other than 1 |
 | Larger than the headers' ABI | The compile error of the table above |
 | A change of the value | Rebuilds the startup code and every source, as a change of `NAME` or of a flag does |
 
