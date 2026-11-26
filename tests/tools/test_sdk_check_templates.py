@@ -1013,3 +1013,50 @@ def test_package_as_reel_writes_it_passes(tmp_path):
     status, text = check(out, "--kind", "templates")
     assert status == 0, text
     assert text == f"ok: {out}: 8 files, every rule holds\n"
+
+
+# ---- bounds on the work of one archive -----------------------------------------------
+
+@pytest.mark.parametrize("depth", [32, 33])
+def test_templates_json_nesting_limit(tmp_path, depth):
+    # The top object, templates, the entry, its files and one file make five
+    # levels, and the path holds the rest.
+    index = good_index()
+    index["templates"][0]["files"][0]["path"] = json.loads("[" * (depth - 5) + "]" * (depth - 5))
+    status, out = check(write(tmp_path, index=index))
+    line = "FAIL: templates.json: objects and arrays nest deeper than 32 levels"
+    if depth == 32:
+        assert line not in out, out
+    else:
+        assert status == 1 and out.count("FAIL:") == 1 and line in out, out
+
+
+# tomllib reads arrays and inline tables by recursion. A deep file is one
+# failure line, never a traceback.
+@pytest.mark.parametrize("value", [b"[" * 5000 + b"]" * 5000,
+                                   b"{a = " * 5000 + b"1" + b"}" * 5000])
+def test_deep_toml_is_one_line(tmp_path, value):
+    status, out = check(other(tmp_path, OTHER_TOML + b"x = " + value + b"\n"))
+    assert status == 1 and out.count("FAIL:") == 1, out
+    assert ("FAIL: other/robco.toml: arrays or inline tables nest deeper than the TOML "
+            "parser reads") in out, out
+
+
+def test_source_patterns_cost_one_find_per_piece():
+    """256 patterns of many stars against 4096 long names of one folder,
+    which a regular expression takes to backtrack, and 50,000 names in
+    other folders that a pattern does not read."""
+    import time
+    names = {f"src/{'a' * 300}{i}.c": False for i in range(4096)}
+    names.update({f"d{i}/a.c": False for i in range(50000)})
+    names["robco.toml"] = True
+    pattern = "src/" + "*a" * 12 + "*b.c"
+    toml = (b'format = 1\n[project]\nname = "@NAME@"\nversion = "1.0.0"\nkind = "holotape"\n'
+            b'subtype = "game"\n[target]\nplatform = "pipos"\nabi = "1.4"\n[build]\nsources = ['
+            + b",".join(b'"%s%d"' % (pattern.encode(), i) for i in range(256)) + b"]\n")
+    lines = []
+    start = time.monotonic()
+    pkg.check_template_manifest("t", "holotape", toml, names, {}, lines.append)
+    took = time.monotonic() - start
+    assert took < 2, f"took {took:.1f} s"
+    assert len(lines) == 256 and "matches no path" in lines[0], lines[:2]

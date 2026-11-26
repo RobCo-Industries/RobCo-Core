@@ -1657,3 +1657,123 @@ def test_every_row_of_the_closed_table_has_a_test():
         name, func = target.split("::")
         with open(os.path.join(ROOT, "tests", "tools", name), encoding="utf-8") as f:
             assert f"\ndef {func}(" in f.read(), target
+
+
+# ---- bounds on the work of one archive -----------------------------------------------
+
+def nested(levels):
+    """A JSON value of arrays nested `levels` deep."""
+    return json.loads("[" * levels + "]" * levels)
+
+
+# SDK_PACKAGE.md "JSON forms": a file nests at most 32 levels, the top
+# object counted. Each file gets an unknown field whose value is the rest.
+@pytest.mark.parametrize("name", ["sdk.json", "flags.json", "boot.json"])
+@pytest.mark.parametrize("depth", [32, 33])
+def test_json_nesting_limit(package, name, depth):
+    items = entries(package)
+    doc = json.loads(dict((i.filename, d) for i, d in items)[name])
+    doc["x"] = nested(depth - 1)
+    data = json.dumps(doc).encode()
+    items = set_manifest(items, doc) if name == "sdk.json" else replace_file(items, name, data)
+    rewrite(package, items)
+    status, out = check(package)
+    line = f"FAIL: {name}: objects and arrays nest deeper than 32 levels"
+    if depth == 32:
+        assert line not in out, out
+        if name != "boot.json":
+            assert status == 0, out
+    else:
+        assert status == 1 and line in out, out
+        assert sum(x.startswith(f"FAIL: {name}") for x in out.splitlines()) == 1, out
+
+
+def test_deep_json_in_a_string_counts_nothing():
+    assert not pkg.json_depth_over(b'{"a": "' + b"[" * 100 + b'\\"' + b"{" * 100 + b'"}')
+    assert pkg.json_depth_over(b'{"a\\\\": ' + b"[" * 40 + b"]" * 40 + b"}")
+
+
+def test_a_fault_of_the_checker_is_one_line(package, monkeypatch):
+    def broken(data, fail):
+        raise KeyError("made up")
+    monkeypatch.setattr(pkg, "check_flags", broken)
+    status, out, err = run(package)
+    assert status == 1 and err == "", err
+    assert out == ("FAIL: flags.json: the checker itself failed while reading it, a fault "
+                   "of sdk_check.py and not of the package: KeyError: 'made up'\n"), out
+
+
+def test_keyboard_interrupt_passes_the_last_guard(package, monkeypatch):
+    def stop(data, fail):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(pkg, "check_flags", stop)
+    with pytest.raises(KeyboardInterrupt):
+        run(package)
+
+
+# No check scans a list once per item of the archive. Each test feeds one
+# kind of site 50,000 items, made in memory, and must end within 2 seconds.
+N = 50000
+
+
+def timed(f):
+    import time
+    start = time.monotonic()
+    f()
+    took = time.monotonic() - start
+    assert took < 2, f"took {took:.1f} s"
+
+
+def test_names_that_come_twice_cost_one_pass():
+    """built_from, requires, spdx identifiers and JSON keys."""
+    lines = []
+    doc = {"format": 1, "name": "pipos", "version": "1.4.0", "abi": "1.4",
+           "built_from": [{"repo": f"r{i}", "commit": "1" * 40} for i in range(N)] * 2,
+           "requires": [{"name": f"p{i}", "abi": "1.0"} for i in range(N)] * 2,
+           "licences": [{"paths": [""], "spdx": " AND ".join(f"L{i}" for i in range(N)) * 2}],
+           "files": []}
+    keys = b"{" + b",".join(b'"k%d": 1, "k%d": 1' % (i, i) for i in range(N)) + b"}"
+    timed(lambda: (pkg.check_manifest(doc, lines.append),
+                   pkg.load_json(keys, "sdk.json", lines.append)))
+    assert sum("built_from names" in x for x in lines) == N
+    assert sum("requires names" in x for x in lines) == N
+    assert sum("comes twice in one object" in x for x in lines) == N
+
+
+def test_licence_prefixes_against_files_cost_one_walk():
+    lines = []
+    paths = [f"d{i}/f.c" for i in range(N)]
+    lic = [{"paths": [f"d{i}" for i in range(N)] + ["none"], "spdx": "MIT"}]
+    timed(lambda: pkg.check_licences(lic, paths + ["LICENSES/MIT.txt"], None, lines.append))
+    assert lines == ["sdk.json: licences: the prefix 'none' covers no path of files",
+                     "sdk.json: licences: no prefix covers LICENSES/MIT.txt"]
+
+
+def test_paths_cost_one_walk_of_their_components():
+    """The case rule, a file that is a folder of another entry, and one path
+    of 50,000 components."""
+    paths = {f"a/b{i}": 1 for i in range(N)}
+    paths.update({f"A/c{i}": 1 for i in range(N)})
+    deep = "/".join(["a"] * N)
+    lines = []
+    timed(lambda: lines.extend(pkg.case_twins(paths)))
+    assert len(lines) == N
+    timed(lambda: lines.extend(pkg.case_twins({deep: 1, deep.upper(): 1})))
+    assert len(lines) == N + 1
+
+
+def test_archive_entries_cost_one_pass(tmp_path):
+    """The entry names against files of sdk.json, and a file that is the
+    folder of another entry."""
+    path = tmp_path / "pipos-1.4.0.zip"
+    doc = {"files": [{"path": f"f{i:05}", "size": 0,
+                      "sha256": hashlib.sha256(b"").hexdigest()} for i in range(N)]}
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr(zip_info("sdk.json"), json.dumps(doc))
+        for i in range(N):
+            z.writestr(zip_info(f"f{i:05}"), b"")
+        z.writestr(zip_info("f00000/x"), b"")
+    status, out = [], []
+    timed(lambda: status.append(check(path)))
+    out = status[0][1]
+    assert "FAIL: f00000/x: f00000 is a file of the archive" in out, out

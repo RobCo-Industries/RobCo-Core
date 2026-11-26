@@ -114,6 +114,15 @@ class Error(Exception):
     """A refusal of check, with its message."""
 
 
+# The file the checker reads now, for the line of main when the checker
+# itself fails.
+_reading = [None]
+
+
+def reading(name):
+    _reading[0] = name
+
+
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -159,16 +168,48 @@ def no_constant(text):
     raise ValueError(f"{text} is not JSON")
 
 
+# SDK_PACKAGE.md "JSON forms": objects and arrays nest at most this deep.
+JSON_DEPTH_MAX = 32
+# A whole string with its escapes, a quote that starts no whole string, or
+# a bracket. Each byte of UTF-8 text outside ASCII is 0x80 or more, so no
+# such byte matches here.
+JSON_TOKEN_RE = re.compile(rb'"[^"\\]*(?:\\.[^"\\]*)*"|"|[\[\]{}]', re.DOTALL)
+
+
+def json_depth_over(data, top=JSON_DEPTH_MAX):
+    """True when the objects and arrays of the JSON text `data` nest deeper
+    than `top`. One pass over the bytes skips each string, so no parser sees
+    a deep file. A quote that starts no whole string ends the pass: the
+    parser refuses the file for it."""
+    depth = 0
+    for m in JSON_TOKEN_RE.finditer(data):
+        t = m.group()
+        if t in (b"[", b"{"):
+            depth += 1
+            if depth > top:
+                return True
+        elif t in (b"]", b"}"):
+            depth -= 1
+        elif t == b'"':
+            break
+    return False
+
+
 def load_json(data, where, fail):
     """The JSON value of a file, or None after a failure line. It refuses a
-    key that comes twice in one object, by SDK_PACKAGE.md "JSON forms"."""
-    twice = []
+    file nested deeper than JSON_DEPTH_MAX before it parses it, and a key
+    that comes twice in one object, by SDK_PACKAGE.md "JSON forms"."""
+    reading(where)
+    if json_depth_over(data):
+        fail(f"{where}: objects and arrays nest deeper than {JSON_DEPTH_MAX} levels")
+        return None
+    twice = {}
 
     def pairs(items):
         out = {}
         for k, v in items:
-            if k in out and k not in twice:
-                twice.append(k)
+            if k in out:
+                twice[k] = None
             out[k] = v
         return out
 
@@ -242,19 +283,47 @@ def case_twins(paths):
     Each path stands for itself and for each folder above it, whether or not
     the folder has a path of its own. Yields (path, text) for each path that
     has a twin among the paths before it, once per path."""
-    spelled = {}
+    # A tree of folded components. Each node is [spelling, owner, children],
+    # so the walk costs the length of each path once.
+    root = {}
     for p in paths:
+        node = root
         parts = p.split("/")
-        for i in range(1, len(parts) + 1):
-            part = "/".join(parts[:i])
-            other, owner = spelled.setdefault(fold(part), (part, p))
-            if other == part:
-                continue
-            if part == p and other == owner:
-                yield p, f"{p} differs only in case from {other}"
-            else:
-                yield p, f"{p}: {part} differs only in case from {other} of {owner}"
-            break
+        for i, c in enumerate(parts):
+            entry = node.setdefault(fold(c), [c, p, {}])
+            if entry[0] != c:
+                owner = entry[1]
+                other = "/".join(owner.split("/")[:i + 1])
+                part = "/".join(parts[:i + 1])
+                if part == p and other == owner:
+                    yield p, f"{p} differs only in case from {other}"
+                else:
+                    yield p, f"{p}: {part} differs only in case from {other} of {owner}"
+                break
+            node = entry[2]
+
+
+def path_tree(paths, key=None):
+    """A tree of the components of `paths`, each passed through `key`. A
+    node is a dict of its children, and holds None when a path ends there."""
+    root = {}
+    for p in paths:
+        node = root
+        for c in p.split("/"):
+            node = node.setdefault(key(c) if key else c, {})
+        node[None] = p
+    return root
+
+
+def tree_nodes(tree, path, key=None):
+    """The node of each component of `path` in `tree`, in turn, up to the
+    first component the tree does not hold."""
+    node = tree
+    for c in path.split("/"):
+        node = node.get(key(c) if key else c)
+        if node is None:
+            return
+        yield node
 
 
 def name_problem(name):
@@ -403,7 +472,9 @@ def check_licences(lic, paths, kind, fail):
             and e["paths"] and all(is_str(q) for q in e["paths"]) for e in lic):
         fail("sdk.json: licences is not a list of paths and spdx")
         return
-    seen, named = [], []
+    # Each set and tree is built once, so no check scans a list per item.
+    seen, named = set(), {}
+    tree = path_tree(paths) if paths is not None else None
     for i, e in enumerate(lic):
         for q in e["paths"]:
             why = "ends with /" if q.endswith("/") else plain_path_problem(q) if q else None
@@ -411,29 +482,36 @@ def check_licences(lic, paths, kind, fail):
                 fail(f"sdk.json: licences: the prefix {q!r} {why}")
             elif q in seen:
                 fail(f"sdk.json: licences: the prefix {q!r} comes twice")
-            elif paths is not None and not any(covers(q, p) for p in paths):
+            elif paths is not None and not (
+                    paths if q == "" else
+                    sum(1 for _ in tree_nodes(tree, q)) == q.count("/") + 1):
                 fail(f"sdk.json: licences: the prefix {q!r} covers no path of files")
-            seen.append(q)
+            seen.add(q)
         ids = e["spdx"].split(AND)
         if not all(SPDX_ID_RE.fullmatch(x) for x in ids):
             fail(f"sdk.json: licences[{i}]: spdx {e['spdx']!r} is not one or more "
                  "identifiers joined by ' AND '")
             continue
-        for x in dict.fromkeys(x for x in ids if ids.count(x) > 1):
-            fail(f"sdk.json: licences[{i}]: spdx names {x} twice")
+        counts = {}
+        for x in ids:
+            counts[x] = counts.get(x, 0) + 1
+        for x, n in counts.items():
+            if n > 1:
+                fail(f"sdk.json: licences[{i}]: spdx names {x} twice")
         for x in ids:
             if fold(x).startswith(GPL_PREFIXES):
                 fail(f"sdk.json: licences[{i}]: {x} is a GPL licence, and no file of a "
                      "package that a tape links is under the GPL")
-            if x not in named:
-                named.append(x)
+            named[x] = None
     if paths is not None:
+        prefixes = path_tree(q for q in seen if q)
         for p in paths:
-            if not any(covers(q, p) for q in seen):
+            if "" not in seen and not any(None in node for node in tree_nodes(prefixes, p)):
                 fail(f"sdk.json: licences: no prefix covers {p}")
+        listed = set(paths)
         for x in named:
             text = f"LICENSES/{x}.txt"
-            if text not in paths:
+            if text not in listed:
                 fail(f"sdk.json: licences: names {x}, and files lists no {text}")
     if kind:
         why = kind.licences(lic)
@@ -768,9 +846,12 @@ def pipos_layout(listed, data_of, dirs, fail, doc):
     layout states files only, so folder entries are left to the archive
     rules."""
     if FLAGS_JSON in data_of:
+        reading(FLAGS_JSON)
         check_flags(data_of[FLAGS_JSON], fail)
     if BOOT_JSON in data_of:
+        reading(BOOT_JSON)
         check_boot(data_of[BOOT_JSON], fail)
+    reading(MANIFEST)
     want = set(LAYOUT) | {f"include/pipos/{h}" for h in HEADERS}
     for p in sorted(want - set(listed)):
         fail(f"{p}: the pipos layout needs it and sdk.json does not list it")
@@ -813,7 +894,7 @@ def check_requires(req, name, kind, fail):
     if kind and kind.requires_empty and req:
         fail("sdk.json: requires is not empty")
         return
-    seen = []
+    seen = set()
     for i, e in enumerate(req):
         if not is_dict(e) or not is_str(e.get("name")) \
                 or not PACKAGE_NAME_RE.fullmatch(e["name"]) or not abi_ok(e.get("abi")):
@@ -823,7 +904,7 @@ def check_requires(req, name, kind, fail):
             fail(f"sdk.json: requires names {name}, the package itself")
         elif e["name"] in seen:
             fail(f"sdk.json: requires names {e['name']} twice")
-        seen.append(e["name"])
+        seen.add(e["name"])
 
 
 def abi_ok(v):
@@ -868,10 +949,13 @@ def check_manifest(doc, fail, expected=None):
             and is_str(e.get("commit")) and HEX40.fullmatch(e["commit"]) for e in bf):
         fail("sdk.json: built_from is not a list of repo and 40-digit commit")
     else:
-        repos = [e["repo"] for e in bf]
-        for r in dict.fromkeys(r for r in repos if repos.count(r) > 1):
-            fail(f"sdk.json: built_from names {r} twice")
-        if kind and sorted(set(repos)) != sorted(kind.built_from):
+        counts = {}
+        for e in bf:
+            counts[e["repo"]] = counts.get(e["repo"], 0) + 1
+        for r, n in counts.items():
+            if n > 1:
+                fail(f"sdk.json: built_from names {r} twice")
+        if kind and sorted(counts) != sorted(kind.built_from):
             fail(f"sdk.json: built_from is not {' and '.join(kind.built_from)}, "
                  "one entry each with its commit")
     check_formats(doc.get("formats"), kind, fail)
@@ -1021,7 +1105,7 @@ def check_template(i, t, fail):
         return None
     if len(files) > TEMPLATE_FILES_MAX:
         fail(f"{where}: files lists {len(files)} files, over the limit of "
-             f"{TEMPLATE_FILES_MAX}")
+             f"{TEMPLATE_FILES_MAX}, so its files are not read")
     out, prev = {}, None
     for j, f in enumerate(files):
         if not is_dict(f) or not is_str(f.get("path")) \
@@ -1134,12 +1218,14 @@ def templates_layout(listed, data_of, dirs, fail, doc):
             fail(f"{p}: under {top}/ and not listed in its files in templates.json")
     # "The archive holds nothing else": a folder entry is allowed only as a
     # folder of an allowed file or as the <id>/ of a listed template.
-    allowed = set(ids or ())
-    for p in [TEMPLATES_LICENCE] + [f"{t}/{q}" for t, fs in (ids or {}).items() for q in fs]:
-        parts = p.split("/")
-        allowed.update("/".join(parts[:i]) for i in range(1, len(parts)))
+    # A tree of the allowed files: a folder is allowed when its walk ends on
+    # a node with children, so no path is joined once per component.
+    allowed = path_tree([TEMPLATES_LICENCE] + [f"{t}/{q}" for t, fs in (ids or {}).items()
+                                               for q in fs])
     for d in sorted(dirs, key=lambda q: q.encode("utf-8")):
-        if d not in allowed:
+        nodes = list(tree_nodes(allowed, d))
+        if d not in (ids or ()) and not (len(nodes) == d.count("/") + 1
+                                         and any(k is not None for k in nodes[-1])):
             fail(f"{d}/: a folder outside the templates layout")
     if ids is None:
         return
@@ -1151,7 +1237,10 @@ def templates_layout(listed, data_of, dirs, fail, doc):
                 fail(f"templates.json: {full}: listed and the package does not hold it")
             elif full in data_of:
                 held[path] = data_of[full]
-        check_template_files(tid, files, held, fail)
+        # A template over its count has its line from check_template, and
+        # its files are not read, so its patterns match nothing either.
+        if len(files) <= TEMPLATE_FILES_MAX:
+            check_template_files(tid, files, held, fail)
 
 
 # ---- what the files of a template must hold ------------------------------------------
@@ -1189,6 +1278,7 @@ PROJECT_VERSION_RE = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)")
 
 def read_toml(full, data, fail):
     """The TOML table of a file of a template, or None after a failure line."""
+    reading(full)
     if tomllib is None:
         fail(f"{full}: cannot be read: this Python has no TOML parser, "
              "so use Python 3.11 or later, or install tomli")
@@ -1202,6 +1292,12 @@ def read_toml(full, data, fail):
         # tomllib raises a plain ValueError for an integer of more digits
         # than int() takes, from Python 3.11.
         fail(f"{full}: a value the TOML parser cannot convert: {e}")
+        return None
+    except RecursionError:
+        # tomllib reads nested arrays and inline tables by recursion, and a
+        # few thousand levels pass Python's limit. The file is refused, as
+        # one that the parser cannot read.
+        fail(f"{full}: arrays or inline tables nest deeper than the TOML parser reads")
         return None
 
 
@@ -1228,12 +1324,44 @@ def manifest_path_problem(path, pattern=False):
     return None
 
 
-def pattern_matches(pattern, paths):
+def glob_match(pieces, name):
+    """Whether `name` is the texts `pieces` with any run of characters
+    between each two. The first piece starts the name and the last ends it.
+    Each middle piece is taken at its first place, which is right for a
+    pattern of * alone, so the cost is one find per piece and no regular
+    expression backtracks."""
+    if len(pieces) == 1:
+        return name == pieces[0]
+    first, last = pieces[0], pieces[-1]
+    if len(name) < len(first) + len(last) or not name.startswith(first) \
+            or not name.endswith(last):
+        return False
+    at, end = len(first), len(name) - len(last)
+    for x in pieces[1:-1]:
+        at = name.find(x, at, end)
+        if at < 0:
+            return False
+        at += len(x)
+    return True
+
+
+def by_folder(paths):
+    """{folder: [last component]} of `paths`, the folder "" for the root."""
+    out = {}
+    for p in paths:
+        head, _, last = p.rpartition("/")
+        out.setdefault(head, []).append(last)
+    return out
+
+
+def pattern_matches(pattern, folders):
     """The paths a source pattern matches: * is any run of characters
-    other than /, in the last component only."""
+    other than /, in the last component only. `folders` is by_folder() of
+    the paths, so a pattern reads only the names of its own folder."""
     head, _, last = pattern.rpartition("/")
-    rx = re.escape(head + "/" if head else "") + "[^/]*".join(re.escape(x) for x in last.split("*"))
-    return [p for p in paths if re.fullmatch(rx, p)]
+    pieces = last.split("*")
+    return [f"{head}/{n}" if head else n for n in folders.get(head, ())
+            if glob_match(pieces, n)]
 
 
 def check_template_manifest(tid, kind, data, paths, held, fail, filled=None):
@@ -1366,12 +1494,14 @@ def check_template_manifest(tid, kind, data, paths, held, fail, filled=None):
             fail(f"{full}: project.icon {icon} has substitute true, and an icon is copied "
                  "byte for byte")
         elif icon in held:
+            reading(f"{tid}/{icon}")
             try:
                 rimg.parse_icon(held[icon])
             except rimg.RimgError as e:
                 fail(f"{tid}/{icon}: breaks the icon rules: {rimg.ERR_NAMES[e.code]}: {e}")
+    folders = by_folder(paths)
     for x in sources or ():
-        found = pattern_matches(x, paths)
+        found = pattern_matches(x, folders)
         if not found:
             fail(f"{full}: build.sources pattern {x!r} matches no path of the template")
         for p in found:
@@ -1474,6 +1604,7 @@ def check_scenario(tid, path, data, substitute, paths, held, fail):
             fail(f"{full}: names the golden image {golden}, which has substitute true, and "
                  "a golden image is copied byte for byte")
         elif golden in held:
+            reading(f"{tid}/{golden}")
             why = png_problem(held[golden])
             if why:
                 fail(f"{tid}/{golden}: not a golden image: {why}")
@@ -1550,11 +1681,17 @@ def png_problem(data):
         got, row = at
         if got + len(out) > want:
             return "the pixel data is longer than the size says"
+        # The row starts of one pass in `out` are one slice with a step, so
+        # a chunk of tiny rows costs no loop in Python per row.
         while left and row < got + len(out):
-            if out[row - got] > 4:
-                return f"a row starts with the filter type {out[row - got]}, not 0 to 4"
-            row += left[0][0]
-            left[0] = (left[0][0], left[0][1] - 1)
+            n, rows = left[0]
+            k = min(rows, (got + len(out) - row + n - 1) // n)
+            starts = out[row - got:row - got + (k - 1) * n + 1:n]
+            if max(starts) > 4:
+                bad = next(b for b in starts if b > 4)
+                return f"a row starts with the filter type {bad}, not 0 to 4"
+            row += k * n
+            left[0] = (n, rows - k)
             if not left[0][1]:
                 left.pop(0)
         at[:] = [got + len(out), row]
@@ -1690,6 +1827,7 @@ def printable_run(data, at, length):
 
 
 def check(args):
+    reading(args.zip)
     forbid = forbidden_texts(args)
     problems = []
     fail = problems.append
@@ -1739,13 +1877,16 @@ def check(args):
                 fail(f"{n}: a Pi firmware file is never part of a package")
         for _, text in case_twins(seen):
             fail(text)
-        # A file cannot also be the folder of another entry.
-        files_of = {k for k in seen if not seen[k].endswith("/") and seen[k] in names}
+        name_set = set(names)
+        # A file cannot also be the folder of another entry. The files form
+        # a tree of folded components, and each key walks it once.
+        files_of = path_tree((k for k in seen if not seen[k].endswith("/")
+                              and seen[k] in name_set), key=fold)
         for key in seen:
-            parts = key.split("/")
-            for i in range(1, len(parts)):
-                parent = "/".join(parts[:i])
-                if any(same_but_case(f, parent) for f in files_of):
+            depth = key.count("/")
+            for i, node in enumerate(tree_nodes(files_of, key, key=fold)):
+                if i < depth and None in node:
+                    parent = "/".join(key.split("/")[:i + 1])
                     fail(f"{seen[key]}: {parent} is a file of the archive")
                     break
         # Each file entry is read once, and never past a bound that comes
@@ -1756,12 +1897,13 @@ def check(args):
         # searched.
         info_of = {}
         for info, n in entries:
-            if n in names and n not in info_of:
+            if n in name_set and n not in info_of:
                 info_of[n] = info
         data_of = {}
 
         def read(n, limit):
             """At most limit + 1 bytes of entry n, or None after a failure."""
+            reading(n)
             try:
                 with z.open(info_of[n]) as f:
                     data_of[n] = f.read(limit + 1)
@@ -1810,7 +1952,7 @@ def check(args):
                 if sha256(data) != listed[n]["sha256"]:
                     fail(f"{n}: SHA-256 {sha256(data)}, sdk.json says {listed[n]['sha256']}")
             for p in listed:
-                if p not in names:
+                if p not in name_set:
                     fail(f"{p}: listed in sdk.json files and not in the archive")
             if kind is not None:
                 dirs = [n.rstrip("/") for n in seen.values() if n.endswith("/")]
@@ -1843,6 +1985,14 @@ def main(argv=None):
         return check(args)
     except Error as e:
         print(f"sdk_check: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        # The last guard: no archive ends the checker with a traceback. The
+        # line says the fault is the checker's, so it hides no bug of its own.
+        # KeyboardInterrupt is no Exception, so it passes through.
+        where = _reading[0] or args.zip
+        print(f"FAIL: {where}: the checker itself failed while reading it, a fault of "
+              f"sdk_check.py and not of the package: {type(e).__name__}: {e}")
         return 1
 
 
