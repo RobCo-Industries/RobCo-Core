@@ -2,7 +2,20 @@
 
 An SDK package is a versioned zip archive that holds what a Studio project builds and runs against: headers, libraries, linker scripts, kernels and boot data. An SDK index lists the packages and the tools Studio downloads. This spec fixes the archive, its manifest `sdk.json`, the build flags `flags.json`, the runner ROM, the firmware pins, the `templates` package, the index, the rules that say whether a package fits a project, and every hash check.
 
-State today: no package is built and no index exists. Pip-OS ships its SDK as the `sdk/` folder of its repository, as [PIPOS_ABI.md](./PIPOS_ABI.md#sdk) describes. A package is the compiled form of that folder plus the boot files. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) fixes the project that uses a package. [TESTING.md](./TESTING.md#bootjson) fixes `boot.json`.
+State today: Pip-OS builds the `pipos` package with `make sdk-package`, and RobCo-Reel builds the `templates` package with `make templates-package`. RobCo-Studio installs both and builds against `pipos`. No package is published yet and no public index exists. The `pipos` package that Pip-OS writes today says MIT for every file, so it does not yet pass [Licences](#licences), and no `pipos` package is published before it does. Pip-OS also ships its SDK as the `sdk/` folder of its repository, as [PIPOS_ABI.md](./PIPOS_ABI.md#sdk) describes. A package is the compiled form of that folder plus the boot files. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) fixes the project that uses a package. [TESTING.md](./TESTING.md#bootjson) fixes `boot.json`.
+
+## Who a rule binds
+
+Each rule of this spec names who must keep it. There are four parties:
+
+| Party | Who it is | What it must do |
+|---|---|---|
+| The builder | The job that writes a package archive: Pip-OS for `pipos`, RobCo-Reel for `templates` | Write an archive that keeps every rule of this spec |
+| The checker | [The package checker](#the-package-checker), run on an archive before it is published | Refuse an archive that breaks any rule of this spec, the rules that bind only the builder included |
+| A tool that installs | `robco sdk install`, and every command that installs a package or a tool into the cache | Refuse what the rules marked for a tool refuse, with the code the rule names. It extracts nothing from an archive it refuses. |
+| A tool that builds | `robco build`, and the build step of `robco run` and `robco test` | Refuse a `flags.json` that breaks [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson), and run no command from it |
+
+A rule that names no party binds all four. A rule with an error code binds a tool, since only a tool reports codes. The checker is stricter than a tool on purpose: a tool refuses what could harm the host or give a wrong build, and the checker refuses everything that is not this spec.
 
 ## Packages and tools
 
@@ -24,15 +37,86 @@ A package file is a zip archive named `<name>-<version>.zip`, such as `pipos-1.3
 | Rule | Detail |
 |---|---|
 | Compression | Stored or deflate only |
-| Entries | Regular files and folders only. No symbolic links, no devices. |
-| Names | UTF-8, `/` as the separator, relative, no empty, `.` or `..` component, no drive letter |
-| Case | No two entries whose names differ only in case |
+| Entries | Regular files and folders only. No symbolic links, no devices. The name of a folder entry ends with one `/`. An archive need not hold an entry for a folder. |
+| Names | The bytes of each name are UTF-8, whatever the entry's flags say. `/` is the separator. A name is relative. Every component passes the rule of [Portable names](#portable-names). |
+| Twice | No name comes twice |
+| Case | No two paths that differ only in case, by [Names that differ only in case](#names-that-differ-only-in-case) |
+| File and folder | No file whose path is also a folder of another entry |
 | Manifest | `sdk.json` at the archive root |
+| The record | No entry at the root named `.robco-archive`, in any case. An install writes that file. See [What the cache records](#what-the-cache-records). |
 | Everything else | Listed in `sdk.json` `files`, and nothing unlisted |
 
-An archive that breaks a rule fails the install with `package: archive` and names the entry. The tool extracts nothing from it.
+A tool that installs checks every row before it extracts anything. An archive that breaks a row fails the install with `package: archive` and names the entry. The checker refuses the same archives.
 
 A tool installs a package into its own folder, `<cache>/packages/<name>/<version>/`. The tool never writes into an installed package folder after the install. [What the cache records](#what-the-cache-records) names the one file the install adds.
+
+### Portable names
+
+One rule decides whether a text is a plain name on Linux, macOS and Windows alike. It applies on every system, also where the running system would accept the name. So a package, a project or an index that works on one system works on all three, and no file system reads a component as more than a name. The case that made the rule: Windows reads the component `C:payload` as a path on drive `C:`, which leaves the folder a tool extracts into.
+
+A portable name is a text that passes every row:
+
+| Rule | Detail |
+|---|---|
+| Length | At least one character |
+| Characters | None of `<`, `>`, `:`, `"`, `/`, `\`, `\|`, `?` and `*`. No control character: none from U+0000 to U+001F and none from U+007F to U+009F. |
+| Its end | It does not end with a dot or a space. So `.` and `..` are no portable names. |
+| Device names | Its stem is not a device name of the table below. The stem is the part before the first dot, with the spaces at its end dropped. The stem is compared without case, by the ASCII letters. |
+
+| Device names |
+|---|
+| `CON`, `PRN`, `AUX`, `NUL` |
+| `COM0` to `COM9`, and `COM` followed by `¹`, `²` or `³`, U+00B9, U+00B2 and U+00B3 |
+| `LPT0` to `LPT9`, and `LPT` followed by `¹`, `²` or `³` |
+
+So `nul`, `Nul.txt`, `aux.c`, `COM1.tar.gz` and `con .h` are refused, and `null`, `console.c` and `com10` pass. The list is the one Microsoft gives for file names.
+
+Where the rule applies:
+
+| Text | Section |
+|---|---|
+| Every component of the name of a package archive entry, and of each `path` of `sdk.json` `files` | [The archive](#the-archive) |
+| Every component of a relative `url` and of a `root` in an index | [The index](#the-index) |
+| Every component of the name of a tool archive entry and of a link target in it | [Tool archives](#tool-archives) |
+| A tool version and a firmware `tag`, which name cache folders | [The index](#the-index), [Firmware pins](#firmware-pins) |
+| Every component of a path of a template, and of a path field of `flags.json` | [templates.json](#templatesjson), [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson) |
+| Every component of a path of `robco.toml`, and of a file that a source pattern matches | [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#syntax) |
+
+A path by the archive rules, an archive path for short, is one or more portable names joined by `/`. It has no empty component, does not start or end with `/`, and holds no `\`.
+
+State: RobCo-Studio and the checker refuse `COM1` to `COM9` and `LPT1` to `LPT9` and not yet the digit `0` and the three superscript digits.
+
+### Names that differ only in case
+
+Two names differ only in case when they are not the same bytes, and their lower case forms are equal or their upper case forms are equal. The forms are the full default case mappings of the Unicode Standard, with no locale and no normalization. They are what `str.lower()` and `str.upper()` give in Python, and `to_lowercase()` and `to_uppercase()` in Rust. So `README` and `Readme` differ only in case, and so do `STRASSE` and `straße`. A name written with composed characters and the same name written with combining marks are two names.
+
+In an archive and in `files` the rule covers every component of every path:
+
+| Case | Example | Result |
+|---|---|---|
+| Two files | `lib/Crt0.S` and `lib/crt0.S` | Refused |
+| Two folders above files | `Lib/a.h` and `lib/b.h` | Refused: a file system that folds case puts both files into one folder |
+| A file and a folder | `docs` and `Docs/API.md` | Refused |
+| One folder spelled the same way twice | `lib/a.h` and `lib/b.h` | Fine |
+
+The reason for the rule: the default file systems of macOS and Windows fold case, so one of the two files would replace the other in the cache.
+
+### Limits
+
+A tool that installs reads compressed and downloaded data, so every read has a bound that comes from a checked value. A tool stops reading one byte past a bound and refuses the item.
+
+| What | Limit | Over the limit |
+|---|---|---|
+| A downloaded archive | The `size` of its index entry | `package: hash` or `tool: hash`, by [Hashes](#hashes) |
+| `sdk.json` | 4 MiB, 4,194,304 bytes | `package: manifest` |
+| `flags.json` and `boot.json` | 4 MiB each | `package: manifest` |
+| A file of a package | The `size` of its `files` entry | `package: hash` |
+| The files of a `templates` package | The limits of [Limits of a templates package](#limits-of-a-templates-package) | `package: manifest` at an install, `templates: manifest` in `robco new` |
+| A tool archive | The limits of [Tool archives](#tool-archives) | `tool: archive` |
+
+Format 1 sets no limit on the number of entries of a package archive, and none on the size of a listed file but the size its entry states. The limits bind a tool. The builder and the checker keep the same numbers, so no published package fails on one.
+
+State: RobCo-Studio reads `flags.json` and `boot.json` from the cache with no limit yet.
 
 ### The cache folder
 
@@ -46,13 +130,36 @@ A tool installs a package into its own folder, `<cache>/packages/<name>/<version
 
 The environment variable `ROBCO_CACHE` overrides the table on every system. Its value is used as `<cache>` itself, with no `robco` added. A value that is set but empty counts as unset. A value that is not an absolute path fails with `cache: path`. Every command of [STUDIO_CLI.md](./STUDIO_CLI.md#commands) needs the cache, and makes this check right after the check of its command line, before it reads any file. The tool creates `<cache>` and its subfolders when it first needs them.
 
+Two more cases fail with `cache: path`, at the same place:
+
+| Case | Why |
+|---|---|
+| `ROBCO_CACHE` is not set, and the variable of the table for the running system is unset, empty or not an absolute path: `HOME` on Linux and macOS, `LOCALAPPDATA` on Windows | The tool has no folder to use, and it never guesses one |
+| The path of `<cache>` is not valid Unicode text: bytes that are not UTF-8 on Linux and macOS, an unpaired surrogate on Windows | A build passes the package and toolchain folders to the compiler as text, in the [path maps](#path-maps) too, and they must spell the folder as the compiler sees it |
+
+State: RobCo-Studio makes the second check in `robco build` only.
+
 | Folder | Content |
 |---|---|
 | `<cache>/packages/<name>/<version>/` | An installed package |
 | `<cache>/tools/<name>/<version>/<host>/` | An installed tool: what the folder `root` of its archive holds, so `bin/` is right under it, such as `<cache>/tools/gcc/15.2.1-1.1/linux-x64/bin/`. See [Tool archives](#tool-archives). |
 | `<cache>/firmware/<tag>/` | The firmware files of one [firmware pin](#firmware-pins) |
+| `<cache>/tmp/` | The temporary folders of installs that run now. Each install makes one folder of its own there and removes it when it ends. |
 
-A person may delete `<cache>` at any time, or the folder of one package or one tool. The next command that needs a file downloads it again and checks it as [Hashes](#hashes) says.
+A person may delete `<cache>` at any time, or the folder of one package or one tool. The next command that needs a file downloads it again and checks it as [Hashes](#hashes) says. A person may delete what `<cache>/tmp/` holds when no command runs.
+
+No command removes a package or a tool from the cache in version 1. Where an error says that a folder of the cache must go, the detail names the folder, and a person deletes it.
+
+Every name under `<cache>` is one [portable name](#portable-names): a package name and a host name by their forms, a package version by its form, and a tool version and a firmware tag by the forms of [The index](#the-index) and [Firmware pins](#firmware-pins). A tool checks a name again right before it joins it to `<cache>`. A name that fails there is refused in the `install` step, with `package: archive` or `tool: archive`, and nothing is created.
+
+What counts as an installed item:
+
+| Folder | Is it an item |
+|---|---|
+| `<cache>/packages/<name>/<version>/` with `<name>` a package name, `<version>` in the form `X.Y.Z` of `sdk.json`, and a valid record | Yes |
+| `<cache>/tools/<name>/<version>/<host>/` with `<name>` `gcc` or `qemu`, the version and the host in their forms, and a valid record | Yes |
+| A folder under `packages/` or `tools/` whose name is not in the form above, such as `packages/templates/1.0`, `packages/templates/old` or a name that is not UTF-8 | No. Every command passes it over: `robco sdk list` does not list it, and `robco new` does not take it for a version. No command removes it. |
+| A folder in the right place with no record, or with a record in another form | No. See [What the cache records](#what-the-cache-records). |
 
 #### What the cache records
 
@@ -67,6 +174,12 @@ A lock pins the hash of an archive, and the cache keeps the extracted files, not
 | An archive that holds an entry of that name in that place | Refused: `package: archive` for a package, `tool: archive` for a tool |
 
 The cache holds an item when its folder is there and holds a `.robco-archive` in that form. A folder without one was not put there by an install that ended. The tool treats the item as missing: the next install of it removes the folder first.
+
+Two tools may install one item at once. The rules that keep the cache whole:
+
+1. An install extracts and checks everything in its own folder under `<cache>/tmp/`, writes the record there last, and moves the folder into place with one rename. So a folder in place either holds every checked file and its record, or it is not an item.
+2. When the rename finds a folder in place, another install was first. The tool reads that folder's record and goes on as for an item the cache holds: equal to the expected hash, the item is `present`, and otherwise the hash error of [Hashes](#hashes).
+3. A tool that finds a folder without a valid record renames it into its own temporary folder and judges it there. A folder that now has a valid record goes back. Only a folder the tool holds and found unfinished is removed.
 
 A command that finds an item in the cache does not download it. It compares the record with the hash it would have downloaded, as [Hashes](#hashes) says. So two projects whose locks pin two archives of one version cannot both build from one cache, and the tool says so instead of building with the wrong one.
 
@@ -84,7 +197,7 @@ flowchart LR
 
 ## sdk.json
 
-`sdk.json` is a JSON object, UTF-8, at the archive root.
+`sdk.json` is a JSON object, UTF-8, at the archive root. It holds at most 4 MiB, by [Limits](#limits).
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -92,22 +205,22 @@ flowchart LR
 | `name` | string | Yes | The package name: 1 to 32 characters from `a` to `z`, `0` to `9` and `-`, starting with a letter. Equals the name in the file name and in the index. |
 | `version` | string | Yes | `X.Y.Z`, decimal, each part from 0 to 65535 with no leading zero: `1.3.0`, never `1.03.0`. Equals the version in the file name and in the index. |
 | `abi` | string | For `pipos` | The ABI the package implements, `MAJOR.MINOR`, each part from 0 to 65535 with no leading zero. Equals the first two parts of `version`. See [Which package carries which field](#which-package-carries-which-field). |
-| `built_from` | array of objects | Yes | One per repository that went into the package |
+| `built_from` | array of objects | Yes | One per repository that went into the package. At least one entry, and no `repo` twice. |
 | `formats` | object | Yes | The format versions the package uses. See below. |
-| `requires` | array of objects | No | Other packages this one needs. Empty by default. |
+| `requires` | array of objects | No | Other packages this one needs. Empty by default. No `name` twice, and never the package's own name: a package cannot require itself. |
 | `tools` | array of objects | For `pipos` | The compiler and the emulator that go with this package. See [Tools a package names](#tools-a-package-names). |
 | `firmware` | object | For `pipos` | The firmware pins. See [Firmware pins](#firmware-pins). |
-| `licences` | array of objects | Yes | The licence of each part. See [Licences](#licences). |
+| `licences` | array of objects | Yes | The licence of each part. At least one entry. See [Licences](#licences). |
 | `files` | array of objects | Yes | Every file in the archive but `sdk.json` |
 
 `built_from` entries:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `repo` | string | The repository name, such as `Pip-OS` |
+| `repo` | string | The repository name, such as `Pip-OS`: 1 to 64 characters from `A` to `Z`, `a` to `z`, `0` to `9`, `.`, `_` and `-` |
 | `commit` | string | The full 40-digit commit, lower case hex |
 
-`formats` holds one integer per format. A package names every format it carries.
+`formats` holds one integer per format, each from 1. A package names every format it carries and no other.
 
 | Key | Format | Defined in |
 |---|---|---|
@@ -119,7 +232,16 @@ flowchart LR
 | `project` | `robco.toml` `format` of the manifests a package holds | [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#format-version) |
 | `scenario` | Scenario file `format` of the scenarios a package holds | [STUDIO_CLI.md](./STUDIO_CLI.md#scenario-files) |
 
-A `pipos` package carries `rimg`, `flags`, `boot` and `runner`. A `templates` package carries `templates`, `project` and `scenario`.
+A `pipos` package carries exactly `rimg`, `flags`, `boot` and `runner`. A `templates` package carries exactly `templates`, `project` and `scenario`.
+
+| Case | In `sdk.json` | In an index entry |
+|---|---|---|
+| A name of its kind is missing | `package: manifest` | `index: entry` |
+| A name the tool knows, which the kind does not carry, such as `rimg` in `templates` | `package: manifest` | No error when the index is read. The install then fails where `sdk.json` is read. |
+| A name the tool does not know | `package: format`, by [Reading sdk.json](#reading-sdkjson) | No error. The entry fails rule 4 of [Version and ABI rules](#version-and-abi-rules) and is passed over. This is how a later package adds a format. |
+| A value that is not an integer from 1 | `package: format` | `index: entry` |
+
+The builder writes exactly the names of the kind, and the checker refuses any other list.
 
 `requires` entries:
 
@@ -132,11 +254,22 @@ A `pipos` package carries `rimg`, `flags`, `boot` and `runner`. A `templates` pa
 
 | Field | Type | Meaning |
 |---|---|---|
-| `path` | string | The entry name in the archive |
-| `size` | integer | The size in bytes |
+| `path` | string | The entry name in the archive: an archive path, by [Portable names](#portable-names). Never `sdk.json`, in any case. |
+| `size` | integer | The size in bytes, from 0. A file may be empty. |
 | `sha256` | string | 64 lower case hex digits |
 
-`files` is sorted by `path` in byte order, and the order is required. A reader checks that each `path` is greater than the one before it, compared byte by byte as UTF-8. A list out of order, or one path twice, fails with `package: manifest` and names the path. The order makes two builds of one package write the same `sdk.json`, and lets a reader find a path that comes twice in one pass. No other array of `sdk.json` has a required order but `tools`.
+`files` is sorted by `path` in byte order, and the order is required. A reader checks that each `path` is greater than the one before it, compared byte by byte as UTF-8. A list out of order, or one path twice, fails with `package: manifest` and names the path. The order makes two builds of one package write the same `sdk.json`, and lets a reader find a path that comes twice in one pass. No other array of `sdk.json` has a required order but `tools`. No two paths of `files` differ only in case, in any component, by [Names that differ only in case](#names-that-differ-only-in-case). Either case fails with `package: manifest`.
+
+### JSON forms
+
+These rules hold for `sdk.json`, `flags.json`, `templates.json` and the index.
+
+| Rule | Detail |
+|---|---|
+| An integer | A JSON number written with digits only: no sign, no fraction and no exponent. So `1.0` and `1e0` are no integers. Its value is from 0 to 18,446,744,073,709,551,615, which is 2^64 - 1. A larger number breaks the form of its field. |
+| A string | Text that has a UTF-8 form. A string with an unpaired surrogate, such as `"\ud800"`, makes the file invalid, like bytes that are not UTF-8. |
+| A key that comes twice in one object | The last one counts, as the common JSON parsers read it. The builder never writes one, and the checker refuses one. |
+| A boolean | `true` or `false`. The numbers 0 and 1 are no booleans. |
 
 ### Which package carries which field
 
@@ -145,8 +278,12 @@ A `pipos` package carries `rimg`, `flags`, `boot` and `runner`. A `templates` pa
 | `abi` | Required | Must be absent | Optional |
 | `tools` | Required | Must be absent | Must be absent |
 | `firmware` | Required | Must be absent | Optional |
+| `formats` | Exactly `rimg`, `flags`, `boot`, `runner` | Exactly `templates`, `project`, `scenario` | Any of the seven names |
+| `requires` | Optional | Absent or empty | Optional |
+| `built_from` | One entry for `Pip-OS` and one for `RobCo-Core` | Exactly one entry, for `RobCo-Reel` | One or more |
+| `licences` | The list of [Licences of pipos](#licences-of-pipos) | `MIT` in every entry | By [Licences](#licences) |
 
-A required field that is absent, and a field that is present where it must be absent, fail with `package: manifest` and name the field.
+A required field that is absent, and a field that is present where it must be absent, fail with `package: manifest` and name the field. So does a value that breaks its row. A tool that installs holds every row but two: which repositories `built_from` of a `pipos` package names, and which licences a `pipos` package lists. Those two bind the builder, and the checker holds them, since a tool cannot know what went into a kernel.
 
 A tool never works out an ABI from a version. Where `abi` is required and absent, the package is refused: in `sdk.json` with `package: manifest`, in an index entry with `index: entry`. Where `abi` is present in a `pipos` package, it must equal the first two parts of `version`, as text: `1.3` for `1.3.0`. Another value fails with the same two codes. A package without `abi` fits no project and no `requires` entry, by [Version and ABI rules](#version-and-abi-rules).
 
@@ -157,6 +294,7 @@ One place has no `abi` field to read: `robco.lock`, which holds a name, a versio
 - An archive with no `sdk.json` at its root fails with `package: archive`, by [The archive](#the-archive).
 - An `sdk.json` that is not UTF-8, is not JSON, or whose top value is not an object fails with `package: manifest`. The same code covers `flags.json` and `boot.json`: `package: manifest` means that a file of the package was read and is not valid, and the detail names the file. A file that could not be fetched or opened never gets this code.
 - A missing `format`, one that is not a positive integer, and one larger than the tool knows fail with `package: format`. For a larger one the message asks for a newer tool.
+- A value of `formats` that is not an integer from 1 fails with `package: format`.
 - A format in `formats` that the tool does not know, by its name or by its value, fails with `package: format` and names the format. Studio links its format code when it is built, so it never guesses. A tool of this spec knows the seven names of the table above, each with the value `1`.
 - A field the tool does not know is ignored. A new field that changes how a package must be read raises `format`.
 - A required field that is missing or has the wrong type, and a value outside the form its table gives, fail with `package: manifest`.
@@ -183,7 +321,9 @@ A `pipos` package holds exactly these files. The third column says where each co
 | Path | Content | From |
 |---|---|---|
 | `sdk.json` | The manifest | The package job |
-| `LICENSES/MIT.txt` | The licence text | Pip-OS `LICENSE` |
+| `LICENSES/LicenseRef-FatFs.txt` | The licence text of FatFs | RobCo-Core `third_party/fatfs/LICENSE.txt`, byte for byte |
+| `LICENSES/LicenseRef-Fixedsys-Excelsior.txt` | The terms of the console font | RobCo-Core `third_party/fixedsys-excelsior/PROVENANCE`, byte for byte |
+| `LICENSES/MIT.txt` | The MIT licence text with the copyright line of the suite | Pip-OS `LICENSE`. RobCo-Core's `LICENSE` holds the same bytes. |
 | `boot.json` | The QEMU arguments per board | RobCo-Core `make boot-json`. See [boot.json](./TESTING.md#bootjson). |
 | `boot/PIPOS.CFG` | The default Pip-OS config | Pip-OS `boot/PIPOS.CFG` |
 | `boot/PIPOS.IMG` | The release kernel | Pip-OS `build/pipos.img` |
@@ -214,12 +354,23 @@ The headers are the whole of `sdk/include/pipos/`, byte for byte:
 | `string.h` | `memcpy()`, `strlen()` and the other string functions |
 | `syscall.h` | One `pip_<name>()` wrapper per call |
 
-A file of the first table that the archive lacks, or that `files` does not list, fails the install with `package: manifest` and names the path. So does a header of the second table. A later package may add a header: a tool does not refuse a header it does not know. No file named `pipos.h` exists.
+"Exactly" binds the builder, and the checker holds it. A tool that installs holds less, so a later package of format 1 can add a file and an older tool still installs it. The layout says what a tool may rely on, not all that a package may ever hold.
 
-What Pip-OS must add for the layout:
+| Case | The builder and the checker | A tool that installs |
+|---|---|---|
+| A file of the first table, or a header of the second, that the archive lacks or that `files` does not list | Refused | `package: manifest`, with the path. This check comes before the check for unlisted entries, so a layout file that the archive holds and `files` leaves out gets this code. |
+| An entry of the archive that `files` does not list, outside the two tables | Refused | `package: archive`, by [The archive](#the-archive) |
+| A path that `files` lists and the archive lacks, outside the two tables | Refused | `package: hash`, by [Hashes](#hashes) |
+| One more header in `include/pipos/`, listed in `files` | Allowed. A later package may add a header. | Installed |
+| Any other file beyond the two tables, listed in `files` | Refused | Installed like every listed file. A tool does not refuse a file it does not know. |
+| A file named `include/pipos/pipos.h` | Refused. No file of that name exists. | Installed like every listed file |
 
-1. `make sdk-package`, which writes `pipos-<version>.zip` with the files of the first table, each from the source the table names, and an `sdk.json` that lists every one of them.
+What Pip-OS's package job does for the layout:
+
+1. `make sdk-package` writes `pipos-<version>.zip` with the files of the first table, each from the source the table names, and an `sdk.json` that lists every one of them.
 2. The copy of `sdk/include/pipos/` takes every header of the folder, so a header added later ships without a change to the job.
+
+What it must still add: the two `LICENSES/LicenseRef-` files, and the `licences` list of [Licences of pipos](#licences-of-pipos). Today it writes `LICENSES/MIT.txt` alone and one `MIT` entry.
 
 ### Tools a package names
 
@@ -262,11 +413,11 @@ Rules for Pip-OS, which builds the package:
 
 ### Building libpip.a
 
-Pip-OS builds `lib/libpip.a` with `ar rcsD`. The `D` flag writes 0 for every date, user and group id and a fixed mode, so two builds of one package from one commit give the same archive. Without it `ar` stores the build time and the archive hash differs on every build. Today `pipos-app.mk` runs `ar rcs`, so Pip-OS must change it to `ar rcsD`. [K2](https://github.com/RobCo-Industries/RobCo-Studio/blob/main/docs/spikes/K2.md) measured this.
+Pip-OS builds `lib/libpip.a` with `ar rcsD`. The `D` flag writes 0 for every date, user and group id and a fixed mode, so two builds of one package from one commit give the same archive. Without it `ar` stores the build time and the archive hash differs on every build. `pipos-app.mk` runs `ar rcsD`. [K2](https://github.com/RobCo-Industries/RobCo-Studio/blob/main/docs/spikes/K2.md) measured this.
 
 ## flags.json
 
-`flags.json` holds the compile and link flags of a project build. Pip-OS writes it from `pipos-app.mk` when it builds the package, so the flags have one source.
+`flags.json` holds the compile and link flags of a project build. Pip-OS writes it from `pipos-app.mk` when it builds the package, so the flags have one source. It holds at most 4 MiB, by [Limits](#limits).
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
@@ -281,7 +432,7 @@ Pip-OS builds `lib/libpip.a` with `ar rcsD`. The `D` flag writes 0 for every dat
 | `system_libs` | array of strings | Yes | Flags for the compiler's own libraries, last on the link line, such as `-lgcc` |
 | `abi_define` | string | Yes | The macro that carries the project's ABI. See [PIPOS_ABI.md](./PIPOS_ABI.md#calls-newer-than-the-target-abi). |
 
-No flag in `cflags` or `ldflags` holds a path. Paths live in the fields made for them, so a tool joins them to the package folder on any system. `flags.json` holds no path map either: the tool adds the maps itself, as [Path maps](#path-maps) says.
+No flag in `cflags` or `ldflags` holds a path. Paths live in the fields made for them, so a tool joins them to the package folder on any system. `flags.json` holds no path map either: the tool adds the maps itself, as [Path maps](#path-maps) says. [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson) gives the closed form of every value.
 
 ### Build order
 
@@ -312,7 +463,7 @@ The package ships the startup code as source, `lib/crt0.S`, and every project bu
 
 Seal never changes `abi_version`, as [Seal steps](./IMAGE_FORMAT.md#seal-steps) says. Only the compile of `crt0.S` sets it.
 
-What Pip-OS's `sdk/crt0.S` and `abi.h` must do for this rule. Today `crt0.S` writes `PIP_ABI_VERSION`, so every tape carries the ABI of the headers.
+What Pip-OS's `sdk/crt0.S` and `abi.h` do for this rule:
 
 1. `abi.h` defines `PIPOS_ABI_TARGET` to `PIP_ABI_VERSION` when it is not defined, and stops with `#error` when it is larger than `PIP_ABI_VERSION`. These are the rules of [Calls newer than the target ABI](./PIPOS_ABI.md#calls-newer-than-the-target-abi).
 2. `crt0.S` writes `.word PIPOS_ABI_TARGET` in place of `.word PIP_ABI_VERSION`.
@@ -333,15 +484,99 @@ Without the maps, the person's folder path, the toolchain path and the cache pat
 
 Only the sealed tape, `build/NAME.HTP`, must be byte-equal across host systems and project folders, for the same manifest, lock and sources. Objects, `build/NAME.elf` and the map files may differ. [K2](https://github.com/RobCo-Industries/RobCo-Studio/blob/main/docs/spikes/K2.md) found the tape equal on Linux, macOS and Windows and through two build paths with no extra flag. The Windows ELF differs in its debug sections through the `libgcc.a` of xPack's Windows archive, and no compile flag cures that. So the tool adds no `-fno-ident`, and a test of a build compares tapes only.
 
+### What a tool accepts in flags.json
+
+`flags.json` crosses a boundary: a package comes from an index, and its flags become arguments of programs that run on the person's machine. A flag such as `-fplugin=`, `-B`, `-specs=`, `-Wl,-T` or `-Wl,-Map=` makes the compiler or the linker read, write or run a file that the package chose. A list of refused flags would always miss one. So every value has a closed form, and a tool refuses anything else.
+
+A flag of `cflags`, `ldflags` or `system_libs` must match one shape of this table, as a whole. The letters of a shape are ASCII.
+
+| Shape | The whole flag is | Allowed in |
+|---|---|---|
+| Machine | `-m`, then one of `a` to `z` and `0` to `9`, then any number of `a` to `z`, `0` to `9`, `=`, `+`, `.`, `_` and `-` | `cflags`, `ldflags` |
+| Feature | `-f`, then one name of the feature list below | `cflags`, `ldflags` |
+| Standard | `-std=`, then one or more of `a` to `z`, `0` to `9`, `+` and `:` | `cflags`, `ldflags` |
+| Optimisation | One of `-O`, `-O0`, `-O1`, `-O2`, `-O3`, `-Os`, `-Og`, `-Oz` and `-Ofast` | `cflags`, `ldflags` |
+| Debug | `-g` or `-ggdb`, alone or with one digit from `0` to `3`. Or `-gdwarf-` with one digit from `2` to `5`. | `cflags`, `ldflags` |
+| Warning | `-W`, then one of `a` to `z` and `0` to `9`, then any number of `a` to `z`, `0` to `9`, `=`, `+` and `-`. Or one of `-w`, `-pedantic` and `-pedantic-errors`. No comma, so `-Wl,`, `-Wa,` and `-Wp,` are no warnings. | `cflags`, `ldflags` |
+| Word | One of `-nostdlib`, `-nostartfiles`, `-nodefaultlibs`, `-nostdinc`, `-nolibc` and `-static` | `cflags`, `ldflags` |
+| Define | `-D`, then a C name. Then nothing, or `=` and any number of `A` to `Z`, `a` to `z`, `0` to `9`, `_`, `.`, `+` and `-`. | `cflags`, `ldflags` |
+| Undefine | `-U`, then a C name | `cflags`, `ldflags` |
+| Linker | `-Wl,`, then one or more linker words of the list below, joined by `,` | `ldflags` only |
+| Library | `-l`, then one of `a` to `z` and `0` to `9`, then any number of `a` to `z`, `0` to `9`, `_`, `+` and `-`, such as `-lgcc` | `system_libs` only. No other shape is allowed there. |
+
+A C name is one of `A` to `Z`, `a` to `z` and `_`, then any number of `A` to `Z`, `a` to `z`, `0` to `9` and `_`.
+
+The feature list. What follows `-f` is exactly one of these names:
+
+| Group | Names |
+|---|---|
+| Environment | `freestanding`, `builtin`, `no-builtin` |
+| Sections and data | `function-sections`, `data-sections`, `common`, `no-common`, `merge-constants`, `no-merge-constants`, `zero-initialized-in-bss`, `no-zero-initialized-in-bss`, `toplevel-reorder`, `no-toplevel-reorder`, `ident`, `no-ident` |
+| Code generation | `omit-frame-pointer`, `no-omit-frame-pointer`, `short-enums`, `no-short-enums`, `strict-aliasing`, `no-strict-aliasing`, `wrapv`, `signed-char`, `unsigned-char`, `inline`, `no-inline`, `inline-functions`, `no-inline-functions`, `delete-null-pointer-checks`, `no-delete-null-pointer-checks`, `no-tree-loop-distribute-patterns` |
+| Unwinding | `exceptions`, `no-exceptions`, `unwind-tables`, `no-unwind-tables`, `asynchronous-unwind-tables`, `no-asynchronous-unwind-tables` |
+| Stack protector | `stack-protector`, `stack-protector-strong`, `stack-protector-all`, `no-stack-protector` |
+| Position | `pic`, `PIC`, `no-pic`, `pie`, `PIE`, `no-pie` |
+| Visibility | `visibility=hidden`, `visibility=default` |
+
+The list is closed because GCC has hundreds of `-f` options and several read or write a file, such as `-fopt-info=FILE` and `-fplugin=FILE`.
+
+The linker words:
+
+| Word |
+|---|
+| `--gc-sections` |
+| `--no-warn-rwx-segments` |
+
+The list is closed because GNU ld takes the value of an option such as `--output` or `--script` from the next word, so an open form would let `-Wl,--output,NAME` write a file.
+
+The other fields:
+
+| Field | Form |
+|---|---|
+| `include_dirs`, each string | A package path, as below |
+| `linker_scripts`, each value | A package path. A tool looks up the key `holotape` for a holotape project. Format 1 defines the keys `holotape` and `rom`. |
+| `crt0` | A package path |
+| `crt0_defines`, each string of each array | A C name, `=`, then a value. A value is any number of `A` to `Z`, `a` to `z`, `0` to `9`, `_`, `.`, `+` and `-`. Or it is `"`, any number of those characters and spaces, and `"`. A tool looks up the key of the project's kind and subtype: `holotape-game` or `holotape-utility`. Format 1 also defines `rom`. |
+| `libs`, each string | A package path |
+| `abi_define` | A C name |
+
+A package path is an archive path, by [Portable names](#portable-names), in which no component starts with `-`. So no path reads as an option. A tool joins it to the installed package folder and checks, component by component, that the result lies inside that folder.
+
+What a tool does:
+
+| Rule | Detail |
+|---|---|
+| Every value is checked | Also the values under a key of `linker_scripts` or `crt0_defines` that the tool does not look up |
+| A key the build needs and the object lacks | `package: manifest`, with the key, such as `crt0_defines.holotape-game` |
+| A value outside its form | `package: manifest`, with the field and the value. The tool starts no program. |
+| When a tool that installs checks | Before a `pipos` package enters the cache, with the rest of its checks. A package with a refused `flags.json` is never installed. |
+| When a tool that builds checks | At every build, before the first command. The cache is a folder that a person can change. |
+| The builder and the checker | Pip-OS writes only values in these forms, and the checker refuses a `pipos` package whose `flags.json` breaks one |
+| File names on a command line | A tool passes a relative file name whose first character is `-` or `@` as `./` and the name. The compiler reads the first as an option and the second as a file of more arguments. |
+
+A change to a list of this section is a change to this spec. A package whose `flags.json` needs a flag outside these lists carries a higher `flags` value in `formats`. A tool that does not know it then passes the package over when it resolves, by rule 4 of [Version and ABI rules](#version-and-abi-rules), and does not fail at the build.
+
+Every flag that Pip-OS writes today passes: the `cflags` and `ldflags` of the [example](#examples), which are those of `pipos-app.mk`.
+
+State: RobCo-Studio checks `flags.json` at the build and not yet at the install. Its package path check is its manifest path check plus no `:`, no control character and no component that starts with `-`, and not yet the whole portable name rule. The checker does not read `flags.json` yet.
+
 ### Reading flags.json
 
-A `flags.json` that is not UTF-8 JSON with an object at the top fails with `package: manifest`. A `format` that is missing, is not a positive integer or is larger than the tool knows fails with `package: format`. A required field that is missing or has the wrong type fails with `package: manifest` and names the field. An unknown field is ignored. The checks come in that order, and then field by field in the order of the table.
+| Order | Check | Error |
+|---|---|---|
+| 1 | The file is a regular file of the installed package, at most 4 MiB. A tool does not read it through a link. | `package: manifest` |
+| 2 | It is UTF-8 JSON with an object at the top | `package: manifest` |
+| 3 | `format` is present, is a positive integer, and is one the tool knows | `package: format`. For a larger one the message asks for a newer tool. |
+| 4 | Each field in the order of the table of [flags.json](#flagsjson): it is present, then its type is right, then every value in it has the form of [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson) | `package: manifest`, with the field |
+| 5 | The keys the build looks up are there, and each package path stays inside the package folder | `package: manifest` |
+
+An unknown field is ignored, so nothing of it reaches a command. A tool reports the first failure.
 
 ## The runner ROM
 
 The runner ROM is the ROM that `robco run` and `robco test` boot. It launches one tape, prints how the tape ended and exits. It draws nothing, shows no menu and reads no key. With it, a tape project runs without Deitrix.
 
-State today: it does not exist. `tests/launcher/` in RobCo-Reel is a test ROM of the same shape, with the tape name built in. Pip-OS will build the runner from its SDK and ship it in the `pipos` package.
+State today: Pip-OS builds it from `sdk/examples/runner/` with its SDK and ships it in the `pipos` package.
 
 | Property | Value |
 |---|---|
@@ -648,17 +883,21 @@ The Pi firmware files are never part of a package. The `pipos` package carries t
 
 | Field | Type | Meaning |
 |---|---|---|
-| `repo` | string | `raspberrypi/firmware` |
-| `tag` | string | The release tag, such as `1.20260915` |
-| `commit` | string | The full commit of that tag |
-| `base_url` | string | The download base. `<base_url>/<file>` is each file. |
-| `files` | array of objects | `name`, `sha256`, for `bootcode.bin`, `start.elf`, `fixup.dat` |
+| `repo` | string | Exactly `raspberrypi/firmware` |
+| `tag` | string | The release tag, such as `1.20260915`. It names a cache folder, so it has the form of a tool version in [The index](#the-index): 1 to 64 bytes from `0x21` to `0x7E`, with no `"` and no `\`, and a [portable name](#portable-names). |
+| `commit` | string | The full commit of that tag: 40 lower case hex digits |
+| `base_url` | string | The download base, an `https` URL in the form of [The index](#the-index) that does not end with `/`. `<base_url>/<file>` is each file. |
+| `files` | array of objects | Exactly three entries, one for each of `bootcode.bin`, `start.elf` and `fixup.dat`, in any order. Each holds `name` and `sha256`, 64 lower case hex digits. |
+
+Every field is required. A value outside its form fails with `package: manifest` and names the field.
+
+State: RobCo-Studio and the checker read `tag` and `base_url` as any string.
 
 No command of version 1 of [STUDIO_CLI.md](./STUDIO_CLI.md) downloads a firmware file: [the simulator card](./STUDIO_CLI.md#the-simulator-card) holds none, and `robco sdk install` fetches none. A later command that writes a card for a real device downloads each file, checks its SHA-256 and keeps it in `<cache>/firmware/<tag>/`. A mismatch deletes the file and fails with `firmware: hash`. The tool never puts a firmware file into a package, an index or a release of its own.
 
 ## The templates package
 
-The `templates` package holds the project skeletons that `robco new` writes. RobCo-Reel builds it. State today: no template and no package exists.
+The `templates` package holds the project skeletons that `robco new` writes. RobCo-Reel builds it with `make templates-package`. State today: it holds one template, `holotape-c`, and no package is published yet.
 
 It is a package like any other: the rules of [The archive](#the-archive), [sdk.json](#sdkjson), [Hashes](#hashes) and [What a package must never contain](#what-a-package-must-never-contain) apply, and it installs into `<cache>/packages/templates/<version>/`.
 
@@ -667,10 +906,10 @@ It is a package like any other: the rules of [The archive](#the-archive), [sdk.j
 | File name | `templates-<version>.zip` |
 | `version` | `X.Y.Z`, the RobCo-Reel release it was built from |
 | `abi`, `tools`, `firmware` | Absent |
-| `requires` | Empty |
-| `built_from` | `RobCo-Reel` and its commit |
-| `formats` | `templates`, `project` and `scenario`, each `1` for this spec |
-| `licences` | MIT for every path |
+| `requires` | Absent, or an empty array. The builder writes an empty array. |
+| `built_from` | Exactly one entry: `RobCo-Reel` and its commit |
+| `formats` | Exactly `templates`, `project` and `scenario`, each `1` for this spec |
+| `licences` | `MIT` in every entry, and every path of `files` covered by an entry, by [Licences](#licences) |
 
 `project` and `scenario` are the format versions of the `robco.toml` and of the scenario files that the templates hold. A tool that does not know one of them refuses the package by the rule of [Reading sdk.json](#reading-sdkjson), so it never writes a project it cannot build.
 
@@ -680,49 +919,107 @@ It is a package like any other: the rules of [The archive](#the-archive), [sdk.j
 |---|---|
 | `sdk.json` | The manifest |
 | `templates.json` | The list of templates |
-| `<id>/` | The files of the template `<id>`, laid out as they go into a new project |
+| `<id>/` | The files of the template `<id>`, laid out as they go into a new project. One folder per template of `templates.json`. |
 | `LICENSES/MIT.txt` | The licence text, RobCo-Reel's `LICENSE` |
 
-The archive holds nothing else.
+The archive holds nothing else. This binds the builder, the checker and a tool alike, because a tool copies what a template folder holds into a person's project:
+
+| Entry | Result |
+|---|---|
+| A file at the root other than `sdk.json` and `templates.json` | Refused |
+| A folder at the root other than `LICENSES` and the folder of a listed template | Refused |
+| A file in `LICENSES/` other than `MIT.txt`, or a folder there | Refused |
+| A file under `<id>/` that the `files` of that template do not list | Refused |
+| A folder entry under `<id>/` that holds no listed file. So a template cannot make an empty folder in a project. | Refused |
+| A template of `templates.json` with no folder in the package | Refused |
 
 ### templates.json
 
-`templates.json` is a JSON object, UTF-8, at the archive root.
+`templates.json` is a JSON object, UTF-8, at the archive root. Its `format` equals `templates` in `formats` of `sdk.json`.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `format` | integer | Yes | `1` for this spec |
-| `templates` | array of objects | Yes | One or more templates, sorted by `id` in byte order |
+| `templates` | array of objects | Yes | One or more templates, sorted by `id` in byte order, no `id` twice |
 
 A template:
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `id` | string | Yes | The name a person gives to `robco new`, and the folder of the template in the archive. 1 to 32 characters from `a` to `z`, `0` to `9` and `-`. It starts with a letter. |
-| `title` | string | Yes | A short name for lists. ASCII, 1 to 64 bytes. |
-| `description` | string | Yes | One sentence. ASCII, 1 to 200 bytes. |
-| `kind` | string | Yes | The `project.kind` of the manifest the template writes: `holotape` |
-| `files` | array of objects | Yes | Every file of the template, sorted by `path` in byte order |
+| `title` | string | Yes | A short name for lists. 1 to 64 bytes, each from `0x20` to `0x7E`. |
+| `description` | string | Yes | One sentence. 1 to 200 bytes, each from `0x20` to `0x7E`. |
+| `kind` | string | Yes | The `project.kind` of the manifest the template writes. Exactly `holotape` in format 1, the one kind a format 1 tool builds. Any other value is refused. |
+| `files` | array of objects | Yes | Every file of the template, sorted by `path` in byte order, no path twice. It lists `robco.toml`, so it is never empty. |
 
 A file:
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `path` | string | Yes | The path of the file inside `<id>/` and inside the new project. It follows the path rules of [robco.toml](./STUDIO_PROJECT.md#syntax). |
+| `path` | string | Yes | The path of the file inside `<id>/` and inside the new project, by the rules below |
 | `substitute` | boolean | Yes | `true`: the tool replaces the tokens of [Tokens](#tokens) in this file. `false`: the tool copies the file byte for byte. |
 
-`robco new` reads `templates.json` and checks all of it before it writes anything:
+A `path` of a template follows these rules. Each closes one way for a package to write where a project's own files do not belong:
+
+| Rule | Detail |
+|---|---|
+| The path rules of a manifest | Those of [robco.toml](./STUDIO_PROJECT.md#syntax): relative, `/` as the separator, every component a [portable name](#portable-names), no `*` |
+| No option | No component starts with `-` |
+| No token | The path holds no token of [Tokens](#tokens) |
+| Reserved names | Its first component is not `robco.lock` and not `build`, compared in lower case. Only the tool writes those in a project, by [A project folder](./STUDIO_PROJECT.md#a-project-folder). So `Build/x` and `ROBCO.LOCK` are refused too. |
+| The manifest | The `files` of every template list `robco.toml`, spelled so, at the root of the template. It is what makes the new folder a project. |
+| Case | No two paths of one template differ only in case, in any component, by [Names that differ only in case](#names-that-differ-only-in-case) |
+
+#### Limits of a templates package
+
+| What | Limit |
+|---|---|
+| `sdk.json` | 4 MiB, as for every package |
+| `templates.json` | 1 MiB, 1,048,576 bytes |
+| One file of a template | 16 MiB, 16,777,216 bytes |
+| The files of one template | 4096 |
+| The bytes of one template, all its files together | 64 MiB, 67,108,864 bytes |
+
+The limits keep `robco new` from filling a disk from one package. They have no bearing on a real template: `holotape-c` holds five files and under 8 KiB.
+
+#### The one check
+
+One check decides whether a package is a valid `templates` package. It is the whole of [The templates package](#the-templates-package) but the tokens in the bytes of a file: the property table, the layout, every row of the tables of `templates.json`, the path rules and the limits. Two places run it, and a tool has one implementation of it for both:
+
+| Where | When | A failure is |
+|---|---|---|
+| A tool that installs | Before anything is extracted, with the rest of the checks of the archive | `package: manifest`, whatever the rule. The package does not enter the cache. |
+| `robco new` | On the cached folder, before it writes anything. See [robco new](./STUDIO_CLI.md#robco-new). | The code of the table below |
+
+So a package that an install keeps is a package that `robco new` accepts. The checker runs the same rules on the archive.
+
+`robco new` reads the folder in the cache and checks all of it before it writes anything:
 
 | Case | Error |
 |---|---|
-| The file is missing, is not UTF-8 JSON, or its top value is not an object | `templates: manifest` |
+| `sdk.json` breaks a row of the property table, lists a file the folder lacks, or leaves out a file the folder holds | `package: manifest` |
+| `templates.json` is missing, is not a regular file, is over its limit, is not UTF-8 JSON, or its top value is not an object | `templates: manifest` |
 | `format` is missing, is not a positive integer, or is larger than the tool knows | `templates: format`. For a larger one the message asks for a newer tool. |
 | A required field other than `format` is missing or has the wrong type | `templates: manifest` |
-| A field this spec does not define | `templates: manifest`, with its name. This file is new, so it starts strict. |
-| Two templates with the same `id`, a list that is not sorted, or a value outside its limits | `templates: manifest` |
-| A `path` that breaks a path rule, or two paths of one template that differ only in case | `templates: manifest` |
+| A field this spec does not define, at the top, in a template or in a file | `templates: manifest`, with its name. This file is new, so it starts strict. |
+| Two templates with the same `id`, a list that is not sorted, an empty `templates`, or a value outside its form or its limits | `templates: manifest` |
+| A `kind` other than `holotape` | `templates: manifest` |
+| A `path` that breaks a path rule, a template without `robco.toml`, or two paths of one template that differ only in case | `templates: manifest` |
 | A listed file that the package does not hold at `<id>/<path>` | `templates: manifest` |
-| A file under `<id>/` that `files` does not list | `templates: manifest` |
+| An entry that the layout does not hold, a link, or anything that is no regular file and no folder | `templates: manifest` |
+| A file or a template over a limit | `templates: manifest` |
+
+The checks come in this order: `sdk.json` and its property table, `templates.json` by the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), the kinds of the entries, the case rule, the layout, the listed files, `files` of `sdk.json` against the folder, and the limits last.
+
+`robco new` reads each file as a regular file, never through a link, and reads no more than the size it checked. It does not hash the files again and compares no record: the install checked every hash, the cache is the person's own folder, and a build does not hash the package's files again either. [Hashes](#hashes) has the rule.
+
+Which templates a package holds:
+
+| Rule | Binds |
+|---|---|
+| A package holds one or more templates | Everyone. An empty `templates` is refused. |
+| A template whose `id` is `holotape-c` is the one of [The holotape-c template](#the-holotape-c-template): its entry in `templates.json`, and its `robco.toml` and `tests/start.toml` byte for byte | The builder and the checker. A tool does not compare a template with this spec. |
+| Every `templates` package that RobCo-Reel publishes holds `holotape-c` | RobCo-Reel's build. It is no rule of the format: a tool installs a package without it, and `robco new holotape-c` then fails with `new: template`. A rule of the format would tie every later package to one template. |
 
 ### Tokens
 
@@ -822,6 +1119,8 @@ The golden image is right only on the card of [The simulator card](./STUDIO_CLI.
 
 ### What RobCo-Reel must add for the templates
 
+State: RobCo-Reel has all four.
+
 1. `templates/holotape-c/` with the five files above.
 2. A build of the template through `pipos-app.mk`, for its own tests: a Makefile outside the template folder with `NAME`, `TITLE`, `VERSION := 0.1.0`, `SUBTYPE := utility`, `ICON`, `ABI := 1.4` and `SRCS := src/main.c`, run in the template folder.
 3. A target test on every board that boots that tape with the `PIPOS.CFG` of [The simulator card](./STUDIO_CLI.md#the-simulator-card), waits for `tape: ready`, compares the screen with `tests/golden/start/ready.png` pixel for pixel, sends SELECT and reads the tape's exit status 0. The ROM that launches the tape is the runner ROM once the Pip-OS pin holds it, and the repository's test launcher until then.
@@ -844,11 +1143,11 @@ The index is one JSON file that lists every package and tool a tool may install.
 | `name` | string | Yes | The package name |
 | `version` | string | Yes | `X.Y.Z`, in the form `sdk.json` asks for |
 | `abi` | string | For `pipos` | As in `sdk.json`, by [Which package carries which field](#which-package-carries-which-field) |
-| `requires` | array | No | As in `sdk.json` |
+| `requires` | array | No | As in `sdk.json`: no `name` twice, and never the entry's own name |
 | `tools` | array | For `pipos` | As in `sdk.json`. See [Tools a package names](#tools-a-package-names). |
-| `formats` | object | Yes | As in `sdk.json`: one integer per format the package carries. The resolver reads it for the fourth rule of [Version and ABI rules](#version-and-abi-rules). |
-| `url` | string | Yes | Where the archive is: a URL that starts with `https://`, or in a local index a path relative to the folder of the index file, by the path rules of [The archive](#the-archive). Any other value fails with `index: entry`. |
-| `size` | integer | Yes | The archive size in bytes |
+| `formats` | object | Yes | As in `sdk.json`: one integer from 1 per format the package carries, with every name of its kind. The resolver reads it for the fourth rule of [Version and ABI rules](#version-and-abi-rules). |
+| `url` | string | Yes | Where the archive is, in a form of [URLs and paths in an index](#urls-and-paths-in-an-index). Any other value fails with `index: entry`. |
+| `size` | integer | Yes | The archive size in bytes, from 0. No archive has 0 bytes, so such an entry fails its download with `package: hash`. |
 | `sha256` | string | Yes | The archive's SHA-256, 64 lower case hex digits |
 
 `tools` entries:
@@ -856,8 +1155,8 @@ The index is one JSON file that lists every package and tool a tool may install.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `name` | string | Yes | `gcc` or `qemu`. An entry with another name is skipped, as [Reading the index](#reading-the-index) says. |
-| `version` | string | Yes | The version, compared as a string. For `gcc` it is the full xPack release. 1 to 64 bytes from `0x21` to `0x7E`, with no `"` and no `\`. |
-| `archives` | object | Yes | Host name to an archive object |
+| `version` | string | Yes | The version, compared as a string. For `gcc` it is the full xPack release. 1 to 64 bytes from `0x21` to `0x7E`, with no `"` and no `\`. It names a cache folder, so it is also a [portable name](#portable-names): `1.0/2`, `a:b` and `10.1.` are refused. The same form holds in `tools` of `sdk.json` and in `robco.lock`. |
+| `archives` | object | Yes | Host name to an archive object. It may be empty. A resolution that takes the tool then fails with `index: host`. |
 
 An archive object:
 
@@ -866,7 +1165,18 @@ An archive object:
 | `url` | string | Yes | Where the archive is, in the form of the `url` of a package entry |
 | `size` | integer | Yes | Its size in bytes |
 | `sha256` | string | Yes | Its SHA-256, 64 lower case hex digits |
-| `root` | string | Yes | The folder inside the archive that holds `bin/`. Empty when `bin/` is at the top. |
+| `root` | string | Yes | The folder inside the archive that holds `bin/`. Empty when `bin/` is at the top. Otherwise an archive path, by [Portable names](#portable-names): relative, with `/`, no `..`. |
+
+#### URLs and paths in an index
+
+| Form | Rule | Allowed in |
+|---|---|---|
+| An `https` URL | `https://`, then one or more characters, each from U+0021 to U+007E. So it holds no space, no control character and nothing outside ASCII: a URL writes those with a percent escape. `https://` alone is refused. | Every index, and `firmware.base_url` of `sdk.json` |
+| A relative path | An archive path, by [Portable names](#portable-names). It names a file relative to the folder of the index file. | An index read from a local file only. In an index that was downloaded, it fails with `index: entry`: a remote index must not name a file of the person's machine. |
+
+A tool checks `root` and every relative path twice: where it reads the index, with `index: entry`, and again where it joins the value to a folder, where it proves that the result stays inside that folder.
+
+State: RobCo-Studio accepts a space and a character above U+007E in an `https` URL, and a tool version that is no portable name fails at the install, with `tool: archive`, and not where the index is read.
 
 A host name has 1 to 32 characters from `a` to `z`, `0` to `9` and `-`, and starts with a letter. This spec defines five: `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64` and `windows-x64`. A tool finds its own host among them.
 
@@ -894,6 +1204,21 @@ The tool installs one in these steps:
 | An entry would land outside the extraction folder: an absolute name, a `..` component, or a link that leads outside | `tool: archive`, with the entry |
 | `root` names no folder of the archive, or that folder holds no `bin/` | `tool: archive`, with `root` |
 | The folder holds an entry named `.robco-archive` | `tool: archive` |
+
+A tool archive is not ours, so it need not keep the rules of [The archive](#the-archive). A tool that installs holds it to these instead:
+
+| Rule | Detail | Error |
+|---|---|---|
+| Kinds of entry | Regular files, folders and symbolic links. A hard link, a device, a pipe or any other kind is refused. | `tool: archive` |
+| Names | UTF-8. `/` and `\` both separate components. An absolute name and a name that starts with a drive letter are refused. Empty and `.` components are dropped. Every other component is a [portable name](#portable-names), so `..` is refused. | `tool: archive` |
+| Link targets | Relative, UTF-8, each component a portable name or `..`. Every link of the extraction must lead to something inside the extraction folder. Every link of the folder that is installed must lead inside that folder. | `tool: archive` |
+| A name twice | A file or a link whose name is taken is refused. On a file system that folds case this also refuses two names that differ only in case. The case rule of a package is not applied as such, since the archive is its publisher's. | `tool: archive` |
+| Bytes written | At most 8 GiB, 8,589,934,592 bytes, all entries together. For a tar archive the same bound holds for the stream once it is unzipped. | `tool: archive` |
+| Entries | At most 400,000 | `tool: archive` |
+| A link target in a zip archive, and the records between the data of two entries of a tar archive: headers, long names and pax records | At most 1 MiB, 1,048,576 bytes | `tool: archive` |
+| The host refuses a write | | `io: write` |
+
+The pinned compiler unpacks to about 1 GiB, so the bounds leave room and still stop an archive made to fill a disk.
 
 A failure removes the download and the temporary folder, and nothing enters the cache. A program that a command needs and `bin/` lacks is not checked here: the command that starts it fails with `tool: program`.
 
@@ -972,6 +1297,8 @@ A tool, `gcc` or `qemu`, is never picked by its version. The resolved `pipos` pa
 
 A resolution picks one version per package name. Two versions of one package never appear in one resolution. It works by name, over every requirement at once, and reads `requires` from the index entries alone. An archive's `sdk.json` must hold the same `requires`, by [What must equal the index entry](#what-must-equal-the-index-entry), so the resolver downloads nothing to read them.
 
+A `requires` array never names its own package and never names one package twice: such an entry is refused where the index is read, with `index: entry`. So the resolver never meets a package that requires itself.
+
 A requirement names a package and says which versions of it fit. There are two kinds:
 
 | Requirement | Stated by | Fits a version when |
@@ -1035,35 +1362,139 @@ A tool never retries a mismatch from another location, and never installs a file
 
 The two rows for an item in the cache never delete it. Another project may pin the archive the cache holds. The detail names the folder, and a person who wants the other archive deletes that folder and runs the command again.
 
-`robco new` reads the `templates` package with no lock and no index, so it compares no record.
+A path that `files` lists and the archive does not hold counts as a file that failed its check: `package: hash`, with the path. A file that yields more bytes than its `size` is refused the same way, one byte past it.
+
+The checks above are made once, at the install. A command that uses an installed package reads its files as they are and hashes none of them again. The record tells which archive the folder came from, and the cache is the person's own folder.
+
+`robco new` reads the `templates` package with no lock and no index, so it compares no record and hashes no file.
 
 ## What a package must never contain
 
-- The Pi firmware files `bootcode.bin`, `start.elf` and `fixup.dat`, or any other file from `raspberrypi/firmware`.
-- A file under the GPL in any package whose files are compiled or linked into a tape: `pipos` today. The `qemu` tool archive is the only download under the GPL.
-- A file not listed in `sdk.json` `files`.
-- A path, user name or host name of the machine that built it, in `sdk.json`, `flags.json` or `boot.json`.
+These rules bind the builder, and the checker holds them. A tool that installs does not search an archive for them.
+
+- The Pi firmware files `bootcode.bin`, `start.elf` and `fixup.dat`, or any other file from `raspberrypi/firmware`. The checker refuses an entry whose last component is one of the three names, in any folder and in any case.
+- A file under the GPL in any package whose files are compiled or linked into a tape: `pipos` and `templates` today. The checker refuses a `licences` entry of such a package that names an identifier starting with `GPL`, `LGPL` or `AGPL`. The `qemu` tool archive is the only download under the GPL.
+- A file not listed in `sdk.json` `files`. A tool refuses this one too, by [The archive](#the-archive).
+- A path, user name or host name of the machine that built it, in any file. The checker searches every file for the texts the build job gives it.
+
+## The package checker
+
+One program checks a package archive against this spec before anyone publishes it.
+
+| Rule | Detail |
+|---|---|
+| Where it lives | In RobCo-Core, as `tools/sdk_check.py`, beside this spec and `tools/rimg.py`. Every repository that builds a package already pins RobCo-Core, and the checker changes in the commit that changes this spec. |
+| State today | It is `tools/sdk_package.py check` in Pip-OS, and RobCo-Reel runs it from its Pip-OS pin. That program is the checker until it moves. |
+| What it checks | Every rule of this spec that can be read from an archive: the archive rules, each table of `sdk.json`, the rows of its kind, the layout with "exactly", the size and SHA-256 of every file, `flags.json` by [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson), `boot.json` by [TESTING.md](./TESTING.md#bootjson), the whole of [The templates package](#the-templates-package) with the bytes of `holotape-c`, [Licences](#licences), and [What a package must never contain](#what-a-package-must-never-contain) |
+| Kinds | `pipos` and `templates`, picked by `name` of `sdk.json`. An archive with another name is refused: the checker has no layout for it. |
+| The file name | The archive is named `<name>-<version>.zip`, with the name and the version of its `sdk.json` |
+| Its output | One line for each broken rule, not only the first, and an exit status of 1 when there is one |
+
+Who must run it:
+
+| Who | When |
+|---|---|
+| The job that builds a package | On the archive it wrote, in the same job, before it uploads or publishes it. A job never publishes an archive the checker refused. |
+| The CI of a repository that builds a package | On every change, on a package built from that change. So a rule is broken in a pull request and not at a release. |
+| The party that writes an index | On each archive, before the index lists it, with the check of [A closed index](#a-closed-index) |
+
+A tool that installs does not run the checker and does not rely on it. It makes the checks this spec marks for a tool on every archive, whoever checked it before. The two agree in one direction: an archive that the checker passes installs with a tool of the same spec. An archive that the checker passes and a tool refuses shows a fault in one of the two.
 
 ## Licences
 
-`licences` lists each part of the package and its licence as an SPDX identifier.
+`licences` says under which terms each file of the package comes. The list must be accurate: a person who ships a tape or a device reads it to learn which notices to carry.
 
-| Field | Type | Meaning |
-|---|---|---|
-| `paths` | array of strings | Path prefixes in the archive |
-| `spdx` | string | The SPDX licence identifier |
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `paths` | array of strings | Yes | One or more path prefixes in the archive |
+| `spdx` | string | Yes | The terms of the files those prefixes cover, as a licence expression |
 
-| Part | Licence |
+A prefix:
+
+| Rule | Detail |
 |---|---|
-| `pipos`: headers, `libpip.a`, `crt0.S`, linker scripts, kernels, runner ROM, firmware stub, data files | MIT |
-| `templates`: every template file | MIT. A template is copied into a person's project and becomes part of their tape. |
+| Form | The empty string, or an archive path, by [Portable names](#portable-names). It does not end with `/`. |
+| What it covers | `""` covers every path. A prefix `P` covers the path `P` itself and every path that starts with `P` and `/`. So a prefix is a whole file or whole folders: `lib` covers `lib/libpip.a` and does not cover `libs/x` or `library.h`. |
+| Twice | No prefix comes twice in the whole list |
+| Which entry holds for a file | The one with the longest prefix that covers the file. Since no prefix comes twice, there is exactly one. So a list states a default with `""` and names the files that differ. |
+| Every file | Every path of `files` is covered by at least one prefix |
+
+A licence expression:
+
+| Rule | Detail |
+|---|---|
+| Form | One identifier, or several joined by ` AND `: one space, `AND`, one space. No identifier comes twice in one expression. |
+| An identifier | 1 to 64 characters from `A` to `Z`, `a` to `z`, `0` to `9`, `.`, `-` and `+`. It is an identifier of the SPDX licence list, such as `MIT`, or it starts with `LicenseRef-` and names terms that the list does not hold. |
+| What it means | Every licence whose terms hold for some part of the file. A file built from parts under several licences names each of them. |
+| Left out on purpose | `OR`, `WITH` and parentheses. No package of the suite needs them. |
+
+Licence texts:
+
+| Rule | Detail |
+|---|---|
+| Where | `LICENSES/<identifier>.txt`, for every identifier that any `spdx` of the list names. Each is a file of the archive, listed in `files`. |
+| Which text | The text as its publisher gives it, with its copyright notice, byte for byte from the source the layout names |
+| The entry that covers a file of `LICENSES/` | It says nothing about the licence text itself |
+
+Code of the compiler's own library:
+
+| Rule | Detail |
+|---|---|
+| The case | The linker copies routines of `libgcc` into every linked file: a kernel, a ROM and every tape |
+| Their terms | GPL-3.0-or-later with the GCC Runtime Library Exception 3.1. The exception lets the party that compiles convey the result under terms of its choice, when the compile used GCC with no plugin that is not under the GPL. |
+| What the list says | Nothing. Those routines add no identifier to the `spdx` of the file they are in, and the package carries no text for them. The builder conveys the file under the terms the list names. |
+| What the builder must hold to | It builds with the `gcc` tool the package names and with no compiler plugin |
+
+What each party does:
+
+| Party | Duty |
+|---|---|
+| The builder | Writes a list that is accurate for what it built. It finds out which parts went into each file, their own third-party parts included. |
+| The checker | Holds the form, the texts, and the exact list of each kind: [Licences of pipos](#licences-of-pipos), and `MIT` alone for `templates`. It refuses an entry that covers no path of `files`. It reads what `sdk.json` states and cannot read the licence of a file's bytes. |
+| A tool that installs | Checks the form: both fields of every entry, each prefix, no prefix twice, every path of `files` covered, each expression, and a file `LICENSES/<identifier>.txt` in `files` for each identifier. For `templates` it also refuses any expression other than `MIT`. A failure is `package: manifest`. |
+
+### Licences of pipos
+
+The `pipos` package holds compiled files, and two of them hold parts that are not under MIT. This table lists every part, as Pip-OS and RobCo-Core build the kernel today:
+
+| Part | From | Files of the package that hold it | Terms | Identifier |
+|---|---|---|---|---|
+| The kernel, the SDK, the runner ROM, the firmware stub, the docs and the data files | Pip-OS and RobCo-Core | Every file | MIT | `MIT` |
+| FatFs R0.16: `ff.c` and `ffunicode.c` | RobCo-Core `third_party/fatfs/` | `boot/PIPOS.IMG`, `boot/pipos.elf` | The FatFs licence: a BSD-style licence with one condition, which asks no notice of a copy in binary form | `LicenseRef-FatFs` |
+| The glyph table of Fixedsys Excelsior 3.02, the console font | RobCo-Core `src/gfx/font8x16_fixedsys.c`, made from `third_party/fixedsys-excelsior/FSEX302.ttf` | `boot/PIPOS.IMG`, `boot/pipos.elf` | Its publisher's statement: released to the public domain, and under the Creative Commons Zero dedication where that is not possible. No formal licence text exists. | `LicenseRef-Fixedsys-Excelsior` |
+| Routines of `libgcc` | The `gcc` tool | `boot/PIPOS.IMG`, `boot/pipos.elf`, `boot/RUNNER.ROM` | GPL-3.0-or-later with the GCC Runtime Library Exception 3.1 | None, by the rule above |
+
+`lib/libpip.a` holds Pip-OS's `sdk/lib/` and five files of RobCo-Core's `src/lib/`, all MIT. It holds no FatFs and no font, and so does the runner ROM. The Spleen font of RobCo-Core is in no file: a kernel holds only the font its `robco_config.h` selects, and Pip-OS selects none, which gives Fixedsys Excelsior.
+
+So the `licences` of a `pipos` package is exactly this list:
+
+```json
+[
+  {"paths": [""], "spdx": "MIT"},
+  {"paths": ["boot/PIPOS.IMG", "boot/pipos.elf"], "spdx": "MIT AND LicenseRef-FatFs AND LicenseRef-Fixedsys-Excelsior"}
+]
+```
+
+and the package carries the three texts that [Layout of pipos](#layout-of-pipos) names: `LICENSES/MIT.txt`, `LICENSES/LicenseRef-FatFs.txt` and `LICENSES/LicenseRef-Fixedsys-Excelsior.txt`.
+
+The checker compares the list as sets: the order of the entries, of the paths of an entry and of the identifiers of an expression does not count. A new third-party part in the kernel or in the SDK, and a kernel that selects another font, is a change to this section first.
+
+The identifiers are `LicenseRef-` names because the SPDX list holds no identifier for the FatFs licence, and the font has no licence text to name. `LicenseRef-Fixedsys-Excelsior` claims no more than the two statements of its text file.
+
+State: Pip-OS writes one `MIT` entry and no `LicenseRef-` text today, and its checker asks only that no identifier holds `GPL`. No `pipos` package is published before both follow this section.
+
+### Licences of the other items
+
+| Item | Licence |
+|---|---|
+| `templates`: every file | MIT. A template is copied into a person's project and becomes part of their tape. Its list is one entry: `{"paths": [""], "spdx": "MIT"}`. |
 | `gcc`: the xPack archive. Its `libgcc` ends up in every tape. | GPL-3.0 with the GCC Runtime Library Exception for `libgcc`. The archive is not ours and is not repackaged. |
 | `qemu`: our build | GPL-2.0, with its source archive in the same release |
 | The Pi firmware | Not in any package. Fetched from its publisher under its own licence. |
 
 ## Examples
 
-`sdk.json` of a `pipos` package. The commits and hashes are placeholders: no package is built yet. The firmware pins are those of `tools/fetch_firmware.sh` today.
+`sdk.json` of a `pipos` package. The commits and hashes are placeholders: no package is published yet. The firmware pins are those of `tools/fetch_firmware.sh` today.
 
 ```json
 {
@@ -1093,10 +1524,13 @@ The two rows for an item in the cache never delete it. Another project may pin t
     ]
   },
   "licences": [
-    {"paths": [""], "spdx": "MIT"}
+    {"paths": [""], "spdx": "MIT"},
+    {"paths": ["boot/PIPOS.IMG", "boot/pipos.elf"], "spdx": "MIT AND LicenseRef-FatFs AND LicenseRef-Fixedsys-Excelsior"}
   ],
   "files": [
-    {"path": "LICENSES/MIT.txt", "size": 1071, "sha256": "0000000000000000000000000000000000000000000000000000000000000001"},
+    {"path": "LICENSES/LicenseRef-FatFs.txt", "size": 1937, "sha256": "0000000000000000000000000000000000000000000000000000000000000019"},
+    {"path": "LICENSES/LicenseRef-Fixedsys-Excelsior.txt", "size": 983, "sha256": "000000000000000000000000000000000000000000000000000000000000001a"},
+    {"path": "LICENSES/MIT.txt", "size": 1073, "sha256": "0000000000000000000000000000000000000000000000000000000000000001"},
     {"path": "boot.json", "size": 4210, "sha256": "0000000000000000000000000000000000000000000000000000000000000002"},
     {"path": "boot/PIPOS.CFG", "size": 512, "sha256": "0000000000000000000000000000000000000000000000000000000000000003"},
     {"path": "boot/PIPOS.IMG", "size": 98304, "sha256": "0000000000000000000000000000000000000000000000000000000000000004"},
@@ -1140,7 +1574,7 @@ The two rows for an item in the cache never delete it. Another project may pin t
     {"paths": [""], "spdx": "MIT"}
   ],
   "files": [
-    {"path": "LICENSES/MIT.txt", "size": 1071, "sha256": "0000000000000000000000000000000000000000000000000000000000000001"},
+    {"path": "LICENSES/MIT.txt", "size": 1073, "sha256": "0000000000000000000000000000000000000000000000000000000000000001"},
     {"path": "holotape-c/icon.pbm", "size": 2120, "sha256": "0000000000000000000000000000000000000000000000000000000000000002"},
     {"path": "holotape-c/robco.toml", "size": 229, "sha256": "0000000000000000000000000000000000000000000000000000000000000003"},
     {"path": "holotape-c/src/main.c", "size": 1400, "sha256": "0000000000000000000000000000000000000000000000000000000000000004"},
@@ -1151,7 +1585,7 @@ The two rows for an item in the cache never delete it. Another project may pin t
 }
 ```
 
-`flags.json`. The architecture flags are those of RobCo-Core's `mk/robco.mk` today. The other values show the shape. `pipos-app.mk` will write the real ones.
+`flags.json`, as Pip-OS's `pipos-app.mk` writes it today with a linker that knows `--no-warn-rwx-segments`. Every value has a form of [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson).
 
 ```json
 {
@@ -1164,8 +1598,8 @@ The two rows for an item in the cache never delete it. Another project may pin t
   ],
   "include_dirs": ["include"],
   "ldflags": [
-    "-mcpu=arm1176jzf-s", "-marm", "-mfloat-abi=soft", "-nostdlib",
-    "-Wl,--gc-sections"
+    "-mcpu=arm1176jzf-s", "-marm", "-mfloat-abi=soft", "-mgeneral-regs-only",
+    "-mno-unaligned-access", "-nostdlib", "-Wl,--gc-sections", "-Wl,--no-warn-rwx-segments"
   ],
   "linker_scripts": {"holotape": "lib/holotape.ld", "rom": "lib/rom.ld"},
   "crt0": "lib/crt0.S",
@@ -1255,12 +1689,12 @@ A `requires` index, for [Resolving requires](#resolving-requires). `app` require
 sdk: no package: log: net 1.0.0 abi 1.4, ui 1.0.0 abi 1.5
 ```
 
-An index that is not closed, for [A closed index](#a-closed-index). `pipos` 1.4.0 requires `gfx` at ABI 1.4, and the index holds no such `gfx`. As above, the entries show only the fields the resolver reads.
+An index that is not closed, for [A closed index](#a-closed-index). `pipos` 1.4.0 requires `gfx` at ABI 1.4, and the index holds no such `gfx`. As above, the entries show only the fields the resolver reads. A `pipos` entry shows its four formats, which an index entry of `pipos` must name.
 
 ```json
 [
-  {"name": "pipos", "version": "1.3.0", "abi": "1.3", "requires": [{"name": "gfx", "abi": "1.3"}], "formats": {}},
-  {"name": "pipos", "version": "1.4.0", "abi": "1.4", "requires": [{"name": "gfx", "abi": "1.4"}], "formats": {}},
+  {"name": "pipos", "version": "1.3.0", "abi": "1.3", "requires": [{"name": "gfx", "abi": "1.3"}], "formats": {"rimg": 1, "flags": 1, "boot": 1, "runner": 1}},
+  {"name": "pipos", "version": "1.4.0", "abi": "1.4", "requires": [{"name": "gfx", "abi": "1.4"}], "formats": {"rimg": 1, "flags": 1, "boot": 1, "runner": 1}},
   {"name": "gfx", "version": "1.3.0", "abi": "1.3", "requires": [], "formats": {}}
 ]
 ```
