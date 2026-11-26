@@ -261,8 +261,6 @@ def test_bad_names(package, name, why):
     assert_fails(package, why)
 
 
-# The spec does not state the portable name rule yet. RobCo Studio refuses
-# each of these, so check does too.
 @pytest.mark.parametrize("name,why", [
     ("include/pipos/a:b.h", 'holds one of < > : " / \\ | ? *'),
     ("include/pipos/a<b.h", "holds one of"),
@@ -277,21 +275,52 @@ def test_bad_names(package, name, why):
     ("include/pipos/CON", "is a device name of Windows"),
     ("include/pipos/nul.h", "is a device name of Windows"),
     ("include/pipos/Com1.txt", "is a device name of Windows"),
+    ("include/pipos/com0.h", "is a device name of Windows"),
+    ("include/pipos/LPT0", "is a device name of Windows"),
     ("lpt9/x.h", "is a device name of Windows"),
     ("include/pipos/aux .h", "is a device name of Windows"),
-    ("include/pipos/a\x85b.h", "holds a control character"),
+    ("include/pipos/a\x1fb.h", "holds a control character"),
+    ("include/pipos/a\x7fb.h", "holds a control character"),
+    ("include/pipos/my file.c", "outside the 66 of a plain name"),
+    ("include/pipos/a~b.h", "outside the 66 of a plain name"),
+    ("include/pipos/a@b.h", "outside the 66 of a plain name"),
 ])
-def test_names_that_are_not_portable(package, name, why):
+def test_names_that_are_not_plain(package, name, why):
     rewrite(package, add(entries(package), name, b"x", listed=False))
     assert_fails(package, why)
 
 
-@pytest.mark.parametrize("name", ["include/pipos/com0.h", "include/pipos/console.h",
-                                  "include/pipos/lpt10.h", "include/pipos/a.b.h"])
-def test_names_like_a_device_pass(package, name):
+@pytest.mark.parametrize("name", ["include/pipos/console.h", "include/pipos/com10.h",
+                                  "include/pipos/null.h", "include/pipos/lpt10.h",
+                                  "include/pipos/a.b.h", "include/pipos/v1.0+git.h",
+                                  "include/pipos/.hidden.h", "include/pipos/A_Z-09.h"])
+def test_plain_names_pass(package, name):
     rewrite(package, add(entries(package), name, b"x"))
     status, out = check(package)
     assert status == 0, out
+
+
+# SDK_PACKAGE.md "Plain names" and "Portable names": the examples of the
+# spec, on each side of the rule.
+@pytest.mark.parametrize("part,ok", [
+    ("lib", True), ("crt0.S", True), ("LicenseRef-FatFs.txt", True), (".gitignore", True),
+    ("1.0+git", True), ("null", True), ("console.c", True), ("com10", True),
+    ("my file.c", False), ("caf\u00e9.c", False), ("aux.c", False), ("a.", False),
+    ("nul", False), ("Nul.txt", False), ("COM1.tar.gz", False), ("con .h", False),
+    ("COM0", False), ("LPT0.x", False), ("COM\u00b9", False), ("lpt\u00b3.c", False),
+    ("", False), ("a~b", False), ("a/b", False),
+])
+def test_plain_name_rule(part, ok):
+    assert (pkg.plain_problem(part) is None) == ok
+
+
+@pytest.mark.parametrize("a,b,same", [
+    ("README", "Readme", True), ("lib/Crt0.S", "lib/crt0.S", True), ("a", "a", True),
+    ("\u00c9", "\u00e9", False), ("\u0130", "i", False), ("\u212a", "k", False),
+    ("ss", "\u00df", False), ("a_", "A-", False),
+])
+def test_case_folds_a_to_z_only(a, b, same):
+    assert pkg.same_but_case(a, b) == same
 
 
 def set_flag_bits(path, name, value):
@@ -308,10 +337,10 @@ def replace_bytes(path, old, new):
         f.write(raw.replace(old, new))
 
 
-def test_name_that_is_not_utf8(package):
+def test_name_with_a_byte_outside_ascii(package):
     rewrite(package, add(entries(package), "include/pipos/aQ.h", b"x", listed=False))
     replace_bytes(package, b"include/pipos/aQ.h", b"include/pipos/a\xff.h")
-    assert_fails(package, "the name is not UTF-8")
+    assert_fails(package, "the name holds a byte outside ASCII")
 
 
 def test_name_marked_utf8_that_is_not(package):
@@ -321,15 +350,12 @@ def test_name_marked_utf8_that_is_not(package):
     assert_fails(package, "has a name that is not UTF-8")
 
 
-def test_unmarked_utf8_name_is_read_as_utf8(package):
-    # RobCo Studio reads the raw bytes as UTF-8 with or without the mark.
+@pytest.mark.parametrize("flag", [0, 0x800])
+def test_utf8_name_is_refused_with_or_without_the_mark(package, flag):
     name = "include/pipos/\u00e9.h"
     rewrite(package, add(entries(package), name, b"x"))
-    set_flag_bits(package, name, 0)
-    with zipfile.ZipFile(package) as z:
-        assert name not in z.namelist()
-    status, out = check(package)
-    assert status == 0, out
+    set_flag_bits(package, name, flag)
+    assert_fails(package, "'include/pipos/\u00e9.h': the name holds a byte outside ASCII")
 
 
 @pytest.mark.parametrize("name", [".robco-archive", ".ROBCO-ARCHIVE"])
@@ -498,6 +524,16 @@ VALUE_ROWS = [
     (("tools", 0, "version"), 'a"b', "tools is not"),
     (("tools", 0, "version"), "a\\b", "tools is not"),
     (("tools", 0, "version"), "1" * 65, "tools is not"),
+    (("tools", 0, "version"), "1.0/2", "tools is not"),
+    (("tools", 0, "version"), "a:b", "tools is not"),
+    (("tools", 0, "version"), "1.0~rc1", "tools is not"),
+    (("tools", 0, "version"), "10.1.", "tools is not"),
+    (("tools", 1, "version"), "aux", "tools is not"),
+    (("firmware", "tag"), "", "firmware is not"),
+    (("firmware", "tag"), "1" * 65, "firmware is not"),
+    (("firmware", "tag"), "1.2026 0915", "firmware is not"),
+    (("firmware", "tag"), "v1~2", "firmware is not"),
+    (("firmware", "tag"), "1.2026091\u00e9", "firmware is not"),
     (("tools",), [{"name": "gcc", "version": "1"}], "tools is not"),
     (("firmware", "repo"), "raspberrypi/other", "firmware is not"),
     (("firmware", "commit"), "A" * 40, "firmware is not"),
@@ -522,6 +558,32 @@ def test_manifest_value_breaks(package, where, value, text):
     at[where[-1]] = value
     rewrite(package, set_manifest(items, doc))
     assert_fails(package, f"sdk.json: {text}")
+
+
+@pytest.mark.parametrize("where,value", [
+    (("tools", 0, "version"), "1" * 64), (("tools", 0, "version"), "1"),
+    (("tools", 0, "version"), "15.2.1-1.1+git_x"), (("firmware", "tag"), "1" * 64),
+    (("firmware", "tag"), "1.20260915"),
+])
+def test_tool_version_and_tag_edges_pass(package, where, value):
+    items = entries(package)
+    doc = manifest(items)
+    at = doc
+    for k in where[:-1]:
+        at = at[k]
+    at[where[-1]] = value
+    rewrite(package, set_manifest(items, doc))
+    status, out = check(package)
+    assert status == 0, out
+
+
+def test_licence_prefix_is_a_plain_path(package):
+    items = entries(package)
+    doc = manifest(items)
+    doc["licences"][0]["paths"].append("docs/my notes")
+    rewrite(package, set_manifest(items, doc))
+    assert_fails(package, "sdk.json: licences: the prefix 'docs/my notes' has the part "
+                 "'my notes', which holds a character outside the 66 of a plain name")
 
 
 def test_firmware_file_dropped(package):

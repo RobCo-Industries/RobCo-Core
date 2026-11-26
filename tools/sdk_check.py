@@ -29,7 +29,6 @@ import os
 import re
 import stat
 import sys
-import unicodedata
 import zipfile
 import zlib
 
@@ -135,8 +134,18 @@ def is_dict(v):
 
 # ---- check -------------------------------------------------------------------------
 
+# SDK_PACKAGE.md "Names that differ only in case": A to Z become a to z,
+# and no other character changes.
+FOLD = {c: c + 32 for c in range(ord("A"), ord("Z") + 1)}
+
+
+def fold(s):
+    return s.translate(FOLD)
+
+
 def same_but_case(a, b):
-    return a.lower() == b.lower() or a.upper() == b.upper()
+    """True when a and b are equal once A to Z are folded, equal texts included."""
+    return fold(a) == fold(b)
 
 
 def name_problem(name):
@@ -150,34 +159,56 @@ def name_problem(name):
         return "is absolute"
     if len(body) >= 2 and body[0].isascii() and body[0].isalpha() and body[1] == ":":
         return "starts with a drive letter"
-    if any(unicodedata.category(c) == "Cc" for c in body):
-        return "holds a control character"
-    if any(c in ("", ".", "..") for c in body.split("/")):
+    return plain_path_problem(body)
+
+
+def plain_path_problem(path):
+    """Why a path is not a plain path of SDK_PACKAGE.md "Plain names", or None."""
+    if any(c in ("", ".", "..") for c in path.split("/")):
         return "has an empty, . or .. component"
-    for part in body.split("/"):
-        why = portable_problem(part)
+    for part in path.split("/"):
+        why = plain_problem(part)
         if why:
             return f"has the part {part!r}, which {why}"
     return None
 
 
-# The spec does not state the portable name rule yet. RobCo Studio refuses a
-# package whose entry name breaks it, so check refuses it too: each part
-# must be one plain name on Linux, macOS and Windows alike.
+# SDK_PACKAGE.md "Portable names" and "Plain names".
 NOT_PORTABLE = set('<>:"/\\|?*')
-DEVICES = {"con", "prn", "aux", "nul"} | {f"{d}{n}" for d in ("com", "lpt") for n in range(1, 10)}
+SUPERSCRIPTS = ("\u00b9", "\u00b2", "\u00b3")
+DEVICES = {"con", "prn", "aux", "nul"} | {
+    f"{d}{n}" for d in ("com", "lpt") for n in list("0123456789") + list(SUPERSCRIPTS)}
+PLAIN = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-+")
 
 
 def portable_problem(part):
-    """Why one part of a name is not a plain name on every system, or None."""
-    if part.endswith((".", " ")):
-        return "ends with a dot or a space"
+    """Why one part of a name is not a portable name, or None."""
+    if not part:
+        return "is empty"
+    if any(ord(c) < 0x20 or 0x7f <= ord(c) <= 0x9f for c in part):
+        return "holds a control character"
     if any(c in NOT_PORTABLE for c in part):
         return 'holds one of < > : " / \\ | ? *'
-    stem = part.split(".", 1)[0].rstrip(" ").lower()
-    if stem in DEVICES:
+    if part.endswith((".", " ")):
+        return "ends with a dot or a space"
+    if fold(part.split(".", 1)[0].rstrip(" ")) in DEVICES:
         return "is a device name of Windows"
     return None
+
+
+def plain_problem(part):
+    """Why one part of a name is not a plain name, or None."""
+    why = portable_problem(part)
+    if why:
+        return why
+    if any(c not in PLAIN for c in part):
+        return "holds a character outside the 66 of a plain name"
+    return None
+
+
+def plain_name_ok(v, top=64):
+    """A tool version or a firmware tag: a plain name of 1 to `top` characters."""
+    return is_str(v) and 1 <= len(v) <= top and plain_problem(v) is None
 
 
 def entry_kind(info):
@@ -294,13 +325,12 @@ def check_manifest(doc, fail, forced=None):
         tools = doc.get("tools")
         if not is_list(tools) or [t.get("name") if is_dict(t) else None
                                   for t in tools] != ["gcc", "qemu"] or not all(
-                is_str(t.get("version")) and re.fullmatch(r"[\x21-\x7e]{1,64}", t["version"])
-                and '"' not in t["version"] and "\\" not in t["version"] for t in tools):
+                plain_name_ok(t.get("version")) for t in tools):
             fail("sdk.json: tools is not gcc then qemu, each with a version")
     if kind and "firmware" in kind.required:
         fw = doc.get("firmware")
         if not is_dict(fw) or not is_str(fw.get("repo")) or fw["repo"] != FIRMWARE_REPO \
-                or not is_str(fw.get("tag")) or not is_str(fw.get("base_url")) \
+                or not plain_name_ok(fw.get("tag")) or not is_str(fw.get("base_url")) \
                 or not is_str(fw.get("commit")) or not HEX40.fullmatch(fw["commit"]) \
                 or not is_list(fw.get("files")) \
                 or sorted(f.get("name") if is_dict(f) and is_str(f.get("name")) else ""
@@ -315,6 +345,12 @@ def check_manifest(doc, fail, forced=None):
         for e in lic)
     if not lic_ok:
         fail("sdk.json: licences is not a list of paths and spdx")
+    else:
+        for e in lic:
+            for q in e["paths"]:
+                why = plain_path_problem(q) if q else None
+                if why:
+                    fail(f"sdk.json: licences: the prefix {q!r} {why}")
     files = doc.get("files")
     if not is_list(files):
         if lic_ok and kind:
@@ -396,16 +432,16 @@ def templates_licences(lic, paths):
 
 
 def template_path_problem(path):
-    """Why a template file path breaks the path rules of STUDIO_PROJECT.md
-    "Syntax" or holds a token, or None."""
+    """Why a template file path breaks the path rules of templates.json, or None."""
     if "\\" in path:
         return "uses \\ as a separator"
     if path.startswith("/"):
         return "is absolute"
     if len(path) >= 2 and path[0].isascii() and path[0].isalpha() and path[1] == ":":
         return "starts with a drive letter"
-    if any(c in ("", ".", "..") for c in path.split("/")):
-        return "has an empty, . or .. component"
+    why = plain_path_problem(path)
+    if why:
+        return why
     if TOKEN_RE.search(path.encode("utf-8", "replace")):
         return "holds a token"
     return None
@@ -628,22 +664,23 @@ def check(args):
     try:
         z = zipfile.ZipFile(args.zip)
     except UnicodeDecodeError as e:
-        print(f"FAIL: {args.zip}: an entry marked UTF-8 has a name that is not UTF-8: {e}")
+        print(f"FAIL: {args.zip}: an entry marked UTF-8 has a name that is not UTF-8, "
+              f"and a name must be ASCII: {e}")
         return 1
     except (OSError, zipfile.BadZipFile) as e:
         print(f"FAIL: {args.zip}: not a zip archive: {e}")
         return 1
     with z:
-        # Each entry with its name as RobCo Studio reads it: the raw bytes as
-        # UTF-8, whether or not the entry is marked UTF-8.
+        # SDK_PACKAGE.md "The archive": the bytes of a name are ASCII,
+        # whatever the entry's flags say. A name with any other byte is
+        # refused, and shown as UTF-8 where it can be read so.
         entries = []
         for info in z.infolist():
             n = info.filename
-            if not info.flag_bits & UTF8_FLAG:
-                try:
-                    n = n.encode("cp437").decode("utf-8")
-                except UnicodeDecodeError:
-                    fail(f"{n!r}: the name is not UTF-8")
+            raw = n.encode("utf-8" if info.flag_bits & UTF8_FLAG else "cp437")
+            if not raw.isascii():
+                n = raw.decode("utf-8", "backslashreplace")
+                fail(f"{n!r}: the name holds a byte outside ASCII")
             entries.append((info, n))
         names, seen = [], {}
         for info, n in entries:

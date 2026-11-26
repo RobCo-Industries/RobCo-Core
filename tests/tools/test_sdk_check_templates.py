@@ -166,14 +166,14 @@ def test_licence_not_mit(tmp_path):
 
 def test_licence_leaves_a_path_out(tmp_path):
     doc = good_doc()
-    doc["licences"] = [{"paths": ["holotape-c/", "LICENSES/"], "spdx": "MIT"}]
+    doc["licences"] = [{"paths": ["holotape-c", "LICENSES"], "spdx": "MIT"}]
     assert_fails(write(tmp_path, doc=doc),
                  "sdk.json: licences covers no prefix of templates.json")
 
 
 def test_licence_per_prefix_passes(tmp_path):
     doc = good_doc()
-    doc["licences"] = [{"paths": ["holotape-c/", "LICENSES/", "templates.json"], "spdx": "MIT"}]
+    doc["licences"] = [{"paths": ["holotape-c", "LICENSES", "templates.json"], "spdx": "MIT"}]
     status, out = check(write(tmp_path, doc=doc))
     assert status == 0, out
 
@@ -302,7 +302,12 @@ def test_index_breaks(tmp_path, change, text):
     ("/a.c", "is absolute"),
     ("C:a.c", "starts with a drive letter"),
     ("src\\a.c", "uses \\ as a separator"),
-    ("@NAME@.c", "holds a token"),
+    ("@NAME@.c", "has the part '@NAME@.c', which holds a character outside the 66"),
+    ("src/my file.c", "has the part 'my file.c', which holds a character outside the 66"),
+    ("src/caf\u00e9.c", "has the part 'caf\u00e9.c', which holds a character outside the 66"),
+    ("src/aux.c", "has the part 'aux.c', which is a device name of Windows"),
+    ("src/COM0.c", "has the part 'COM0.c', which is a device name of Windows"),
+    ("src/a.", "has the part 'a.', which ends with a dot or a space"),
 ])
 def test_template_path_rules(tmp_path, path, why):
     index = good_index()
