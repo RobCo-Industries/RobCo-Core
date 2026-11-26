@@ -183,10 +183,22 @@ A tool that installs reads compressed and downloaded data, so every read has a b
 | A file of a package | The `size` of its `files` entry | `package: hash` |
 | The files of a `templates` package | The limits of [Limits of a templates package](#limits-of-a-templates-package) | `package: manifest` at an install, `templates: manifest` in `robco new` |
 | A tool archive | The limits of [Tool archives](#tool-archives) | `tool: archive` |
+| The pixel data of a golden image of a template, once inflated | The bytes that 640 by 480 pixels ask for, at most 922,500, by [The size of a golden image](./STUDIO_CLI.md#the-size-of-a-golden-image) | `package: manifest` at an install, `templates: manifest` in `robco new`, for a tool that has `robco test` |
 
 Format 1 sets no limit on the number of entries of a package archive, and none on the size of a listed file but the size its entry states. The limits bind a tool. The builder and the checker keep the same numbers, so no published package fails on one.
 
-State: RobCo-Studio and the checker hold every limit of the table.
+A size that a file states for its own content is never a bound. A reader reserves nothing by such a size before a rule of this spec has checked it. Each such size, and the rule that bounds it:
+
+| A size that a file states | Read by | Bounded by |
+|---|---|---|
+| The size of a zip entry of a package, compressed or not | A tool that installs, the checker | The row of the table above for that file. A reader stops one byte past that bound, whatever the entry states. |
+| The size of an entry of a tool archive, zip or tar | A tool that installs | The bytes written, the count of entries and the 1 MiB of a link target or a record, by [Tool archives](#tool-archives) |
+| The width and the height of a golden image, and the length of each of its chunks | `robco test`, the check of a template, the checker | 640 by 480 and the bytes of the file, by [The size of a golden image](./STUDIO_CLI.md#the-size-of-a-golden-image). A reader checks both before it inflates anything. |
+| The width and the height of a capture that QEMU wrote | `robco test` | The same section: the header is checked before any pixel is read |
+| The width and the height of a PBM icon | A tool that builds, the check of a template, the checker | 32 by 32, by [Icon decoding](./IMAGE_FORMAT.md#icon-decoding). The result is always 128 bytes. |
+| `file_size` and `mem_size` of the header of a tape | A tool that seals | [Seal steps](./IMAGE_FORMAT.md#seal-steps) 5 and 12: `file_size` equals the length of the image the tool holds, and `load_addr + mem_size` stays inside the slot. A tool reserves nothing by either field. |
+
+State: RobCo-Studio and the checker hold every limit of the first table but its last row. RobCo-Studio has no `robco test` and reads no golden image. The checker stops at what the header of a golden image asks for, and does not hold the size of 640 by 480 yet.
 
 ### The cache folder
 
@@ -1131,7 +1143,7 @@ What each file holds:
 | Every file with `substitute` set to `true` | It holds no token other than `@NAME@`, by [Tokens](#tokens) |
 | `robco.toml` | Its `substitute` is `true`. It is a manifest by [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#robcotoml), read in the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), with the differences of the table of the manifest below. |
 | Each `path` of two components, `tests` and a name that ends in `.toml` | The part of the name before `.toml` is a scenario name: 1 to 32 characters from `a` to `z`, `0` to `9`, `_` and `-`. The file is a scenario file by [Scenario files](./STUDIO_CLI.md#scenario-files): its keys and its steps. In a file with `substitute` set to `true`, each `@NAME@` in the text of an `expect` step counts as 8 bytes toward the limit of that text. |
-| Each golden image that a `screen` step of such a file names | `tests/golden/<scenario>/<name>.png` is a `path` of the template, byte for byte. Its `substitute` is `false`. The file is a PNG in the format of [Golden images](./STUDIO_CLI.md#golden-images). |
+| Each golden image that a `screen` step of such a file names | `tests/golden/<scenario>/<name>.png` is a `path` of the template, byte for byte. Its `substitute` is `false`. The file is a PNG in the format of [Golden images](./STUDIO_CLI.md#golden-images), so it is 640 by 480 pixels, by [The size of a golden image](./STUDIO_CLI.md#the-size-of-a-golden-image). |
 | `robco.toml` and each scenario file | It uses only the forms that TOML 1.0 and TOML 1.1 share, as [TOML 1.1 and a reader built on a 1.0 parser](./STUDIO_PROJECT.md#toml-11-and-a-reader-built-on-a-10-parser) says of the files of a template |
 
 The third row follows `robco test`, which fails a project with `test: name` for any `.toml` file right under `tests/` whose name is no scenario name. So a template with `tests/Start.toml` is refused. A file under `tests/` in another form is no scenario file: `robco test` never reads it, and it has no rule here. `tests/notes.txt`, `tests/start.TOML` and `tests/lib/a.toml` are such files. A template may hold no scenario file.
@@ -1253,7 +1265,7 @@ The first template is `holotape-c`: a holotape in C that draws one screen, logs 
 | `icon.pbm` | A 32x32 PBM icon, `P1` or `P4`, of original art |
 | `src/main.c` | The tape, by the rules below |
 | `tests/start.toml` | The scenario below, byte for byte |
-| `tests/golden/start/ready.png` | The golden image of the tape's screen, taken from QEMU, by the rules of [Golden images](./STUDIO_CLI.md#golden-images) |
+| `tests/golden/start/ready.png` | The golden image of the tape's screen, taken from QEMU, 640 by 480 pixels, by the rules of [Golden images](./STUDIO_CLI.md#golden-images) |
 
 `robco.toml`:
 

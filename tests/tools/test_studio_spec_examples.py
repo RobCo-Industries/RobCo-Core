@@ -1118,7 +1118,8 @@ def anchors(text):
 
 def test_every_heading_a_spec_points_at_exists():
     files = {name: (SPEC / name).read_text(encoding="utf-8") for name in
-             ("TESTING.md", "IMAGE_FORMAT.md", "PIPOS_ABI.md", "BOOT_PROTOCOL.md")}
+             ("TESTING.md", "IMAGE_FORMAT.md", "PIPOS_ABI.md", "BOOT_PROTOCOL.md",
+              "BOARD_SUPPORT.md")}
     files.update({"STUDIO_CLI.md": CLI, "STUDIO_PROJECT.md": PROJECT, "SDK_PACKAGE.md": PACKAGE})
     known = {name: anchors(text) for name, text in files.items()}
     checked = 0
@@ -1673,12 +1674,61 @@ def test_golden_image_format_rows():
                      "a second `IHDR` included"]
     rule = dict(rows)
     for fact in ("Bit depth 8", "Colour type 2", "Compression method 0, filter method 0",
-                 "Interlace method 0 or 1", "from 1 to 2^31 - 1"):
+                 "Interlace method 0 or 1", "A width of 640 and a height of 480",
+                 "before it inflates anything"):
         assert fact in rule["`IHDR`"], fact
+    assert "2^31" not in rule["`IHDR`"]
     assert "a filter type from 0 to 4" in rule["Rows of pixels"]
     assert rule["`PLTE` and `tRNS`"].startswith("Refused")
     assert rule[parts[5]].startswith("Passed over") and rule[parts[6]].startswith("Refused")
     assert "with interlace method 0" in text
+
+
+def adam7_rows_and_bytes(w, h):
+    """The rows and the inflated bytes of an interlaced RGB image of 8 bits per channel."""
+    rows = size = 0
+    for x0, y0, dx, dy in ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+                           (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)):
+        pw, ph = (w - x0 + dx - 1) // dx, (h - y0 + dy - 1) // dy
+        if pw and ph:
+            rows, size = rows + ph, size + ph * (1 + 3 * pw)
+    return rows, size
+
+
+def test_golden_image_size_is_one_closed_pair():
+    text = section(CLI, "The size of a golden image")
+    sizes = table_rows(text, "| Width | Height | The screen |")
+    assert [r[:2] for r in sizes] == [["640", "480"]]
+    w, h = int(sizes[0][0]), int(sizes[0][1])
+    # The pair is twice the logical surface of a tape, which PIPOS_ABI.md gives.
+    abi = (SPEC / "PIPOS_ABI.md").read_text(encoding="utf-8")
+    assert "uint16_t width;    /* 320 */" in abi and "uint16_t height;   /* 240 */" in abi
+    assert (w, h) == (2 * 320, 2 * 240) and "320 by 240" in text
+    # The header is checked before anything is inflated, and the counts follow the pair.
+    checks = table_rows(text, "| Order | Check | Bound |")
+    assert [r[0] for r in checks] == ["1", "2", "3"]
+    assert "before it inflates a byte of `IDAT`" in checks[1][1] and checks[1][2] == "640 by 480"
+    plain = h * (1 + 3 * w)
+    rows, interlaced = adam7_rows_and_bytes(w, h)
+    assert (plain, rows, interlaced) == (922080, 900, 922500)
+    assert f"{plain:,} bytes, {h} rows of 1 + 3 x {w} bytes" in checks[2][2]
+    assert f"{interlaced:,} bytes, {rows} rows in the seven passes" in checks[2][2]
+    # Each party of the rule is named once.
+    parties = [r[0] for r in table_rows(text, "| Party | What it must do |")]
+    assert len(parties) == 4 and parties[1] == "The checker"
+    assert any(p.startswith("`robco test`, and the check of a template") for p in parties)
+    # A capture is held on its header, with a reason for each way to fail.
+    capture = dict(table_rows(text, "| The header of the capture | The step |"))
+    assert [("`simulator`" in v, "`size`" in v) for v in capture.values()] == [
+        (True, False), (False, True), (False, False)]
+    # The format table, the limits of an install and the template rows say the same size.
+    golden = section(CLI, "Golden images")
+    assert "| Size | 640 by 480 pixels" in golden
+    limits = section(PACKAGE, "Limits")
+    assert f"at most {interlaced:,}" in limits
+    stated = table_rows(limits, "| A size that a file states | Read by | Bounded by |")
+    assert len(stated) == 6 and all(len(r) == 3 and r[2] for r in stated)
+    assert "640 by 480" in stated[2][2] and "32 by 32" in stated[4][2]
 
 
 ENV_UNIX = ["PATH", "LC_ALL", "LANG", "TMPDIR"]

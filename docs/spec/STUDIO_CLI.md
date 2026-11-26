@@ -982,6 +982,7 @@ A scenario passes on nothing a tape can fake but the text of its `expect` steps.
 |---|---|
 | Path | `tests/golden/SCENARIO/NAME.png`, with `SCENARIO` the scenario's name and `NAME` the value of the `screen` step. The path names no board. Every component is spelled as its folder holds it, by [Names in a project](./SDK_PACKAGE.md#names-in-a-project): an image under another spelling, such as `Ready.png`, is a missing image on every system. |
 | Format | PNG, 8 bits per channel, colour type 2, which is RGB with no alpha and no palette, by the table of the format below. Any other file fails with `test: golden`. |
+| Size | 640 by 480 pixels, the one pair of [The size of a golden image](#the-size-of-a-golden-image). A file of any other size fails with `test: golden`. |
 | Source | A capture of QEMU, written by `robco test --update-golden` or by the suite's own test harness. Never drawn or edited by hand. |
 | Boards | One image per screen, shared by every board. No image belongs to one board. |
 
@@ -990,8 +991,8 @@ The format, part by part. A reader of a golden image accepts a file that passes 
 | Part | Rule |
 |---|---|
 | Signature and chunks | The 8 bytes of the PNG signature, then chunks. `IHDR` is the first chunk and `IEND` the last, and no byte follows `IEND`. The CRC of every chunk is right. |
-| `IHDR` | 13 bytes. A width and a height from 1 to 2^31 - 1. Bit depth 8. Colour type 2. Compression method 0, filter method 0. Interlace method 0 or 1. |
-| `IDAT` | One or more, with no other chunk between two of them. Together they inflate to exactly the bytes that the width, the height and the interlace method ask for: no fewer and no more. |
+| `IHDR` | 13 bytes. A width of 640 and a height of 480, the one pair of [The size of a golden image](#the-size-of-a-golden-image). A reader checks the pair before it inflates anything. Bit depth 8. Colour type 2. Compression method 0, filter method 0. Interlace method 0 or 1. |
+| `IDAT` | One or more, with no other chunk between two of them. Together they inflate to exactly the bytes that the width, the height and the interlace method ask for: no fewer and no more. [The size of a golden image](#the-size-of-a-golden-image) gives the two counts. |
 | Rows of pixels | Each row of the inflated data starts with a filter type from 0 to 4 |
 | `PLTE` and `tRNS` | Refused. Colour type 2 allows both: `PLTE` as a suggested palette and `tRNS` as one transparent colour. A golden image has no palette and no alpha, so it holds neither. |
 | Any other chunk whose name starts with a lower case letter | Passed over. Such a chunk is ancillary, and no pixel depends on it. |
@@ -1008,13 +1009,15 @@ The comparison:
 3. The two have the same width and the same height. Otherwise the step fails with the reason `size`.
 4. Every pixel has the same three values. Otherwise the step fails with the reason `pixels`, and reports the first pixel that differs, reading rows from the top and each row from the left, and how many pixels differ.
 
+The tool checks the size of the capture on the header of the PPM, before it reads a pixel, by [The size of a golden image](#the-size-of-a-golden-image). So both images are 640 by 480 when step 3 passes.
+
 There is no tolerance, no mask and no scaling. The bytes of the two files are never compared: two PNG writers give different files for the same pixels.
 
 When a `screen` step fails, the tool writes the capture to `build/test/SCENARIO/BOARD/NAME.png`, so a person can look at it. It empties `build/test/SCENARIO/` before the first run of the scenario.
 
 With `--update-golden` the tool reads no golden image, and a `screen` step compares against what the command itself captured:
 
-1. The first capture that the command takes for a path stands in for the golden image of that path, and its step passes.
+1. The first capture that the command takes for a path stands in for the golden image of that path, and its step passes. A capture of another size than [The size of a golden image](#the-size-of-a-golden-image) allows stands in for nothing: its step fails with `size`.
 2. Every later capture for the same path is compared with that first capture, by the comparison above. That is the same `screen` step on a later board, and a later `screen` step of the scenario with the same name. A difference fails the step with `size` or `pixels`, as it would against an image. The tool then writes both captures under `build/test/SCENARIO/`, each in the folder of its board. When both come from one board, it writes the later one only.
 3. After the last run of a scenario, when the scenario passed on every board, the tool writes the first capture of each path to that path, as a PNG in the format above, and creates the folders it needs. It writes each path once.
 4. When a run of the scenario failed, on any board and for any reason, the tool writes no image of that scenario and leaves the files that are there as they are. The other scenarios are not affected.
@@ -1031,6 +1034,47 @@ Every case, for one `screen` step:
 So `--update-golden` never writes one path twice, and never writes an image that a board of the command does not show. A person looks at the new files before committing them.
 
 Left out on purpose: a tolerance, a region to leave out, an image per board, and a way to pick the board whose screen wins. A screen that shows a clock or a random value cannot be compared in version 1.
+
+### The size of a golden image
+
+A golden image has the size of the screen it was taken from, and no other. The machine of `robco test` has one screen. [The simulator card](#the-simulator-card) sets `display.backend` to `hdmi`. Every stage of the suite asks for a framebuffer of 640 by 480 pixels, by [config.txt](./BOARD_SUPPORT.md#configtxt), and so does the kernel on every board. A capture is that whole framebuffer. A tape draws on a logical surface of 320 by 240 pixels, and the kernel shows it scaled by 2 in the framebuffer, by [Display](./PIPOS_ABI.md#display). So no capture has the size of that surface, and the list of sizes is closed:
+
+| Width | Height | The screen |
+|---|---|---|
+| 640 | 480 | The HDMI framebuffer of the machine, the same on every board |
+
+A change to this table is a change to this spec. The rule binds a golden image of a project and of a template: a file under `tests/golden/` that a scenario names. The suite's own harness also keeps crops of a capture, and those are no golden images of this spec.
+
+The reason. Without the table, the header of a file is the only limit of what a reader takes. `IHDR` can state 2^31 - 1 pixels a side. A golden image of a template may hold 16 MiB, by [Limits of a templates package](./SDK_PACKAGE.md#limits-of-a-templates-package), and 16 MiB of deflate data can inflate to about 16 GiB. A golden image of a project has no limit on the size of its file.
+
+A reader of a golden image makes three checks, in this order:
+
+| Order | Check | Bound |
+|---|---|---|
+| 1 | The length that a chunk states is a count to check, never a size to reserve. A chunk that states more bytes than the file has left is refused. | The bytes of the file |
+| 2 | The width and the height of `IHDR` are a pair of the table. The reader makes this check before it inflates a byte of `IDAT`. | 640 by 480 |
+| 3 | The `IDAT` chunks inflate to the bytes that the size asks for. The reader stops one byte past that count and refuses the file. | With interlace method 0: 922,080 bytes, 480 rows of 1 + 3 x 640 bytes. With interlace method 1: 922,500 bytes, 900 rows in the seven passes. |
+
+Who holds the rule:
+
+| Party | What it must do |
+|---|---|
+| The builder of a `templates` package, RobCo-Reel | Ship only golden images of a size of the table |
+| The checker | Refuse a template whose golden image has another size, with the three checks in their order |
+| `robco test`, and the check of a template in a tool that has `robco test` | Make the three checks in their order. A file that fails one is no golden image: `test: golden` in `robco test`, `package: manifest` at an install and `templates: manifest` in `robco new`. |
+| `robco test --update-golden` | Write only images of a size of the table |
+
+A capture is held to the table too. A `screen` step reads the header of the PPM that QEMU wrote before it reads a pixel:
+
+| The header of the capture | The step |
+|---|---|
+| A width or a height that is not 1 to 9 ASCII digits, the form of [Numbers in a PBM header](./IMAGE_FORMAT.md#numbers-in-a-pbm-header) | Fails with the reason `simulator`: the file is no `P6` PPM |
+| A width and a height that are no pair of the table | Fails with the reason `size`. The tool reads no pixel of the file. |
+| 640 and 480 | Goes on to the comparison |
+
+That holds with and without `--update-golden`. So the tool never keeps, compares or writes an image of another size.
+
+State: the checker makes checks 1 and 3. It does not hold the table yet: it accepts a width and a height from 1 to 2^31 - 1, so the header is still its only limit. RobCo-Studio has no `robco test` and reads no golden image. The golden image of `holotape-c` and the suite's own full captures are 640 by 480.
 
 ### Time
 

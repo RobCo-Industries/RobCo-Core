@@ -330,6 +330,8 @@ The icon is decoded before any other step. The decoding follows the `--icon` rul
 
 The result is the 128 bytes of the META icon layout.
 
+The size is a limit that a reader holds before it reads a pixel. A reader compares the width and the height with 32 as soon as it has read the header, and refuses any other value with `size`. It takes no size to reserve from the header: the result is always 128 bytes. What a reader keeps of the pixel data is bounded by the length of the file it was given, never by a number of the header. `tools/rimg.py`, `src/lib/rimg_seal.c` and RobCo-Studio read the icon this way.
+
 How a PBM file is read, part by part. `tools/rimg.py` and `src/lib/rimg_seal.c` both read it this way:
 
 | Part | Rule |
