@@ -732,6 +732,34 @@ def test_template_icon_rules(tmp_path, icon, ok):
         assert "FAIL: other/icon.pbm: breaks the icon rules" in out, out
 
 
+# SDK_PACKAGE.md "What the files of a template must hold", the filled
+# readings: robco.toml as it stands, then with N and with NNNNNNNN.
+FILLED_ROWS = [
+    ("escaped token", toml_with(b'name = "@NAME@"', b'name = "\\u0040NAME@"'),
+     "with the name N: project.name is not N, the name put in"),
+    ("literal string", toml_with(b'name = "@NAME@"', b"name = '@NAME@'"), None),
+    ("token in a comment", OTHER_TOML + b"# @NAME@ was here\n", None),
+    ("title with two tokens", toml_with(b"version", b'title = "@NAME@ @NAME@"\nversion'), None),
+    ("title of 64 with the longest name",
+     toml_with(b"version", b'title = "' + b"t" * 56 + b'@NAME@"\nversion'), None),
+    ("escaped token in the title",
+     toml_with(b"version", b'title = "' + b"t" * 56 + b'\\u0040NAME@"\nversion'), None),
+    ("token in a key", toml_with(b'subtype = "game"', b'subtype = "game"\n"@NAME@" = 1'),
+     "unknown key project.@NAME@"),
+]
+
+
+@pytest.mark.parametrize("toml,text", [(t, x) for _, t, x in FILLED_ROWS],
+                         ids=[n for n, _, _ in FILLED_ROWS])
+def test_template_manifest_filled_readings(tmp_path, toml, text):
+    status, out = check(other(tmp_path, toml))
+    if text is None:
+        assert status == 0, out
+    else:
+        assert f"FAIL: other/robco.toml: {text}" in out, out
+        assert out.count("FAIL:") == 1, out
+
+
 def test_robco_toml_not_substituted(tmp_path):
     assert_fails(other(tmp_path, substitute=False),
                  "other/robco.toml: substitute is false, and the manifest of a template is "

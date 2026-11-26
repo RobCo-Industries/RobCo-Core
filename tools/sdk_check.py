@@ -1130,11 +1130,19 @@ def pattern_matches(pattern, paths):
     return [p for p in paths if re.fullmatch(rx, p)]
 
 
-def check_template_manifest(tid, kind, data, paths, held, fail):
+def check_template_manifest(tid, kind, data, paths, held, fail, filled=None):
     """robco.toml of a template, in the six steps of STUDIO_CLI.md "Order of
-    checks", read before any substitution, with the differences of SDK_PACKAGE.md
-    "How the manifest of a template is read"."""
+    checks". With filled None, it reads the bytes before any substitution,
+    with the differences of SDK_PACKAGE.md "How the manifest of a template is
+    read". With a name, it reads the bytes as robco new writes them for that
+    name, by the plain rules: one of "the filled readings"."""
     full = f"{tid}/{TEMPLATE_MANIFEST}"
+    if filled is not None:
+        data = data.replace(NAME_TOKEN.encode(), filled.encode())
+        outer = fail
+
+        def fail(text):
+            outer(text.replace(f"{full}: ", f"{full}: with the name {filled}: ", 1))
     doc = read_toml(full, data, fail)
     if doc is None:
         return
@@ -1175,14 +1183,18 @@ def check_template_manifest(tid, kind, data, paths, held, fail):
         name = project.get("name")
         if "name" not in project:
             fail(f"{full}: project.name is missing")
-        elif name != NAME_TOKEN:
+        elif filled is None and name != NAME_TOKEN:
             fail(f"{full}: project.name is not exactly {NAME_TOKEN}")
+        elif filled is not None and name != filled:
+            fail(f"{full}: project.name is not {filled}, the name put in: the file does "
+                 f"not write {NAME_TOKEN} as its six bytes")
         title = project.get("title")
         if "title" in project:
             if not is_str(title):
                 fail(f"{full}: project.title is not a string")
             elif not all(" " <= c <= "~" for c in title) \
-                    or len(title) + title.count(NAME_TOKEN) * (NAME_MAX - len(NAME_TOKEN)) > 64:
+                    or len(title) + (filled is None) * title.count(NAME_TOKEN) \
+                    * (NAME_MAX - len(NAME_TOKEN)) > 64:
                 fail(f"{full}: project.title is not 0 to 64 bytes from 0x20 to 0x7E, "
                      f"with each {NAME_TOKEN} counted as {NAME_MAX} bytes")
         version = project.get("version")
@@ -1451,7 +1463,20 @@ def check_template_files(tid, files, held, fail):
         fail(f"{tid}/{TEMPLATE_MANIFEST}: substitute is false, and the manifest of a "
              "template is substituted")
     if TEMPLATE_MANIFEST in held:
-        check_template_manifest(tid, "holotape", held[TEMPLATE_MANIFEST], files, held, fail)
+        # The first reading, then the two filled readings, with the shortest
+        # and the longest name. A filled reading runs only after a clean
+        # first reading, so one broken rule gives one line.
+        seen = []
+
+        def note(text):
+            seen.append(text)
+            fail(text)
+
+        check_template_manifest(tid, "holotape", held[TEMPLATE_MANIFEST], files, held, note)
+        for name in ("N", "N" * NAME_MAX):
+            if not seen:
+                check_template_manifest(tid, "holotape", held[TEMPLATE_MANIFEST], files,
+                                        held, note, filled=name)
     for path, substitute in files.items():
         parts = path.split("/")
         if len(parts) == 2 and parts[0] == "tests" and parts[1].endswith(".toml") \
