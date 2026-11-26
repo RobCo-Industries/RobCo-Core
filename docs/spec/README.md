@@ -7,7 +7,7 @@ These files are the contracts for RobCo-Core and every repo built on it. Code fo
 | [BOARD_SUPPORT.md](./BOARD_SUPPORT.md) | Boards, runtime detection, UART, `config.txt`, startup sequence | stable |
 | [MEMORY_MAP.md](./MEMORY_MAP.md) | Address ranges for both chains, lore vs real numbers | stable |
 | [IMAGE_FORMAT.md](./IMAGE_FORMAT.md) | The `rimg` format, validation order, SD card files, `tools/rimg.py`, sealing and packing rules with test vectors | stable |
-| [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md) | Stage loading, register handoff, entry API, boot info, `@RC` markers, failure handling | stable |
+| [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md) | Stage loading, register handoff, handoff and launch, entry API, boot info, `@RC` markers and whose line each one is, failure handling | stable |
 | [PIPOS_ABI.md](./PIPOS_ABI.md) | Pip-OS entry state, syscalls, display, saves, sandbox, SDK | draft |
 | [TESTING.md](./TESTING.md) | Test layers, QEMU boot methods, `boot.json`, canary suite, SD images, CI, hardware checklists | stable |
 | [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) | The Studio project files `robco.toml` and `robco.lock`, with the path and name rules of a project | draft |
@@ -93,8 +93,9 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | Stage loading from the SD card with fallback, `loader_load_fallback()`, in `examples/chain1` | Implemented, pending hardware validation |
 | `BOOT.CFG` | Specified |
 | `mount`, `load`, `fallback`, `error`, `shell`, `halt` and `jump` markers and the RETROS-BIOS failure rows, in `examples/chain1` | Implemented |
-| Emergency shell, a job of each stage | Specified |
-| Other `@RC` events | Specified |
+| Emergency shell, a job of the stage that has one | Specified. RETROS-BIOS has one. |
+| Other `@RC` events | Specified. The `Printed by` column and the keys were compared with the code that prints in RETROS-BIOS, MFBootAgent, UOS and Pip-OS. |
+| The lines around a handoff and a launch, in "Whose line a marker is" | Specified. Read from the same code. The `exception` line of a stage after its `jump` comes from `robco_handoff()` and `start.S` alone: no test produces it. |
 
 ### PIPOS_ABI.md
 
