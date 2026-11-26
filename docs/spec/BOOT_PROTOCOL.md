@@ -428,7 +428,7 @@ value  = 1*( VCHAR except SP )
 - Paths are absolute and contain no spaces.
 - Markers are always on. They are not behind a debug flag.
 - A marker line never shares a line with other output. Code may print `\n` before a marker to end a partial line.
-- The first marker of every image is `boot`.
+- The first marker of every image is `boot`. The runner ROM is the one exception, by [Events](#events).
 
 Example:
 
@@ -439,59 +439,82 @@ Example:
 @RC stage=bios ev=jump entry=0x00200000
 ```
 
-A marker may carry more keys than the table below lists, and a stage may print events the table does not list. Readers ignore keys and events they do not know.
+A marker may carry more keys than the table of [Events](#events) lists, and a stage may print events that the table does not list. Readers ignore keys and events they do not know.
 
 ### Events
 
-| Event | Keys | Meaning |
-|---|---|---|
-| `boot` | `midr soc base board_rev mem entry_mode` | First marker of every image. `entry_mode` is the CPU mode at entry, such as `svc` or `hyp`. RETROS-BIOS and MFBootAgent add `version`, their own version. |
-| `handoff` | `trusted=0\|1` | Result of the trust rule. Not printed by first stages. |
-| `mount` | `lba blocks` | The stage mounted the boot volume that holds the next image. `lba` is 0 for a card with no partition table. RETROS-BIOS and Pip-OS add `part`, the MBR slot 0 to 3 or `whole` for a card with no partition table. |
-| `card` | `rc`, then `sd`, `part` or `fs why` | Pip-OS: the result of the card mount. `rc` is `ok`, `nocard`, `nopart` or `nomount`. |
-| `load` | `path size crc addr name` | An image loaded and passed every validation step. `size` is `file_size`, `crc` the header CRC, `addr` the load address, `name` the header name. Without `path`, the image was already in its slot and the stage only validated it. |
-| `fallback` | `path from to reason` | The loader moves to the backup file `path`, the same as `to`. `from` is the primary file and `reason` the code it failed with. |
-| `error` | `code path` | A load or validation failed. `code` uses the names from [IMAGE_FORMAT.md](./IMAGE_FORMAT.md), or `io` when the card or the mount failed. `path` names the file the attempt was for. Other failures use their own `code`, such as `mmu`, with no `path`. On an unsupported board `robco_start()` prints `code=unsupported_board midr` instead and halts. |
-| `jump` | `entry` | Last line before entering the next stage at `entry` |
-| `ready` | | Stage reached its main screen or prompt |
-| `shell` | `reason` | Stage entered its emergency shell. `reason` is the `code` of the error that caused it, or why the shell was asked for. A first stage adds `available`: `1` when the shell opens, `0` when it cannot run. See [First-stage emergency shell](#first-stage-emergency-shell). |
-| `halt` | | The stage stops on purpose |
-| `exception` | `type pc lr spsr dfsr dfar` | CPU exception. `type` is `undef`, `svc`, `prefetch_abort`, `data_abort`, `irq`, `fiq` or `reset`. The stage halts after it. |
-| `panic` | `msg` | Fatal software error. `msg` uses `_` for spaces. |
-| `rom_exit` | `status` | The ROM returned or called `exit`. `status` is its exit status, 0 to 255. |
-| `rom_kill` | `reason pc` | Pip-OS killed the ROM after a fault. `reason` is `undef`, `prefetch_abort` or `data_abort` for a fault, `thumb_svc` for a system call made in Thumb state, or `killed` when Pip-OS stopped the ROM for another reason. `pc` is the address of the instruction. |
-| `holo_launch` | `path` | Pip-OS starts a holotape |
-| `holo_exit` | `status` | Holotape returned |
-| `holo_kill` | `reason pc` | Pip-OS killed a holotape. `reason` and `pc` work as in `rom_kill`. `reason` is also `eject` when the slot card of a running tape was pulled. Every `holo_kill` carries `pc`. For `eject`, `pc` is the tape's program counter at the syscall where Pip-OS ended it, in the same format as for a fault. |
-| `run` | `tape key` | Runner ROM: it is about to launch the tape `tape`. `key` is the key of this run. See [The key of a run](./SDK_PACKAGE.md#the-key-of-a-run). |
-| `done` | `result rc key` | Runner ROM: the run is over. `result` says how, `rc` is what `holo_launch` returned and `key` repeats the key of `run`. With `result=config` it has `why` and no `key`. See [Runner markers](./SDK_PACKAGE.md#runner-markers). |
-| `init` | `fb console tick hz` | First stage: return codes of the hardware set-up, and the tick rate |
-| `input` | `serial mini script` | First stage: return codes of the input back ends |
-| `post` | `name result`, then probe keys | First stage: one self-test probe. `result` is `ok`, `fail`, `absent` or `skipped`. A skipped probe has `after`, the probe that stopped the self test. See [First-stage self test](#first-stage-self-test). |
-| `post_done` | `result ok fail absent skipped us` | First stage: the self-test summary. `result` is `fail` when the self test stops the boot, else `ok`. |
-| `config` | `result path`, then `applied clamped bad unknown`, or `why` | First stage: reading `BOOT.CFG`. `result` is `ok`, `missing` or `bad`. With `bad`, `why` is `read`, with `rc`, or `syntax`, with `line`. |
-| `settings` | `delay_ms beep scheme` | First stage: the `[bios]` settings in use |
-| `beep` | `state` | First stage: the power-on beep. `state` is `played` or `failed`, with `rc`, `off`, or `skipped`, with `reason`, the result of the audio probe. |
-| `key_window` | `ms` | First stage: the key window starts |
-| `shell_request` | `source` | First stage: a key came in the key window, from `console` or `maint` |
-| `key_window_end` | `key` | First stage: the key window ended. `key=1` when a key came. |
-| `bootinfo` | `flags caps dev part_lba fdt_size` | First stage: the boot info as handed over, right before `jump` |
-| `idle` | | First and second stage: the boot stopped and the stage waits in its idle loop |
-| `reboot` | | First stage: the maintenance port or the shell's reboot command asked for a reboot |
-| `shell_cmd` | `name rc` | First stage: one shell line ended. `name` is the command in lower case, or `unknown`. `rc` is `0`, or a word that says why the command failed. |
-| `diag` | `name result`, then test keys | First stage: one diagnostic ran. `result` is `ok`, `fail`, `absent` or `skipped`. |
-| `diag_done` | `ok fail absent skipped` | First stage: the run of every diagnostic ended, with the count of each result |
-| `video_pattern` | `width height` | First stage: the video diagnostic drew its test pattern |
-| `fault_hook` | `name` | First stage, test builds only: the image carries a fault hook for tests. A shipped image never prints it. |
-| `screen` | `fb console kept unknown scheme` | Second stage: the screen set-up. `kept=1` when the text of the previous stage stays on screen. |
-| `selfcheck` | `rc size` | Second stage: the result of `rimg_self_check()`. Information only. |
-| `entries` | `count default timeout` | Second stage: the menu in use. `timeout` is `none` when the menu waits for a key. |
-| `countdown` | `state`, then `seconds` | Second stage: `state=start` with `seconds` when the menu shows with a timeout above 0, `state=stopped` when a key stops it |
-| `select` | `index name` | Second stage: the selection moved. `index` counts from 1. |
-| `choose` | `index name path via` | Second stage: an entry is to boot. `index` counts from 1. `via` is `key` or `timeout`, and a key sent through the maintenance port's `key` script command counts as `key`. The start action of the maintenance screen counts as `key` too. When that action uses the fixed path, `index` is `-1`, which no entry has. See [Start](#start). |
-| `maint_req` | `result rc` | Second stage: the [maintenance request](#maintenance-request) check, once per boot in which the boot volume mounted. `result` is `none`, `found` or `clear_failed`. `rc` is `0`, or the file system code of the look that failed, with `none`, or of the delete that failed, with `clear_failed`. |
-| `maint_open` | `why` | Second stage: the maintenance screen opened. `why` is `key`, `button`, `port`, `flag` or `request`. A received `boot_flags` bit 1 opens the screen with `why=flag`. |
-| `tool` | `name result`, then tool keys | Maintenance image: one tool ended. See [Maintenance image markers](#maintenance-image-markers). |
+This table is the only place that says which stage prints an event. `Printed by` names each stage by its `@RC` name of [Stage ids](#stage-ids), and the runner ROM as `runner`. Every other section that names a marker follows this table and assigns no stage of its own.
+
+Four rules say whose line a marker is. They hold for every row:
+
+| Rule | Detail |
+|---|---|
+| A stage prints its own lines | `stage=` names the image whose code prints the line. It never names the image that the line is about. |
+| Before a jump | The stage that loads an image prints `load` for it, or `error` when the load fails, and then `jump` as its last line. The loaded image prints none of the three for itself. |
+| After a jump | The stage that jumped runs no more code and prints nothing more. Every later line is the next image's, under its own name, whatever started that image. |
+| At a restart | The image that restarts the board prints `reboot` as its last line. A tool or a command of an image is reported by that image, never by the stage that loaded it. |
+
+Where the keys or the values of an event differ by stage, the last column says so stage by stage.
+
+| Event | Keys | Printed by | Meaning and values |
+|---|---|---|---|
+| `boot` | `midr soc base board_rev mem entry_mode` | `bios`, `bootagent`, `uos`, `maint`, `diag`, `pipos`, `deitrix` | First marker of the image. `entry_mode` is the CPU mode at entry, such as `svc` or `hyp`. `bios`, `bootagent`, `maint` and `diag` add `version`, their own version. `runner` prints no `boot`. |
+| `handoff` | `trusted=0\|1` | `bootagent`, `uos`, `maint`, `diag` | Result of the trust rule. A first stage prints none. `maint` adds `flags`, the `boot_flags` it received, when `trusted=1`. |
+| `mount` | `lba blocks` | `bios`, `bootagent`, `uos`, `maint`, `pipos` | The stage mounted its boot volume. For `bios` and `bootagent` that is the volume that holds the next image. `lba` is 0 for a card with no partition table. `bios` and `pipos` add `part`, the MBR slot 0 to 3 or `whole` for a card with no partition table. |
+| `card` | `rc`, then `sd`, `part` or `fs why` | `pipos` | The result of the card mount. `rc` is `ok`, `nocard`, `nopart` or `nomount`. |
+| `load` | `path size crc addr name` | `bios`, `bootagent`, `pipos` | The stage loaded the next image, and the image passed every validation step. `size` is `file_size`, `crc` the header CRC, `addr` the load address, `name` the header name. Without `path`, the image was already in its slot and the stage only validated it. `bootagent` adds `subtype`, the subtype of the image. `pipos` prints it for the ROM. |
+| `fallback` | `path from to reason` | `bios` | The loader moves to the backup file `path`, the same as `to`. `from` is the primary file and `reason` the code it failed with. |
+| `error` | `code path` | `bios`, `bootagent`, `maint`, `pipos`. Any image for `code=unsupported_board`. | A load or validation failed. The stage that tried it prints the line, since the image that failed never ran. `code` uses the names from [IMAGE_FORMAT.md](./IMAGE_FORMAT.md), or `io` when the card or the mount failed. `path` names the file the attempt was for. Other failures use their own `code`, such as `mmu`, with no `path`. `bootagent` adds `name`, the entry name, to a load error. When no volume mounts at its start, it prints `code=io path=/ROBCO/BOOT.CFG` with `what`, `sd` or `fat`, and `rc`. `maint` prints `code=io` with `what` and `rc` and no `path` when its card does not mount, and goes on. On an unsupported board `robco_start()` of any image prints `code=unsupported_board midr` instead and halts. |
+| `jump` | `entry` | `bios`, `bootagent`, `pipos` | Last line of the stage before it enters the next image at `entry`. `bootagent` adds `name`, the header name of that image. `pipos` prints it for the ROM. |
+| `ready` | | `bootagent`, `uos`, `maint`, `diag`, `pipos`, `deitrix` | The stage reached its main screen or prompt. `bootagent` prints it when the menu shows. `pipos` prints it when the kernel reaches its main loop, and adds `rom`: `0` when the ROM did not load, else `1`. |
+| `shell` | `reason` | `bios`, `pipos` | Stage entered its emergency shell. `reason` is the `code` of the error that caused it, or why the shell was asked for. A first stage adds `available`: `1` when the shell opens, `0` when it cannot run. See [First-stage emergency shell](#first-stage-emergency-shell). |
+| `halt` | | `uos`, `pipos` | The stage stops on purpose. The chain examples of RobCo-Core print it too. |
+| `exception` | `type pc lr spsr dfsr dfar` | Every stage | CPU exception. `type` is `undef`, `svc`, `prefetch_abort`, `data_abort`, `irq`, `fiq` or `reset`. The stage halts after it. |
+| `panic` | `msg` | Every stage | Fatal software error. `msg` uses `_` for spaces. |
+| `rom_exit` | `status` | `pipos` | The ROM returned or called `exit`. `status` is its exit status, 0 to 255. |
+| `rom_kill` | `reason pc` | `pipos` | Pip-OS killed the ROM after a fault. `reason` is `undef`, `prefetch_abort` or `data_abort` for a fault, `thumb_svc` for a system call made in Thumb state, or `killed` when Pip-OS stopped the ROM for another reason. `pc` is the address of the instruction. |
+| `holo_launch` | `path` | `pipos` | Pip-OS starts a holotape |
+| `holo_exit` | `status` | `pipos` | Holotape returned |
+| `holo_kill` | `reason pc` | `pipos` | Pip-OS killed a holotape. `reason` and `pc` work as in `rom_kill`. `reason` is also `eject` when the slot card of a running tape was pulled. Every `holo_kill` carries `pc`. For `eject`, `pc` is the tape's program counter at the syscall where Pip-OS ended it, in the same format as for a fault. |
+| `run` | `tape key` | `runner` | The runner ROM is about to launch the tape `tape`. `key` is the key of this run. See [The key of a run](./SDK_PACKAGE.md#the-key-of-a-run). |
+| `done` | `result rc key` | `runner` | The run is over. `result` says how, `rc` is what `holo_launch` returned and `key` repeats the key of `run`. With `result=config` it has `why` and no `key`. See [Runner markers](./SDK_PACKAGE.md#runner-markers). |
+| `init` | `fb console tick hz` | `bios` | Return codes of the hardware set-up, and the tick rate |
+| `input` | `serial mini script` | `bios`, `bootagent`, `maint`, `diag` | Return codes of the input back ends. `bootagent`, `maint` and `diag` add `gpio` and keys of their own after it. |
+| `post` | `name result`, then probe keys | `bios` | One self-test probe. `result` is `ok`, `fail`, `absent` or `skipped`. A skipped probe has `after`, the probe that stopped the self test. See [First-stage self test](#first-stage-self-test). |
+| `post_done` | `result ok fail absent skipped us` | `bios` | The self-test summary. `result` is `fail` when the self test stops the boot, else `ok`. |
+| `config` | `result path`, then `applied clamped bad unknown`, or `why` | `bios`, `bootagent`, `uos`, `maint` | Reading `BOOT.CFG`. `result` is `ok`, `missing` or `bad`. With `bad`, `why` is `read`, with `rc`, or `syntax`, with `line`. `bootagent` has `result path`, then `entries ignored dup unknown bad clamped default_found`, or `why`. Its `why` is also `empty`, for a file with no usable entry. `maint` reads the `[maint]` section, with the keys of [Maintenance image markers](#maintenance-image-markers). `uos` reads its own configuration and has no key yet. |
+| `settings` | `delay_ms beep scheme` | `bios` | The `[bios]` settings in use |
+| `beep` | `state` | `bios` | The power-on beep. `state` is `played` or `failed`, with `rc`, `off`, or `skipped`, with `reason`, the result of the audio probe. |
+| `key_window` | `ms` | `bios` | The key window starts |
+| `shell_request` | `source` | `bios` | A key came in the key window, from `console` or `maint` |
+| `key_window_end` | `key` | `bios` | The key window ended. `key=1` when a key came. |
+| `bootinfo` | `flags caps dev part_lba fdt_size` | `bios`, `bootagent` | The boot info as handed over, right before `jump`. `bootagent` has `flags caps dev part_lba path cmdline_len scheme cx cy`, and no `fdt_size`. |
+| `idle` | | `bios`, `bootagent` | The boot stopped and the stage waits in its idle loop |
+| `reboot` | `source` | `bios`, `bootagent`, `maint`, `diag`, `pipos` | The image restarts the board, and this is its last line. `bios` prints no `source`: its maintenance port or the shell's `REBOOT` asked. `pipos` prints no `source`: the `power` call asked. `bootagent`: `source` is `key` for the menu, `maint` for the maintenance port, or `screen` for the maintenance screen. `maint`: `tool` for the restart tool, or `maint` for the maintenance port. `diag`: `key` for the menu, or `maint` for the maintenance port. |
+| `shell_cmd` | `name rc` | `bios` | One shell line ended. `name` is the command in lower case, or `unknown`. `rc` is `0`, or a word that says why the command failed. |
+| `diag` | `name result`, then test keys | `bios`, `diag` | One diagnostic ran. `result` is `ok`, `fail`, `absent` or `skipped`. |
+| `diag_done` | `ok fail absent skipped` | `bios`, `diag` | The run of every diagnostic ended, with the count of each result |
+| `video_pattern` | `width height` | `bios` | The video diagnostic drew its test pattern |
+| `fault_hook` | `name` | `bios`, `diag` | Test builds only: the image carries a fault hook for tests. A shipped image never prints it. |
+| `screen` | `fb console kept unknown scheme` | `bootagent`, `maint`, `diag` | The screen set-up. `kept=1` when the text of the previous stage stays on screen. `maint` and `diag` have `fb console path scheme cols rows`, with no `kept` and no `unknown`: `path` is `adopt` when the screen of the previous stage stays, else `init`. |
+| `selfcheck` | `rc size` | `bootagent`, `maint`, `diag` | The result of `rimg_self_check()`. Information only. |
+| `entries` | `count default timeout` | `bootagent` | The menu in use. `timeout` is `none` when the menu waits for a key. |
+| `countdown` | `state`, then `seconds` | `bootagent` | `state=start` with `seconds` when the menu shows with a timeout above 0, `state=stopped` when a key stops it |
+| `select` | `index name` | `bootagent`, `maint`, `diag` | The selection moved in the menu of the stage. `index` counts from 1. |
+| `choose` | `index name path via` | `bootagent` | An entry is to boot. `index` counts from 1. `via` is `key` or `timeout`, and a key sent through the maintenance port's `key` script command counts as `key`. The start action of the maintenance screen counts as `key` too. When that action uses the fixed path, `index` is `-1`, which no entry has. See [Start](#start). |
+| `maint_req` | `result rc` | `bootagent` | The [maintenance request](#maintenance-request) check, once per boot in which the boot volume mounted. `result` is `none`, `found` or `clear_failed`. `rc` is `0`, or the file system code of the look that failed, with `none`, or of the delete that failed, with `clear_failed`. |
+| `maint_open` | `why` | `bootagent` | The maintenance screen opened. `why` is `key`, `button`, `port`, `flag` or `request`. A received `boot_flags` bit 1 opens the screen with `why=flag`. |
+| `tool` | `name result`, then tool keys | `maint` | One tool ended. See [Maintenance image markers](#maintenance-image-markers). |
+| `uaf` | | `uos` | UOS read its user file |
+| `login` | `user result` | `uos` | A login attempt ended |
+| `lockout` | | `uos` | Too many failed logins locked the terminal |
+| `cmd` | `verb rc` | `uos` | A command ended. One after every command. |
+| `tui` | `menu sel` | `uos` | The menu screen changed |
+| `hack` | | `uos` | A step of the hacking minigame. Its keys are not fixed yet. |
+| `dev` | `name state` | `uos` | A device changed state |
+| `holo` | | `uos` | A holotape event |
+
+What a stage must emit. This table picks from `Printed by` and assigns nothing: every event of a row has that stage in `Printed by`. A stage emits each event of its row when the case of the event occurs. It may print the other events that `Printed by` gives it, and events that the table above does not list.
 
 | Stage | Must emit |
 |---|---|
@@ -507,9 +530,7 @@ All stages emit `exception` and `panic` when those happen. Deitrix runs in USR m
 
 The text of a marker does not prove who printed it. On Pip-OS every ROM and every holotape prints through `log` on the same PL011 as the kernel, and `log` passes a line feed and `@`. So a holotape can print a line in the form of any marker, with any stage name. A reader that draws a conclusion a holotape must not be able to fake needs more than the text. [Who may print a line](./SDK_PACKAGE.md#who-may-print-a-line) lists what a tool may conclude from each line, and [The key of a run](./SDK_PACKAGE.md#the-key-of-a-run) is how the runner ROM marks its own.
 
-The first-stage events, from `init` to `fault_hook` in the table, are RETROS-BIOS's. Their keys are a draft.
-
-The second stage also prints `input`, `config`, `bootinfo` and `reboot`. `input` has the keys of the first stage. `config` has `result path`, then `entries ignored dup unknown bad clamped default_found`, or `why`. `why` is `read` with `rc`, `syntax` with `line`, or `empty`, a file with no usable entry. `bootinfo` adds `path cmdline_len scheme cx cy` to the first-stage keys. `reboot` has `source`: `key`, `maint` for the maintenance port, `screen` for the maintenance screen, or `tool` for the restart tool of the maintenance image. `error` adds `name`, the entry name, to a load error, and `what` with `rc` to `code=io`.
+The keys of the rows from `init` to `fault_hook` are a draft. So are the rows that `uos` alone prints, as [Third-stage markers](#third-stage-markers) says.
 
 `key_window` is always followed by `key_window_end`, also with `delay_ms = 0`. `shell_request` comes between them when a key came. `post` comes once per probe, in probe order, on every path, and `post_done` follows the last one.
 
@@ -811,7 +832,9 @@ The tool reads at most 16,384 bytes of a file and says when it cut one. It shows
 
 ### Maintenance image markers
 
-The image prints `boot`, `handoff`, `config` and `ready` in this order, then one `tool` per tool result. `config` comes before `ready`, as in the second stage. It may print other events between them, such as `screen`, `input`, `selfcheck` and `mount`, with the keys of [Events](#events). Its `handoff` adds `flags`, the received `boot_flags`, when the block is trusted.
+[Events](#events) says which events the image prints and with which keys. Every line of the image carries `stage=maint`. This section gives the order of its lines and the keys of its `config` and its `tool`.
+
+The image prints `boot`, `handoff`, `config` and `ready` in this order, then one `tool` per tool result. `config` comes before `ready`, as in the second stage. Between them it may print the other events that [Events](#events) gives it, such as `screen`, `input`, `selfcheck` and `mount`.
 
 | Event | Keys | Meaning |
 |---|---|---|
@@ -856,7 +879,14 @@ A tool may add keys of its own after these, such as counts and sizes. A reader i
 | A value that is too long | It is cut after a whole character or escape and ends with a lone `%` |
 | A line that would be too long | A key that does not fit is left out whole. The key `keys_cut=1` then ends the tool keys, and no later key follows it but `writes`. |
 
-`restart` prints its `tool`, then `reboot source=tool`.
+The image ends in one of two ways, and prints both lines itself:
+
+| Cause | The image prints |
+|---|---|
+| The restart tool | `tool name=restart result=ok`, then `reboot source=tool` |
+| `reboot` on the maintenance port | `reboot source=maint`, with no `tool` line |
+
+MFBootAgent printed `jump` when it started the image and prints nothing after that. So no `reboot` line of this image carries `stage=bootagent`.
 
 ### Out of scope
 
@@ -870,21 +900,4 @@ Version 1 does not edit a config file, format the card, repair a file system, ch
 
 ## Third-stage markers
 
-UOS prints its markers as `stage=uos`. Its design reserves these events. They are being implemented, so their keys may still change.
-
-| Event | Keys | Meaning |
-|---|---|---|
-| `boot` | As in [Events](#events) | First marker |
-| `handoff` | `trusted` | Result of the trust rule |
-| `mount` | As in [Events](#events) | The boot volume mounted |
-| `config` | | UOS read its configuration |
-| `uaf` | | UOS read its user file |
-| `login` | `user result` | A login attempt ended |
-| `lockout` | | Too many failed logins locked the terminal |
-| `cmd` | `verb rc` | A command ended. One after every command. |
-| `tui` | `menu sel` | The menu screen changed |
-| `hack` | Event details | A step of the hacking minigame |
-| `dev` | `name state` | A device changed state |
-| `holo` | | A holotape event |
-| `panic` | `msg` | As in [Events](#events) |
-| `halt` | | UOS stops on purpose |
+UOS prints its markers as `stage=uos`. Its events are the rows of [Events](#events) with `uos` in `Printed by`. Its design reserves them. They are being implemented, so the keys of the rows that `uos` alone prints, and of its `config`, may still change. Its `boot`, `handoff`, `mount`, `panic` and `halt` are as every stage prints them.
