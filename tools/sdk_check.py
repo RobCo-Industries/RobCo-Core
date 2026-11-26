@@ -1104,8 +1104,8 @@ def is_toml_int(v):
 
 
 def manifest_path_problem(path, pattern=False):
-    """Rules 1 to 4 of STUDIO_PROJECT.md "Syntax". In a pattern, a * in the
-    last component is set aside."""
+    """Rules 1 to 4 of STUDIO_PROJECT.md "Syntax". In a pattern, the last
+    component is read with _ in the place of each *."""
     if path.startswith("/") or (len(path) >= 2 and path[0].isalpha() and path[1] == ":"):
         return "is not relative"
     if "\\" in path:
@@ -1114,8 +1114,7 @@ def manifest_path_problem(path, pattern=False):
     if any(c in ("", ".", "..") for c in parts):
         return "has an empty, . or .. component"
     if pattern:
-        last = parts[-1].replace("*", "")
-        parts = parts[:-1] + ([last] if last else [])
+        parts = parts[:-1] + [parts[-1].replace("*", "_")]
     for c in parts:
         why = plain_problem(c)
         if why:

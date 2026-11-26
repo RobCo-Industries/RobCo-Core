@@ -669,7 +669,9 @@ MANIFEST_ROWS = [
     ("default sources", toml_with(b'sources = ["a.c"]\n', b""),
      "build.sources pattern 'src/*.c' matches no path of the template"),
     ("source with space", toml_with(b'["a.c"]', b'["my *.c"]'),
-     "build.sources pattern 'my *.c' has the part 'my .c'"),
+     "build.sources pattern 'my *.c' has the part 'my _.c'"),
+    ("device stem pattern", toml_with(b'["a.c"]', b'["aux.*"]'),
+     "build.sources pattern 'aux.*' has the part 'aux._'"),
     ("unknown key", toml_with(b'subtype = "game"', b'subtype = "game"\ntitel = "x"'),
      "unknown key project.titel"),
     ("unknown table", OTHER_TOML + b"\n[asset]\nx = 1\n", "unknown key asset"),
@@ -703,6 +705,18 @@ def test_template_manifest_rules(tmp_path, toml, text):
 def test_template_manifests_that_pass(tmp_path, toml):
     status, out = check(other(tmp_path, toml))
     assert status == 0, out
+
+
+# STUDIO_PROJECT.md "Syntax", rule 4 and the wildcard: the patterns of its
+# table, then the edges on each side.
+@pytest.mark.parametrize("pattern,ok", [
+    ("src/*.c", True), ("con*.c", True), ("*ux.c", True), ("aux.*", False), ("*.", False),
+    ("my *.c", False), ("s*/main.c", False),
+    ("*", True), ("aux*", True), ("*aux", True), ("con.*", False), ("**.c", True),
+    ("a.*.", False), ("lpt1*", True), ("lpt1.*", False),
+])
+def test_pattern_reads_star_as_underscore(pattern, ok):
+    assert (pkg.manifest_path_problem(pattern, pattern=True) is None) == ok
 
 
 @pytest.mark.parametrize("icon,ok", [

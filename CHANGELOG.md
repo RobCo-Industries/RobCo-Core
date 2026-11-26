@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `tools/sdk_check.py`, source patterns: rule 4 reads the last component with `_` in the place of each `*`, so `con*.c` and `*ux.c` pass and `aux.*` and `*.` are refused.
 - `tools/sdk_check.py`, case: the rule covers every component. Each path of the archive, of `files` and of a template stands for itself and for each folder above it, so `Src/a.c` with `src/b.c`, and a template `licenses` beside `LICENSES`, are refused.
 - `tools/sdk_check.py`: the SDK package checker moves here from the `check` command of Pip-OS `tools/sdk_package.py`, with its tests, its options, its messages and its exit codes unchanged. Its rules do not follow the new text of `SDK_PACKAGE.md` yet.
 - `tools/sdk_check.py`, names: every component of an entry name, a `files` path, a licence prefix and a template path is a plain name, with the full list of device names. An entry name with a byte outside ASCII is refused, marked UTF-8 or not. "Differs only in case" folds `A` to `Z` alone. A tool version and `firmware.tag` are plain names of 1 to 64 characters.
