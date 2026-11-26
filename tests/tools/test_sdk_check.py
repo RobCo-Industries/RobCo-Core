@@ -25,6 +25,24 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import sdk_check as pkg  # noqa: E402
 
 FORBID = "/home/builder-x7/work"
+SPEC = os.path.join(ROOT, "docs", "spec")
+
+
+def spec_json(name, key):
+    """The first JSON example of docs/spec/<name> that holds `key`, as bytes."""
+    with open(os.path.join(SPEC, name), encoding="utf-8") as f:
+        text = f.read()
+    for block in text.split("```json\n")[1:]:
+        body = block.split("```", 1)[0]
+        if key in body:
+            return body.encode()
+    raise AssertionError(f"{name} has no JSON example with {key}")
+
+
+# The examples of SDK_PACKAGE.md and TESTING.md, as Pip-OS and RobCo-Core
+# write them.
+FLAGS = spec_json("SDK_PACKAGE.md", '"cflags"')
+BOOT = spec_json("TESTING.md", '"boards"')
 
 
 def run(*args):
@@ -64,6 +82,7 @@ def package(tmp_path):
     """A good pipos-1.4.0.zip of stand-in files, with the licences list and
     the three licence texts of SDK_PACKAGE.md "Licences of pipos"."""
     data = {p: f"content of {p}\n".encode() for p in layout_paths()}
+    data["flags.json"], data["boot.json"] = FLAGS, BOOT
     order = sorted(data, key=str.encode)
     doc = {
         "format": 1,
@@ -1065,3 +1084,198 @@ def test_skip_short_still_searches_the_long_forms(package):
     status, out, _ = run(package, "--user", "pi", "--skip-short")
     assert status == 1, out
     assert "holds '/home/pi'" in out, out
+
+
+# ---- flags.json and boot.json ------------------------------------------------------
+
+def with_json(package, name, change):
+    """The package with its flags.json or boot.json changed by `change`."""
+    items = entries(package)
+    doc = json.loads(dict((i.filename, d) for i, d in items)[name])
+    change(doc)
+    rewrite(package, replace_file(items, name, json.dumps(doc).encode()))
+    return package
+
+
+def set_list(field, value):
+    return lambda d: d.update({field: value})
+
+
+@pytest.mark.parametrize("flag", ["-f" + f for f in pkg.FEATURES] + [
+    "-mcpu=arm1176jzf-s", "-m0", "-std=gnu11", "-std=c++:x", "-O", "-Ofast", "-g", "-g3",
+    "-ggdb", "-ggdb0", "-gdwarf-2", "-gdwarf-5", "-Wall", "-Wno-unused-parameter",
+    "-Wl", "-w", "-pedantic-errors", "-nolibc", "-static", "-DX", "-DX=", "-D_x=1.0+git-a",
+    "-U_X1",
+])
+def test_flags_in_the_closed_lists_pass(package, flag):
+    status, out = check(with_json(package, "flags.json", set_list("cflags", [flag])))
+    assert status == 0, out
+
+
+def test_feature_list_has_49_names():
+    assert len(set(pkg.FEATURES)) == len(pkg.FEATURES) == 49
+
+
+@pytest.mark.parametrize("field,flag", [
+    ("cflags", "-fplugin=x.so"), ("cflags", "-fopt-info=FILE"), ("cflags", "-B/opt/x"),
+    ("cflags", "-specs=x"), ("cflags", "-fno-builtin-memcpy"), ("cflags", "-fPIc"),
+    ("cflags", "-Wl,--gc-sections"), ("cflags", "-lgcc"), ("cflags", "-Wa,-x"),
+    ("cflags", "-Wp,-x"), ("cflags", "-W"), ("cflags", "-WAll"), ("cflags", "-gdwarf-6"),
+    ("cflags", "-gdwarf-1"), ("cflags", "-g4"), ("cflags", "-O4"), ("cflags", "-m"),
+    ("cflags", "-mA"), ("cflags", "-mé"), ("cflags", "-std="), ("cflags", "-DX=a b"),
+    ("cflags", "-D1X"), ("cflags", "-DX=\"a\""), ("cflags", "-U"), ("cflags", "-M"),
+    ("cflags", "-o"), ("cflags", ""), ("cflags", "-I/usr/include"), ("cflags", "-include"),
+    ("ldflags", "-Wl,-T,x.ld"), ("ldflags", "-Wl,-Map=x.map"), ("ldflags", "-Wl,--output,x"),
+    ("ldflags", "-Wl,"), ("ldflags", "-Wl,--gc-sections,"), ("ldflags", "-T"),
+    ("system_libs", "-O2"), ("system_libs", "-L/x"), ("system_libs", "-l"),
+    ("system_libs", "-lGCC"), ("system_libs", "-l-gcc"),
+])
+def test_flags_outside_the_closed_lists(package, field, flag):
+    with_json(package, "flags.json", lambda d: d[field].append(flag))
+    assert_fails(package, f"FAIL: flags.json: {field}: {flag!r} has no shape that "
+                 f"{field} allows")
+
+
+@pytest.mark.parametrize("flags", [["-Wl,--gc-sections,--no-warn-rwx-segments"],
+                                   ["-Wl,--no-warn-rwx-segments"]])
+def test_linker_words_pass_in_ldflags(package, flags):
+    status, out = check(with_json(package, "flags.json", set_list("ldflags", flags)))
+    assert status == 0, out
+
+
+@pytest.mark.parametrize("libs", [["-lgcc"], ["-lm", "-lc_nano", "-lstdc++"], []])
+def test_system_libs_pass(package, libs):
+    status, out = check(with_json(package, "flags.json", set_list("system_libs", libs)))
+    assert status == 0, out
+
+
+FLAGS_ROWS = [
+    ("format 2", lambda d: d.update(format=2), "format is not 1"),
+    ("format string", lambda d: d.update(format="1"), "format is not 1"),
+    ("no cflags", lambda d: d.pop("cflags"), "cflags is missing"),
+    ("cflags not strings", lambda d: d.update(cflags=[1]), "cflags is not an array of strings"),
+    ("include dir option", lambda d: d.update(include_dirs=["-isystem"]),
+     "include_dirs[0]: '-isystem' is not a package path: it has a component that starts "
+     "with -"),
+    ("include dir up", lambda d: d.update(include_dirs=["../x"]),
+     "include_dirs[0]: '../x' is not a package path: it has an empty, . or .. component"),
+    ("include dir absolute", lambda d: d.update(include_dirs=["/usr/include"]),
+     "include_dirs[0]: '/usr/include' is not a package path"),
+    ("include dir empty", lambda d: d.update(include_dirs=[""]),
+     "include_dirs[0]: '' is not a package path: it is empty"),
+    ("include dir slash", lambda d: d.update(include_dirs=["include/"]),
+     "include_dirs[0]: 'include/' is not a package path"),
+    ("lib with space", lambda d: d.update(libs=["lib/lib pip.a"]),
+     "libs[0]: 'lib/lib pip.a' is not a package path"),
+    ("lib under a dash folder", lambda d: d.update(libs=["lib/-x/libpip.a"]),
+     "libs[0]: 'lib/-x/libpip.a' is not a package path"),
+    ("no rom script", lambda d: d["linker_scripts"].pop("rom"), "linker_scripts.rom is missing"),
+    ("extra script", lambda d: d["linker_scripts"].update(journal="lib/j.ld"),
+     "linker_scripts.journal is not a key format 1 defines"),
+    ("script path", lambda d: d["linker_scripts"].update(holotape="C:x.ld"),
+     "linker_scripts.holotape: 'C:x.ld' is not a package path"),
+    ("crt0 not string", lambda d: d.update(crt0=["lib/crt0.S"]), "crt0 is not a string"),
+    ("crt0 option", lambda d: d.update(crt0="-crt0.S"), "crt0: '-crt0.S' is not a package path"),
+    ("no crt0", lambda d: d.pop("crt0"), "crt0 is missing"),
+    ("no game defines", lambda d: d["crt0_defines"].pop("holotape-game"),
+     "crt0_defines.holotape-game is missing"),
+    ("define with space", lambda d: d["crt0_defines"].update(rom=["X=a b"]),
+     "crt0_defines.rom: 'X=a b' is not NAME=VALUE"),
+    ("define quote inside", lambda d: d["crt0_defines"].update(rom=['X="a"b"']),
+     "crt0_defines.rom: 'X=\"a\"b\"' is not NAME=VALUE"),
+    ("define bad name", lambda d: d["crt0_defines"].update(rom=["1X=1"]),
+     "crt0_defines.rom: '1X=1' is not NAME=VALUE"),
+    ("define no value", lambda d: d["crt0_defines"].update(rom=["X"]),
+     "crt0_defines.rom: 'X' is not NAME=VALUE"),
+    ("abi_define", lambda d: d.update(abi_define="PIPOS-ABI"), "abi_define is not a C name"),
+    ("no abi_define", lambda d: d.pop("abi_define"), "abi_define is missing"),
+]
+
+
+@pytest.mark.parametrize("change,text", [(c, t) for _, c, t in FLAGS_ROWS],
+                         ids=[n for n, _, _ in FLAGS_ROWS])
+def test_flags_json_rules(package, change, text):
+    assert_fails(with_json(package, "flags.json", change), f"FAIL: flags.json: {text}")
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d["crt0_defines"].update(rom=['X="ROBCO 78"', "Y=", 'Z=""']),
+    lambda d: d.update(later=["-fplugin=x"]),
+    lambda d: d.update(include_dirs=["include", "include/pipos"]),
+], ids=["define values", "unknown field ignored", "two include folders"])
+def test_flags_json_that_passes(package, change):
+    status, out = check(with_json(package, "flags.json", change))
+    assert status == 0, out
+
+
+def test_flags_json_key_twice(package):
+    body = FLAGS.replace(b'"format": 1,', b'"format": 1, "format": 1,', 1)
+    rewrite(package, replace_file(entries(package), "flags.json", body))
+    assert_fails(package, "FAIL: flags.json: the key 'format' comes twice in one object")
+
+
+@pytest.mark.parametrize("name", ["flags.json", "boot.json"])
+@pytest.mark.parametrize("extra,ok", [(0, True), (1, False)])
+def test_flags_and_boot_size_limit(package, name, extra, ok):
+    body = FLAGS if name == "flags.json" else BOOT
+    body += b" " * ((4 << 20) - len(body) + extra)
+    rewrite(package, replace_file(entries(package), name, body))
+    status, out = check(package)
+    if ok:
+        assert status == 0, out
+    else:
+        assert f"FAIL: {name}: sdk.json says {(4 << 20) + 1} bytes, over the limit of " \
+               f"{4 << 20} bytes, so it is not read" in out, out
+
+
+def test_entry_longer_than_listed_is_cut(package):
+    items = entries(package)
+    doc = manifest(items)
+    for f in doc["files"]:
+        if f["path"] == "docs/API.md":
+            f["size"] -= 1
+    rewrite(package, set_manifest(items, doc))
+    assert_fails(package, "FAIL: docs/API.md: holds more than the")
+
+
+BOOT_ROWS = [
+    ("format 2", lambda d: d.update(format=2), "format is not 1"),
+    ("format 0", lambda d: d.update(format=0), "format is not 1"),
+    ("no common", lambda d: d.pop("common"), "common is missing"),
+    ("sd not strings", lambda d: d.update(sd="-drive"), "sd is not an array of strings"),
+    ("other placeholder", lambda d: d["common"].append("{kernel}"),
+     "common: '{kernel}' holds a { that starts no placeholder"),
+    ("brace alone", lambda d: d["common"].append("a{b"), "common: 'a{b' holds a {"),
+    ("sd in common", lambda d: d["common"].append("file={sd}"),
+     "common: 'file={sd}' uses {sd} outside sd"),
+    ("sd in a mode", lambda d: d["boards"]["raspi0"]["modes"]["svc"].append("{sd}"),
+     "boards.raspi0.modes.svc: '{sd}' uses {sd} outside sd"),
+    ("brace in machine", lambda d: d["boards"]["raspi0"].update(machine="{stub}"),
+     "boards.raspi0.machine holds a {, and a reader fills nothing in it"),
+    ("brace in qemu", lambda d: d["boards"]["raspi0"].update(qemu="qemu-{x}"),
+     "boards.raspi0.qemu holds a {"),
+    ("default mode not listed", lambda d: d["boards"]["raspi0"].update(default_mode="hyp"),
+     "boards.raspi0.default_mode 'hyp' names no mode of the board"),
+    ("no modes", lambda d: d["boards"]["raspi0"].pop("modes"), "boards.raspi0.modes is missing"),
+    ("mode not a list", lambda d: d["boards"]["raspi0"]["modes"].update(svc="x"),
+     "boards.raspi0.modes.svc is not an array of strings"),
+    ("no boards", lambda d: d.pop("boards"), "boards is missing"),
+    ("board not object", lambda d: d["boards"].update(raspi0=[]), "boards.raspi0 is not an object"),
+]
+
+
+@pytest.mark.parametrize("change,text", [(c, t) for _, c, t in BOOT_ROWS],
+                         ids=[n for n, _, _ in BOOT_ROWS])
+def test_boot_json_rules(package, change, text):
+    assert_fails(with_json(package, "boot.json", change), f"FAIL: boot.json: {text}")
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d["sd"].append("{sd},{sd}"),
+    lambda d: d["common"].append("{stub}{image}"),
+    lambda d: d.update(later=1),
+    lambda d: d["boards"]["raspi0"].update(note="x"),
+], ids=["sd twice in sd", "two placeholders", "unknown field", "unknown board field"])
+def test_boot_json_that_passes(package, change):
+    status, out = check(with_json(package, "boot.json", change))
+    assert status == 0, out

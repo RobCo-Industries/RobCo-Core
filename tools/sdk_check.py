@@ -295,13 +295,15 @@ class Kind:
     requires_empty: requires, when present, must be empty. built_from:
     the repositories it names, one entry each. licences: a
     function (entries, listed paths) -> a failure text or None. layout: a
-    function (listed, data_of, fail) for the files of the archive."""
+    function (listed, data_of, dirs, fail) for the files of the archive. limit:
+    a function (path) -> the most bytes the checker reads of it, or None."""
 
     def __init__(self, name, required, forbidden, formats, requires_empty,
-                 built_from, licences, layout):
+                 built_from, licences, layout, limit):
         self.name, self.required, self.forbidden = name, required, forbidden
         self.formats, self.requires_empty = formats, requires_empty
         self.built_from, self.licences, self.layout = built_from, licences, layout
+        self.limit = limit
 
 
 # SDK_PACKAGE.md "Licences". An identifier is 1 to 64 of these characters.
@@ -385,9 +387,247 @@ def pipos_licences(lic):
     return None
 
 
+# ---- flags.json and boot.json of the pipos kind -------------------------------------
+
+FLAGS_JSON = "flags.json"
+BOOT_JSON = "boot.json"
+# SDK_PACKAGE.md "Limits": flags.json and boot.json hold at most 4 MiB each.
+FLAGS_MAX = BOOT_MAX = 4 << 20
+
+
+def pipos_limit(path):
+    return FLAGS_MAX if path in (FLAGS_JSON, BOOT_JSON) else None
+
+
+# SDK_PACKAGE.md "What a tool accepts in flags.json": the closed lists.
+FEATURES = (
+    "freestanding", "builtin", "no-builtin",
+    "function-sections", "data-sections", "common", "no-common", "merge-constants",
+    "no-merge-constants", "zero-initialized-in-bss", "no-zero-initialized-in-bss",
+    "toplevel-reorder", "no-toplevel-reorder", "ident", "no-ident",
+    "omit-frame-pointer", "no-omit-frame-pointer", "short-enums", "no-short-enums",
+    "strict-aliasing", "no-strict-aliasing", "wrapv", "signed-char", "unsigned-char",
+    "inline", "no-inline", "inline-functions", "no-inline-functions",
+    "delete-null-pointer-checks", "no-delete-null-pointer-checks",
+    "no-tree-loop-distribute-patterns",
+    "exceptions", "no-exceptions", "unwind-tables", "no-unwind-tables",
+    "asynchronous-unwind-tables", "no-asynchronous-unwind-tables",
+    "stack-protector", "stack-protector-strong", "stack-protector-all", "no-stack-protector",
+    "pic", "PIC", "no-pic", "pie", "PIE", "no-pie",
+    "visibility=hidden", "visibility=default",
+)
+LINKER_WORDS = ("--gc-sections", "--no-warn-rwx-segments")
+C_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+C_NAME_RE = re.compile(C_NAME)
+# The shapes a flag of cflags or ldflags may have, each matched as a whole.
+FLAG_SHAPES = [re.compile(r) for r in (
+    r"-m[a-z0-9][a-z0-9=+._-]*",
+    r"-std=[a-z0-9+:]+",
+    r"-O|-O0|-O1|-O2|-O3|-Os|-Og|-Oz|-Ofast",
+    r"-g[0-3]?|-ggdb[0-3]?|-gdwarf-[2-5]",
+    r"-W[a-z0-9][a-z0-9=+-]*|-w|-pedantic|-pedantic-errors",
+    r"-nostdlib|-nostartfiles|-nodefaultlibs|-nostdinc|-nolibc|-static",
+    rf"-D{C_NAME}(=[A-Za-z0-9_.+-]*)?",
+    rf"-U{C_NAME}",
+)]
+LIBRARY_RE = re.compile(r"-l[a-z0-9][a-z0-9_+-]*")
+DEFINE_RE = re.compile(rf'{C_NAME}=([A-Za-z0-9_.+-]*|"[A-Za-z0-9_.+ -]*")')
+LINKER_SCRIPTS = ("holotape", "rom")
+CRT0_DEFINES = ("holotape-game", "holotape-utility", "rom")
+
+
+def flag_ok(flag, field):
+    """Whether a flag of cflags, ldflags or system_libs has a shape that
+    its field allows."""
+    if field == "system_libs":
+        return LIBRARY_RE.fullmatch(flag) is not None
+    if flag.startswith("-f") and flag[2:] in FEATURES:
+        return True
+    if any(r.fullmatch(flag) for r in FLAG_SHAPES):
+        return True
+    if field == "ldflags" and flag.startswith("-Wl,"):
+        return all(w in LINKER_WORDS for w in flag[4:].split(","))
+    return False
+
+
+def package_path_problem(path):
+    """Why a value is not a package path, or None: a plain path in which no
+    component starts with -."""
+    why = plain_path_problem(path) if path else "is empty"
+    if why:
+        return why
+    if any(c.startswith("-") for c in path.split("/")):
+        return "has a component that starts with -"
+    return None
+
+
+def check_flags(data, fail):
+    """SDK_PACKAGE.md "flags.json" and "What a tool accepts in flags.json",
+    each field in the order of its table. A field the spec does not define
+    is ignored, as a tool ignores it."""
+    doc = load_json(data, FLAGS_JSON, fail)
+    if doc is None:
+        return
+    if not is_dict(doc):
+        fail("flags.json: the top value is not an object")
+        return
+    if not is_int(doc.get("format")) or doc["format"] != 1:
+        fail("flags.json: format is not 1")
+        return
+
+    def strings(field):
+        v = doc.get(field)
+        if field not in doc:
+            fail(f"flags.json: {field} is missing")
+        elif not is_list(v) or not all(is_str(x) for x in v):
+            fail(f"flags.json: {field} is not an array of strings")
+        else:
+            return v
+        return None
+
+    def mapping(field, keys):
+        v = doc.get(field)
+        if field not in doc:
+            fail(f"flags.json: {field} is missing")
+            return None
+        if not is_dict(v):
+            fail(f"flags.json: {field} is not an object")
+            return None
+        for k in keys:
+            if k not in v:
+                fail(f"flags.json: {field}.{k} is missing")
+        for k in v:
+            if k not in keys:
+                fail(f"flags.json: {field}.{k} is not a key format 1 defines")
+        return v
+
+    def path_value(where, value):
+        if not is_str(value):
+            fail(f"flags.json: {where} is not a string")
+            return
+        why = package_path_problem(value)
+        if why:
+            fail(f"flags.json: {where}: {value!r} is not a package path: it {why}")
+
+    for field in ("cflags", "include_dirs", "ldflags", "linker_scripts", "crt0",
+                  "crt0_defines", "libs", "system_libs", "abi_define"):
+        if field in ("cflags", "ldflags", "system_libs"):
+            for flag in strings(field) or ():
+                if not flag_ok(flag, field):
+                    fail(f"flags.json: {field}: {flag!r} has no shape that {field} allows")
+        elif field in ("include_dirs", "libs"):
+            for i, value in enumerate(strings(field) or ()):
+                path_value(f"{field}[{i}]", value)
+        elif field == "linker_scripts":
+            for k, value in (mapping(field, LINKER_SCRIPTS) or {}).items():
+                path_value(f"{field}.{k}", value)
+        elif field == "crt0":
+            if field not in doc:
+                fail("flags.json: crt0 is missing")
+            else:
+                path_value(field, doc[field])
+        elif field == "crt0_defines":
+            for k, value in (mapping(field, CRT0_DEFINES) or {}).items():
+                if not is_list(value) or not all(is_str(x) for x in value):
+                    fail(f"flags.json: {field}.{k} is not an array of strings")
+                    continue
+                for d in value:
+                    if not DEFINE_RE.fullmatch(d):
+                        fail(f"flags.json: {field}.{k}: {d!r} is not NAME=VALUE in the "
+                             "closed form")
+        elif field == "abi_define":
+            v = doc.get(field)
+            if field not in doc:
+                fail("flags.json: abi_define is missing")
+            elif not is_str(v) or not C_NAME_RE.fullmatch(v):
+                fail("flags.json: abi_define is not a C name")
+
+
+# TESTING.md "boot.json": the three placeholders a reader fills.
+PLACEHOLDERS = ("{stub}", "{image}", "{sd}")
+
+
+def placeholder_problem(text, sd_allowed):
+    """Why a string of an argument list breaks the placeholder rules, or None."""
+    at = text.find("{")
+    while at >= 0:
+        ph = next((p for p in PLACEHOLDERS if text.startswith(p, at)), None)
+        if ph is None:
+            return "holds a { that starts no placeholder of {stub}, {image} and {sd}"
+        if ph == "{sd}" and not sd_allowed:
+            return "uses {sd} outside sd"
+        at = text.find("{", at + len(ph))
+    return None
+
+
+def check_boot(data, fail):
+    """TESTING.md "boot.json": the fields of its tables and the rules a
+    reader follows, and the one rule of the writer that the file shows:
+    {sd} only in sd. A field the spec does not define is ignored."""
+    doc = load_json(data, BOOT_JSON, fail)
+    if doc is None:
+        return
+    if not is_dict(doc):
+        fail("boot.json: the top value is not an object")
+        return
+    if not is_int(doc.get("format")) or doc["format"] != 1:
+        fail("boot.json: format is not 1")
+        return
+
+    def args(where, v, sd_allowed):
+        if not is_list(v) or not all(is_str(x) for x in v):
+            fail(f"boot.json: {where} is not an array of strings")
+            return
+        for x in v:
+            why = placeholder_problem(x, sd_allowed)
+            if why:
+                fail(f"boot.json: {where}: {x!r} {why}")
+
+    for field in ("common", "sd"):
+        if field not in doc:
+            fail(f"boot.json: {field} is missing")
+        else:
+            args(field, doc[field], field == "sd")
+    boards = doc.get("boards")
+    if "boards" not in doc:
+        fail("boot.json: boards is missing")
+        return
+    if not is_dict(boards):
+        fail("boot.json: boards is not an object")
+        return
+    for b, e in boards.items():
+        where = f"boot.json: boards.{b}"
+        if not is_dict(e):
+            fail(f"{where} is not an object")
+            continue
+        for k in ("qemu", "machine", "default_mode"):
+            if k not in e:
+                fail(f"{where}.{k} is missing")
+            elif not is_str(e[k]):
+                fail(f"{where}.{k} is not a string")
+            elif k != "default_mode" and "{" in e[k]:
+                fail(f"{where}.{k} holds a {{, and a reader fills nothing in it")
+        modes = e.get("modes")
+        if "modes" not in e:
+            fail(f"{where}.modes is missing")
+            continue
+        if not is_dict(modes):
+            fail(f"{where}.modes is not an object")
+            continue
+        for m, v in modes.items():
+            args(f"boards.{b}.modes.{m}", v, False)
+        if is_str(e.get("default_mode")) and e["default_mode"] not in modes:
+            fail(f"{where}.default_mode {e['default_mode']!r} names no mode of the board")
+
+
 def pipos_layout(listed, data_of, dirs, fail):
-    """SDK_PACKAGE.md "Layout of pipos". It states files only, so folder
-    entries are left to the archive rules."""
+    """SDK_PACKAGE.md "Layout of pipos", then flags.json and boot.json. The
+    layout states files only, so folder entries are left to the archive
+    rules."""
+    if FLAGS_JSON in data_of:
+        check_flags(data_of[FLAGS_JSON], fail)
+    if BOOT_JSON in data_of:
+        check_boot(data_of[BOOT_JSON], fail)
     want = set(LAYOUT) | {f"include/pipos/{h}" for h in HEADERS}
     for p in sorted(want - set(listed)):
         fail(f"{p}: the pipos layout needs it and sdk.json does not list it")
@@ -736,11 +976,11 @@ def templates_layout(listed, data_of, dirs, fail):
 KINDS = {
     "pipos": Kind("pipos", required=("abi", "tools", "firmware"), forbidden=(),
                   formats=FORMATS, requires_empty=False, built_from=("Pip-OS", "RobCo-Core"),
-                  licences=pipos_licences, layout=pipos_layout),
+                  licences=pipos_licences, layout=pipos_layout, limit=pipos_limit),
     "templates": Kind("templates", required=(), forbidden=("abi", "tools", "firmware"),
                       formats=TEMPLATES_FORMATS, requires_empty=True,
                       built_from=("RobCo-Reel",), licences=templates_licences,
-                      layout=templates_layout),
+                      layout=templates_layout, limit=lambda path: None),
 }
 
 
@@ -862,32 +1102,39 @@ def check(args):
                 if any(same_but_case(f, parent) for f in files_of):
                     fail(f"{seen[key]}: {parent} is a file of the archive")
                     break
-        # Each file entry is read once. One that cannot be read is a failure
-        # with its name, and its bytes are neither hashed nor searched.
-        data_of = {}
+        # Each file entry is read once, and never past a bound that comes
+        # from a checked value: the limit of sdk.json, then the size that
+        # files states, then any lower limit of the kind. A file that is not
+        # listed has no bound, so it is not read. One that cannot be read is
+        # a failure with its name, and its bytes are neither hashed nor
+        # searched.
+        info_of = {}
         for info, n in entries:
-            if n not in names or n in data_of:
-                continue
-            # The spec does not state this limit yet. RobCo Studio refuses an
-            # sdk.json over it.
-            if n == MANIFEST and info.file_size > MANIFEST_MAX:
-                fail(f"sdk.json: states {info.file_size} bytes, over the limit of "
-                     f"{MANIFEST_MAX} bytes")
-                continue
-            # ZipFile.read reads the stated size and checks the CRC, so a
-            # stated size that lies fails here.
+            if n in names and n not in info_of:
+                info_of[n] = info
+        data_of = {}
+
+        def read(n, limit):
+            """At most limit + 1 bytes of entry n, or None after a failure."""
             try:
-                data_of[n] = z.read(info)
+                with z.open(info_of[n]) as f:
+                    data_of[n] = f.read(limit + 1)
             except READ_ERRORS as e:
                 fail(f"{n}: cannot be read: {type(e).__name__}: {e}")
+
         listed, kind = None, None
         if MANIFEST not in names:
             fail("sdk.json: not at the archive root")
-        elif MANIFEST in data_of:
-            doc = load_json(data_of[MANIFEST], MANIFEST, fail)
-            if doc is not None:
-                listed, kind = check_manifest(doc, fail, args.kind)
-                check_file_name(args.zip, doc, fail)
+        elif info_of[MANIFEST].file_size > MANIFEST_MAX:
+            fail(f"sdk.json: states {info_of[MANIFEST].file_size} bytes, over the limit of "
+                 f"{MANIFEST_MAX} bytes")
+        else:
+            read(MANIFEST, MANIFEST_MAX)
+            if MANIFEST in data_of:
+                doc = load_json(data_of[MANIFEST], MANIFEST, fail)
+                if doc is not None:
+                    listed, kind = check_manifest(doc, fail, args.kind)
+                    check_file_name(args.zip, doc, fail)
         if listed is not None:
             for n in names:
                 if n == MANIFEST:
@@ -895,11 +1142,22 @@ def check(args):
                 if n not in listed:
                     fail(f"{n}: in the archive and not listed in sdk.json files")
                     continue
+                size = listed[n]["size"]
+                top = kind.limit(n) if kind else None
+                if top is not None and size > top:
+                    fail(f"{n}: sdk.json says {size} bytes, over the limit of {top} bytes, "
+                         "so it is not read")
+                    continue
+                read(n, size)
                 if n not in data_of:
                     continue
                 data = data_of[n]
-                if len(data) != listed[n]["size"]:
-                    fail(f"{n}: size {len(data)}, sdk.json says {listed[n]['size']}")
+                if len(data) > size:
+                    fail(f"{n}: holds more than the {size} bytes sdk.json says")
+                    del data_of[n]
+                    continue
+                if len(data) != size:
+                    fail(f"{n}: size {len(data)}, sdk.json says {size}")
                 if sha256(data) != listed[n]["sha256"]:
                     fail(f"{n}: SHA-256 {sha256(data)}, sdk.json says {listed[n]['sha256']}")
             for p in listed:
