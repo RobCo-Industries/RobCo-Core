@@ -133,7 +133,7 @@ Each table lists the parts of one document. "Implemented" means the code in this
 |---|---|
 | `robco.toml`, and `robco.lock` as `robco build` reads and writes it | Specified. RobCo-Studio implements it. |
 | `robco update` | Specified |
-| Plain names in the paths of a manifest and in the files a pattern matches, the spelling rule for folders and for the icon, device names refused as a project name, `target.abi` with no leading zero | Specified. RobCo-Studio does not do these yet. |
+| Plain names in the paths of a manifest and in the files a pattern matches, the spelling rule for folders and for the icon, device names refused as a project name, `target.abi` with no leading zero | Specified. RobCo-Studio implements them. It checks a `*` of a pattern as `a` and not yet as `_`. |
 
 ### SDK_PACKAGE.md
 
@@ -141,11 +141,11 @@ Each table lists the parts of one document. "Implemented" means the code in this
 |---|---|
 | The `pipos` package, `sdk.json` and `flags.json` | Specified. Pip-OS builds the package. RobCo-Studio installs it and builds against it. |
 | The licences of `pipos`: the list and the two `LicenseRef-` texts | Specified. Pip-OS still writes MIT alone, so no `pipos` package is published yet. |
-| The closed lists of `flags.json` | Specified. RobCo-Studio holds them at a build. The checker does not read `flags.json` yet. |
+| The closed lists of `flags.json` | Specified. RobCo-Studio holds them at an install and at every build. The checker holds them. |
 | The runner ROM, `RUNNER.CFG`, the key of a run and the runner's markers | Specified. Pip-OS builds the runner. |
 | The `templates` package, `templates.json` and the `holotape-c` template | Specified. RobCo-Reel builds the package. RobCo-Studio installs it and reads it in `robco new`. |
-| What the files of a template must hold, and `flags.json` and `boot.json` read at an install | Specified. RobCo-Studio and the checker check the tokens only, and RobCo-Studio reads `flags.json` at a build. |
-| The package checker, `tools/sdk_check.py` | Specified. Today it is `tools/sdk_package.py check` in Pip-OS. |
+| What the files of a template must hold, and `flags.json` and `boot.json` read at an install | Specified. RobCo-Studio reads the tokens, `robco.toml` and the icon of a template, at an install and in `robco new`, and `flags.json` and `boot.json` at an install. It reads no scenario file yet. The checker reads all of them. It does not yet read `robco.toml` with a name in the place of the token, or refuse an icon or a golden image that is a `substitute` file. |
+| The package checker, `tools/sdk_check.py` | Implemented, with its tests in `tests/tools/`. Pip-OS and RobCo-Reel still run the older copy, `tools/sdk_package.py check` of Pip-OS. The State lines of the spec name the rules it does not hold yet. |
 | The index | Specified. RobCo-Studio reads a local or an `https` index. No public index exists. |
 
 ### STUDIO_CLI.md
@@ -154,5 +154,5 @@ Each table lists the parts of one document. "Implemented" means the code in this
 |---|---|
 | `robco --version`, `robco sdk list`, `robco sdk install`, `robco new` and `robco build` | Specified. RobCo-Studio implements them. |
 | `robco update`, `robco run` and `robco test` | Specified |
-| The code `project: path`, and the cache checks in every command | Specified. RobCo-Studio does not do these yet. |
-| What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio checks the name, the package, the tokens and the target folder. It does not do the others yet. |
+| The code `project: path`, and the cache checks in every command | Specified. RobCo-Studio implements them. |
+| What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio makes the nine checks. It reads no scenario file of a template, since it has no `robco test` yet. |
