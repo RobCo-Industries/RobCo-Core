@@ -126,6 +126,7 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | `expect.py`, `screen.py`, `inputs.py` | Specified |
 | Reusable workflow for sibling repos | Implemented |
 | `boot.json` and its writer in the harness | Specified |
+| The closed forms of `boot.json`: the names, the arguments and who holds them | Specified. The checker holds them. RobCo-Studio does not hold them yet. |
 
 ### STUDIO_PROJECT.md
 

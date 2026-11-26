@@ -671,6 +671,8 @@ What a tool does:
 | When a tool that builds checks | At every build, before the first command. The cache is a folder that a person can change. |
 | The builder and the checker | Pip-OS writes only values in these forms, and the checker refuses a `pipos` package whose `flags.json` breaks one |
 | File names on a command line | A tool passes a relative file name whose first character is `-` or `@` as `./` and the name. The compiler reads the first as an option and the second as a file of more arguments. |
+| Programs | A tool starts `arm-none-eabi-gcc` and `arm-none-eabi-objcopy` from `bin/` of the locked `gcc` tool folder, each by its full path. No file of a package, an index or a project names a program, and a tool looks none up on the search path of the host. |
+| The environment | A tool reads no environment variable for a flag, a program or a path of a build, but the one of [The cache folder](#the-cache-folder). It sets no environment variable of a program from a file it read: a package, an index or a project file. |
 
 A change to a list of this section is a change to this spec. A package whose `flags.json` needs a flag outside these lists carries a higher `flags` value in `formats`. A tool that does not know it then passes the package over when it resolves, by rule 4 of [Version and ABI rules](#version-and-abi-rules), and does not fail at the build.
 
