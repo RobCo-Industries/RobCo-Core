@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `tools/sdk_check.py`, `boot.json`: each field is read by a table of its keys, types and closed sets. `qemu` is `qemu-system-arm` or `qemu-system-aarch64`, a board is one of the four, `machine` is its key, `hyp` exists only on `raspi2b` and `raspi3b`, and each argument list holds only the options and value forms of the example. An unknown key fails.
+- `SDK_PACKAGE.md`: the State lines of the case rule and of the template files say what the checker now holds. The closed table of the checker splits the layout row in two, adds the `boot.json` table, and says the GPL row is for `pipos`. The checker's TOML row says what bounds `tomli`.
 - Tests: the spec examples hold the keys of `flags.json` against the table of format 1, the pattern table of rule 4 with `_` for `*`, and the rows of the golden image format.
 - Tests: each row of the closed table in "The package checker" names a checker test, so a new row without a test fails.
 - `tools/sdk_check.py`: the comment on `.robco-archive` names its row of "The archive", and a template path has no token search of its own: the plain rule refuses `@` first. No result changes.

@@ -150,7 +150,7 @@ The reason for the rule: the default file systems of macOS and Windows fold case
 
 The same four rows hold wherever a Studio spec says that no two paths differ only in case: the entries of an archive, `files` of `sdk.json`, the paths of one template, the entries of a `templates` package, and the source list of a project. A folder counts whether or not the list holds an entry for it: every path stands for itself and for each folder above it. So a template whose `id` is `licenses` is refused beside the `LICENSES` folder of its package.
 
-State: RobCo-Studio holds all four rows. The checker folds `A` to `Z` as written, and compares whole paths only: it does not yet find two folders that differ only in case above two files, the second row.
+State: RobCo-Studio and the checker hold all four rows. The checker folds `A` to `Z` as written, in every component of every path.
 
 #### Names in a project
 
@@ -1150,7 +1150,7 @@ So until a tool has `robco test`, the scenario files of a new project rest on th
 
 Every file of `holotape-c` passes these rules: its icon and its golden image are no `substitute` files, and its manifest writes the token as six bytes.
 
-State: RobCo-Studio holds the first two rows, at an install and in `robco new`, with the three readings and the rule of the icon. It has no `robco test`, so it reads no scenario file and no golden image. The checker holds the tokens, the first reading of `robco.toml`, the scenario files and the golden images, with a TOML 1.0 parser. It does not yet make the filled readings, and it does not yet refuse an icon or a golden image with `substitute` set to `true`.
+State: RobCo-Studio holds the first two rows, at an install and in `robco new`, with the three readings and the rule of the icon. It has no `robco test`, so it reads no scenario file and no golden image. The checker holds all four rows, with a TOML 1.0 parser. It makes the three readings, so it refuses a name written through an escape, and it refuses an icon or a golden image with `substitute` set to `true`.
 
 #### The one check
 
@@ -1577,7 +1577,7 @@ One program checks a package archive against this spec before anyone publishes i
 | The file name | The archive is named `<name>-<version>.zip`, with the name and the version of its `sdk.json` |
 | Its output | One line for each broken rule, not only the first, and an exit status of 1 when there is one |
 | What it cannot check | Whether a licence identifier is on the SPDX licence list: it runs with no network and carries no copy of the list, so it holds the form of [Licences](#licences) and the exact list of each kind. And whether a list is accurate for a file's bytes. |
-| TOML | It reads `robco.toml` and the scenario files of a template with a TOML 1.0 parser, which holds the builder to the forms that TOML 1.0 and 1.1 share, by [What the files of a template must hold](#what-the-files-of-a-template-must-hold) |
+| TOML | It reads `robco.toml` and the scenario files of a template with a TOML 1.0 parser, which holds the builder to the forms that TOML 1.0 and 1.1 share, by [What the files of a template must hold](#what-the-files-of-a-template-must-hold). On Python older than 3.11 it uses `tomli`, which sets no limit on the digits of an integer. The size limit of each template file bounds that work. |
 
 Who must run it:
 
@@ -1597,10 +1597,12 @@ The other direction is open on purpose. These are the archives that a tool insta
 | A file name other than `<name>-<version>.zip` | The row of the file name above. A tool goes by the index entry. |
 | A key that comes twice in one JSON object | [JSON forms](#json-forms) |
 | A `pipos` package whose `built_from` names other repositories, or whose `licences` is another valid list | [Which package carries which field](#which-package-carries-which-field), [Licences of pipos](#licences-of-pipos) |
-| A file beyond the layout of `pipos`, other than one more header, and a header named `pipos.h` | [Layout of pipos](#layout-of-pipos) |
+| A file beyond the two tables of the layout of `pipos`, other than one more header in `include/pipos/` | [Layout of pipos](#layout-of-pipos) |
+| A header named `include/pipos/pipos.h` | [Layout of pipos](#layout-of-pipos) |
 | A key of `linker_scripts` or `crt0_defines` beyond those of format 1, or an object without a `rom` key | [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson) |
 | `{sd}` in an argument list of `boot.json` other than `sd` | [boot.json](./TESTING.md#bootjson): a rule of the writer |
-| A licence prefix that covers no path, and an identifier of the GPL family | [Licences](#licences), [What a package must never contain](#what-a-package-must-never-contain) |
+| A `boot.json` key, board, mode or argument outside the checker's table of the example's fields and forms | [boot.json](./TESTING.md#bootjson): the writer writes only these, and a tool ignores a key it does not know |
+| A licence prefix that covers no path, and an identifier of the GPL family in a `pipos` package. A tool refuses any expression other than `MIT` in a `templates` package, so it installs none with such an identifier. | [Licences](#licences), [What a package must never contain](#what-a-package-must-never-contain) |
 | A firmware file name, and a text of the build machine | [What a package must never contain](#what-a-package-must-never-contain) |
 | A `holotape-c` template that is not the one of this spec | [The one check](#the-one-check) |
 | A `robco.toml` or a scenario file of a template in a form that only TOML 1.1 has | [What the files of a template must hold](#what-the-files-of-a-template-must-hold) |

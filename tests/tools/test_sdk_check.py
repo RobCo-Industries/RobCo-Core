@@ -1514,7 +1514,9 @@ CLOSED_ROWS = {
     "A pipos package whose": "test_sdk_check.py::test_manifest_forms",
     "A file beyond the": "test_sdk_check.py::test_file_outside_layout",
     "A key of linker_scripts": "test_sdk_check.py::test_flags_json_rules",
+    "A header named include/pipos/pipos.h": "test_sdk_check.py::test_no_pipos_h",
     "{sd} in an argument": "test_sdk_check.py::test_boot_json_rules",
+    "A boot.json key, board,": "test_sdk_check.py::test_boot_json_table",
     "A licence prefix that": "test_sdk_check.py::test_licence_rules",
     "A firmware file name,": "test_sdk_check.py::test_firmware_file",
     "A holotape-c template that":
