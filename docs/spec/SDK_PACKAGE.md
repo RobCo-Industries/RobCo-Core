@@ -1064,7 +1064,7 @@ The limits keep `robco new` from filling a disk from one package. They have no b
 
 #### What the files of a template must hold
 
-A project that `robco new` writes must pass the first checks of `robco build`, by [What robco new leaves](./STUDIO_CLI.md#what-robco-new-leaves). So a tool reads four kinds of file of a template, and not only its list. It reads each as it stands in the package, before any substitution, so the result does not depend on the name a person gives later.
+`robco new` promises a project that passes the first checks of `robco build`, by [What robco new leaves](./STUDIO_CLI.md#what-robco-new-leaves). So the rules of this section bind the builder of a `templates` package, and a tool and the checker read four kinds of file of a template, and not only its list. It reads each as it stands in the package, before any substitution, so the result does not depend on the name a person gives later.
 
 | File of a template | Rule |
 |---|---|

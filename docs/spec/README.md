@@ -11,8 +11,8 @@ These files are the contracts for RobCo-Core and every repo built on it. Code fo
 | [PIPOS_ABI.md](./PIPOS_ABI.md) | Pip-OS entry state, syscalls, display, saves, sandbox, SDK | draft |
 | [TESTING.md](./TESTING.md) | Test layers, QEMU boot methods, `boot.json`, canary suite, SD images, CI, hardware checklists | stable |
 | [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) | The Studio project files `robco.toml` and `robco.lock`, with the path and name rules of a project | draft |
-| [SDK_PACKAGE.md](./SDK_PACKAGE.md) | SDK packages, who each rule binds, the archive, the one definition of a name with plain names, portable names and the case rule, the limits, `sdk.json`, `flags.json` and the closed lists a tool accepts, the cache and what it records, the runner ROM and the key of a run, the firmware pins, the `templates` package and its one check, the SDK index, tool archives, version and hash rules, the package checker, and the licences of each package | draft |
-| [STUDIO_CLI.md](./STUDIO_CLI.md) | The `robco` command: its commands and options, `robco --version`, output streams, JSON lines, exit codes, the closed table of error codes and the order of checks, `robco new`, the one list of steps of `update`, `build`, `run` and `test`, what a build writes and deletes, the simulator card, what ends a run, scenario files and the golden images that every board shares | draft |
+| [SDK_PACKAGE.md](./SDK_PACKAGE.md) | SDK packages, who each rule binds, the archive, the one definition of a name with plain names, portable names and the case rule, the limits, `sdk.json`, `flags.json` and the closed lists a tool accepts, the cache and what it records, the runner ROM and the key of a run, the firmware pins, the `templates` package, what the files of a template must hold and its one check, the SDK index, tool archives, version and hash rules, the package checker, and the licences of each package | draft |
+| [STUDIO_CLI.md](./STUDIO_CLI.md) | The `robco` command: its commands and options, `robco --version`, output streams, JSON lines, exit codes, the closed table of error codes and the order of checks, `robco new` and what it leaves, the one list of steps of `update`, `build`, `run` and `test`, what one command leaves for the next, what a build writes and deletes, the simulator card, what ends a run, scenario files and the golden images that every board shares | draft |
 
 Spots marked "pending hardware validation" may change after tests on real boards.
 
@@ -144,6 +144,7 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | The closed lists of `flags.json` | Specified. RobCo-Studio holds them at a build. The checker does not read `flags.json` yet. |
 | The runner ROM, `RUNNER.CFG`, the key of a run and the runner's markers | Specified. Pip-OS builds the runner. |
 | The `templates` package, `templates.json` and the `holotape-c` template | Specified. RobCo-Reel builds the package. RobCo-Studio installs it and reads it in `robco new`. |
+| What the files of a template must hold, and `flags.json` and `boot.json` read at an install | Specified. RobCo-Studio and the checker check the tokens only, and RobCo-Studio reads `flags.json` at a build. |
 | The package checker, `tools/sdk_check.py` | Specified. Today it is `tools/sdk_package.py check` in Pip-OS. |
 | The index | Specified. RobCo-Studio reads a local or an `https` index. No public index exists. |
 
@@ -154,3 +155,4 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | `robco --version`, `robco sdk list`, `robco sdk install`, `robco new` and `robco build` | Specified. RobCo-Studio implements them. |
 | `robco update`, `robco run` and `robco test` | Specified |
 | The code `project: path`, and the cache checks in every command | Specified. RobCo-Studio does not do these yet. |
+| What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio checks the name, the package, the tokens and the target folder. It does not do the others yet. |
