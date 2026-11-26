@@ -24,6 +24,7 @@ Stdlib only.
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -31,6 +32,13 @@ import stat
 import sys
 import zipfile
 import zlib
+
+# tools/rimg.py, beside this file, reads an icon by the rules of
+# IMAGE_FORMAT.md. It is loaded by its path, so python3 -I runs the checker.
+_spec = importlib.util.spec_from_file_location(
+    "rimg", os.path.join(os.path.dirname(os.path.abspath(__file__)), "rimg.py"))
+rimg = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(rimg)
 
 MANIFEST = "sdk.json"
 FORMATS = {"rimg": 1, "flags": 1, "boot": 1, "runner": 1}
@@ -89,6 +97,10 @@ INT_MAX = (1 << 64) - 1
 HEX64 = re.compile(r"[0-9a-f]{64}")
 PART = r"(0|[1-9][0-9]{0,4})"
 VERSION_RE = re.compile(rf"{PART}\.{PART}\.{PART}")
+
+
+# A bound that says: do not read this file.
+SKIP = -1
 
 
 class Error(Exception):
@@ -295,15 +307,16 @@ class Kind:
     requires_empty: requires, when present, must be empty. built_from:
     the repositories it names, one entry each. licences: a
     function (entries, listed paths) -> a failure text or None. layout: a
-    function (listed, data_of, dirs, fail) for the files of the archive. limit:
-    a function (path) -> the most bytes the checker reads of it, or None."""
+    function (listed, data_of, dirs, fail, doc) for the files of the
+    archive. bounds: a function (listed, fail) -> {path: the most bytes the
+    checker reads of it, or SKIP}."""
 
     def __init__(self, name, required, forbidden, formats, requires_empty,
-                 built_from, licences, layout, limit):
+                 built_from, licences, layout, bounds):
         self.name, self.required, self.forbidden = name, required, forbidden
         self.formats, self.requires_empty = formats, requires_empty
         self.built_from, self.licences, self.layout = built_from, licences, layout
-        self.limit = limit
+        self.bounds = bounds
 
 
 # SDK_PACKAGE.md "Licences". An identifier is 1 to 64 of these characters.
@@ -395,8 +408,8 @@ BOOT_JSON = "boot.json"
 FLAGS_MAX = BOOT_MAX = 4 << 20
 
 
-def pipos_limit(path):
-    return FLAGS_MAX if path in (FLAGS_JSON, BOOT_JSON) else None
+def pipos_bounds(listed, fail):
+    return {FLAGS_JSON: FLAGS_MAX, BOOT_JSON: BOOT_MAX}
 
 
 # SDK_PACKAGE.md "What a tool accepts in flags.json": the closed lists.
@@ -620,7 +633,7 @@ def check_boot(data, fail):
             fail(f"{where}.default_mode {e['default_mode']!r} names no mode of the board")
 
 
-def pipos_layout(listed, data_of, dirs, fail):
+def pipos_layout(listed, data_of, dirs, fail, doc):
     """SDK_PACKAGE.md "Layout of pipos", then flags.json and boot.json. The
     layout states files only, so folder entries are left to the archive
     rules."""
@@ -823,6 +836,12 @@ def templates_licences(lic):
     return None
 
 
+# SDK_PACKAGE.md "templates.json": the first component of a template path
+# is none of these, compared in lower case. Only the tool writes them.
+RESERVED = ("robco.lock", "build")
+TEMPLATE_MANIFEST = "robco.toml"
+
+
 def template_path_problem(path):
     """Why a template file path breaks the path rules of templates.json, or None."""
     if "\\" in path:
@@ -834,13 +853,18 @@ def template_path_problem(path):
     why = plain_path_problem(path)
     if why:
         return why
+    if any(c.startswith("-") for c in path.split("/")):
+        return "has a component that starts with -"
     if TOKEN_RE.search(path.encode("utf-8", "replace")):
         return "holds a token"
+    if fold(path.split("/")[0]) in RESERVED:
+        return f"starts with {path.split('/')[0]}, a name only the tool writes in a project"
     return None
 
 
-def ascii_len_ok(v, top):
-    return is_str(v) and v.isascii() and 1 <= len(v) <= top
+def printable_ok(v, top):
+    """1 to `top` bytes, each from 0x20 to 0x7E."""
+    return is_str(v) and 1 <= len(v) <= top and all(" " <= c <= "~" for c in v)
 
 
 def check_template(i, t, fail):
@@ -858,16 +882,19 @@ def check_template(i, t, fail):
         fail(f"{where}: id is not 1 to 32 of a-z, 0-9 and -, starting with a letter")
         return None
     where = f"templates.json: {tid}"
-    if not ascii_len_ok(t.get("title"), 64):
-        fail(f"{where}: title is not ASCII of 1 to 64 bytes")
-    if not ascii_len_ok(t.get("description"), 200):
-        fail(f"{where}: description is not ASCII of 1 to 200 bytes")
+    if not printable_ok(t.get("title"), 64):
+        fail(f"{where}: title is not 1 to 64 bytes from 0x20 to 0x7E")
+    if not printable_ok(t.get("description"), 200):
+        fail(f"{where}: description is not 1 to 200 bytes from 0x20 to 0x7E")
     if t.get("kind") != "holotape":
         fail(f"{where}: kind is not holotape")
     files = t.get("files")
     if not is_list(files):
         fail(f"{where}: files is not an array")
         return None
+    if len(files) > TEMPLATE_FILES_MAX:
+        fail(f"{where}: files lists {len(files)} files, over the limit of "
+             f"{TEMPLATE_FILES_MAX}")
     out, prev = {}, None
     for j, f in enumerate(files):
         if not is_dict(f) or not is_str(f.get("path")) \
@@ -888,12 +915,14 @@ def check_template(i, t, fail):
             fail(f"{where}: files: {p} is not after {prev} in byte order")
         prev = p
         out[p] = f["substitute"]
+    if TEMPLATE_MANIFEST not in out:
+        fail(f"{where}: files does not list {TEMPLATE_MANIFEST} at the root of the template")
     if tid == HOLOTAPE_C["id"] and t != HOLOTAPE_C:
         fail(f"{where}: the entry is not the one SDK_PACKAGE.md gives for holotape-c")
     return out
 
 
-def check_templates_index(data, fail):
+def check_templates_index(data, formats, fail):
     """templates.json. Returns {id: {path: substitute}} of the usable
     templates, or None when the file cannot be read."""
     doc = load_json(data, TEMPLATES_INDEX, fail)
@@ -907,6 +936,8 @@ def check_templates_index(data, fail):
             fail(f"templates.json: field {k!r} is not one the spec defines")
     if not is_int(doc.get("format")) or doc["format"] != 1:
         fail("templates.json: format is not 1")
+    elif not is_dict(formats) or formats.get("templates") != doc["format"]:
+        fail("templates.json: format is not templates in formats of sdk.json")
     ts = doc.get("templates")
     if not is_list(ts) or not ts:
         fail("templates.json: templates is not an array of one or more templates")
@@ -925,15 +956,47 @@ def check_templates_index(data, fail):
     return out
 
 
-def templates_layout(listed, data_of, dirs, fail):
-    """SDK_PACKAGE.md "Layout of templates", "templates.json", "Tokens" and
-    "The holotape-c template"."""
+# SDK_PACKAGE.md "Limits of a templates package".
+TEMPLATES_INDEX_MAX = 1 << 20
+TEMPLATE_FILE_MAX = 16 << 20
+TEMPLATE_FILES_MAX = 4096
+TEMPLATE_BYTES_MAX = 64 << 20
+
+
+def templates_bounds(listed, fail):
+    """The most bytes the checker reads of each file, by the limits. A
+    template over its count or its bytes is not read at all."""
+    out = {TEMPLATES_INDEX: TEMPLATES_INDEX_MAX}
+    groups = {}
+    for p, e in listed.items():
+        top, slash, _ = p.partition("/")
+        if slash and top != "LICENSES":
+            groups.setdefault(top, []).append(p)
+            out[p] = TEMPLATE_FILE_MAX
+    for top, paths in groups.items():
+        total = sum(listed[p]["size"] for p in paths)
+        if len(paths) > TEMPLATE_FILES_MAX:
+            fail(f"{top}/: holds {len(paths)} files, over the limit of {TEMPLATE_FILES_MAX}, "
+                 "so none is read")
+        elif total > TEMPLATE_BYTES_MAX:
+            fail(f"{top}/: sdk.json says {total} bytes in all, over the limit of "
+                 f"{TEMPLATE_BYTES_MAX}, so none is read")
+        else:
+            continue
+        for p in paths:
+            out[p] = SKIP
+    return out
+
+
+def templates_layout(listed, data_of, dirs, fail, doc):
+    """SDK_PACKAGE.md "Layout of templates", "templates.json", "Tokens",
+    "What the files of a template must hold" and "The holotape-c template"."""
     for p in (TEMPLATES_LICENCE, TEMPLATES_INDEX):
         if p not in listed:
             fail(f"{p}: the templates layout needs it and sdk.json does not list it")
     ids = None
     if TEMPLATES_INDEX in data_of:
-        ids = check_templates_index(data_of[TEMPLATES_INDEX], fail)
+        ids = check_templates_index(data_of[TEMPLATES_INDEX], doc.get("formats"), fail)
     for p in sorted(listed, key=lambda q: q.encode("utf-8")):
         if p in (TEMPLATES_LICENCE, TEMPLATES_INDEX):
             continue
@@ -955,32 +1018,431 @@ def templates_layout(listed, data_of, dirs, fail):
     if ids is None:
         return
     for tid, files in ids.items():
-        for path, substitute in files.items():
+        held = {}
+        for path in files:
             full = f"{tid}/{path}"
             if full not in listed:
                 fail(f"templates.json: {full}: listed and the package does not hold it")
-                continue
-            data = data_of.get(full)
-            if data is None:
-                continue
+            elif full in data_of:
+                held[path] = data_of[full]
+        check_template_files(tid, files, held, fail)
+
+
+# ---- what the files of a template must hold ------------------------------------------
+
+# SDK_PACKAGE.md "What the files of a template must hold" reads robco.toml
+# and the scenario files as TOML. The standard library has tomllib from
+# Python 3.11. On 3.9 and 3.10 the checker takes tomli, the same parser,
+# when it is installed, and otherwise fails each such file with one line.
+# tomllib reads TOML 1.0. The files of a template use only the forms that
+# TOML 1.0 and 1.1 share, by STUDIO_PROJECT.md, so a file that only a 1.1
+# parser reads is refused.
+try:
+    import tomllib
+except ImportError:
+    try:
+        import tomli as tomllib
+    except ImportError:
+        tomllib = None
+
+NAME_TOKEN = "@NAME@"
+# The longest project name, which a token stands for in a byte count.
+NAME_MAX = 8
+SCENARIO_NAME_RE = re.compile(r"[a-z0-9_-]{1,32}")
+KEY_NAMES = ("up", "down", "left", "right", "select", "back", "dial_push")
+# Action key -> may the step hold timeout_ms.
+ACTIONS = {"expect": True, "press": False, "release": False, "tap": False, "dial": False,
+           "sleep_ms": False, "screen": False, "exit": True}
+MANIFEST_KEYS = {"project": ("name", "title", "version", "kind", "subtype", "icon"),
+                 "target": ("platform", "abi"),
+                 "build": ("backend", "sources")}
+DEFAULT_SOURCES = ["src/*.c"]
+SOURCES_MAX = 256
+PROJECT_VERSION_RE = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)")
+
+
+def read_toml(full, data, fail):
+    """The TOML table of a file of a template, or None after a failure line."""
+    if tomllib is None:
+        fail(f"{full}: cannot be read: this Python has no TOML parser, "
+             "so use Python 3.11 or later, or install tomli")
+        return None
+    try:
+        return tomllib.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        fail(f"{full}: not TOML in UTF-8: {e}")
+        return None
+
+
+def is_toml_int(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def manifest_path_problem(path, pattern=False):
+    """Rules 1 to 4 of STUDIO_PROJECT.md "Syntax". In a pattern, a * in the
+    last component is set aside."""
+    if path.startswith("/") or (len(path) >= 2 and path[0].isalpha() and path[1] == ":"):
+        return "is not relative"
+    if "\\" in path:
+        return "holds \\"
+    parts = path.split("/")
+    if any(c in ("", ".", "..") for c in parts):
+        return "has an empty, . or .. component"
+    if pattern:
+        last = parts[-1].replace("*", "")
+        parts = parts[:-1] + ([last] if last else [])
+    for c in parts:
+        why = plain_problem(c)
+        if why:
+            return f"has the part {c!r}, which {why}"
+    return None
+
+
+def pattern_matches(pattern, paths):
+    """The paths a source pattern matches: * is any run of characters
+    other than /, in the last component only."""
+    head, _, last = pattern.rpartition("/")
+    rx = re.escape(head + "/" if head else "") + "[^/]*".join(re.escape(x) for x in last.split("*"))
+    return [p for p in paths if re.fullmatch(rx, p)]
+
+
+def check_template_manifest(tid, kind, data, paths, held, fail):
+    """robco.toml of a template, in the six steps of STUDIO_CLI.md "Order of
+    checks", read before any substitution, with the differences of SDK_PACKAGE.md
+    "How the manifest of a template is read"."""
+    full = f"{tid}/{TEMPLATE_MANIFEST}"
+    doc = read_toml(full, data, fail)
+    if doc is None:
+        return
+    fmt = doc.get("format")
+    if not is_toml_int(fmt) or fmt < 1:
+        fail(f"{full}: format is not a positive integer")
+        return
+    if fmt != 1:
+        fail(f"{full}: format {fmt} is not one this checker knows")
+        return
+    unknown = False
+    for k, v in doc.items():
+        if k == "format":
+            continue
+        if k not in MANIFEST_KEYS:
+            fail(f"{full}: unknown key {k}")
+            unknown = True
+        elif is_dict(v):
+            for kk, vv in v.items():
+                if kk not in MANIFEST_KEYS[k]:
+                    fail(f"{full}: unknown key {k}.{kk}")
+                    unknown = True
+                elif (k, kk) == ("build", "backend") and is_str(vv) and vv != "robco":
+                    fail(f"{full}: unknown key build.backend = {json.dumps(vv)}")
+                    unknown = True
+    if unknown:
+        return
+
+    def table(name):
+        t = doc.get(name, {})
+        if not is_dict(t):
+            fail(f"{full}: {name} is not a table")
+            return None
+        return t
+
+    project, target, build = table("project"), table("target"), table("build")
+    if project is not None:
+        name = project.get("name")
+        if "name" not in project:
+            fail(f"{full}: project.name is missing")
+        elif name != NAME_TOKEN:
+            fail(f"{full}: project.name is not exactly {NAME_TOKEN}")
+        title = project.get("title")
+        if "title" in project:
+            if not is_str(title):
+                fail(f"{full}: project.title is not a string")
+            elif not all(" " <= c <= "~" for c in title) \
+                    or len(title) + title.count(NAME_TOKEN) * (NAME_MAX - len(NAME_TOKEN)) > 64:
+                fail(f"{full}: project.title is not 0 to 64 bytes from 0x20 to 0x7E, "
+                     f"with each {NAME_TOKEN} counted as {NAME_MAX} bytes")
+        version = project.get("version")
+        if "version" not in project:
+            fail(f"{full}: project.version is missing")
+        elif not is_str(version):
+            fail(f"{full}: project.version is not a string")
+        else:
+            m = PROJECT_VERSION_RE.fullmatch(version)
+            if not m or int(m[1]) > 65535 or int(m[2]) > 255 or int(m[3]) > 255:
+                fail(f"{full}: project.version is not X.Y.Z with X to 65535, Y and Z to 255")
+        if "kind" not in project:
+            fail(f"{full}: project.kind is missing")
+        elif not is_str(project["kind"]):
+            fail(f"{full}: project.kind is not a string")
+        elif project["kind"] != kind:
+            fail(f"{full}: project.kind is not {kind}, the kind of the template in "
+                 "templates.json")
+        if project.get("kind") == "holotape" and project.get("subtype") not in ("game", "utility"):
+            fail(f"{full}: project.subtype is not game or utility")
+        icon = project.get("icon")
+        if "icon" in project:
+            if not is_str(icon):
+                fail(f"{full}: project.icon is not a string")
+                icon = None
+            else:
+                why = manifest_path_problem(icon)
+                if why:
+                    fail(f"{full}: project.icon {icon!r} {why}")
+                    icon = None
+    if target is not None:
+        if "platform" not in target:
+            fail(f"{full}: target.platform is missing")
+        elif target["platform"] != "pipos":
+            fail(f"{full}: target.platform is not pipos")
+        if "abi" not in target:
+            fail(f"{full}: target.abi is missing")
+        elif not abi_ok(target["abi"]) or target["abi"].split(".")[0] != "1":
+            fail(f"{full}: target.abi is not MAJOR.MINOR with no leading zero and major 1")
+    sources = None
+    if build is not None:
+        if "backend" in build and not is_str(build["backend"]):
+            fail(f"{full}: build.backend is not a string")
+        sources = build.get("sources", DEFAULT_SOURCES)
+        if not is_list(sources) or not all(is_str(x) for x in sources):
+            fail(f"{full}: build.sources is not an array of strings")
+            sources = None
+        elif not 1 <= len(sources) <= SOURCES_MAX:
+            fail(f"{full}: build.sources holds {len(sources)} patterns, 1 to {SOURCES_MAX} allowed")
+            sources = None
+        else:
+            for x in sources:
+                why = manifest_path_problem(x, pattern=True)
+                if why:
+                    fail(f"{full}: build.sources pattern {x!r} {why}")
+                    sources = None
+    # Step 6: the files of the template stand for the project folder.
+    if project is not None and is_str(icon):
+        if icon not in paths:
+            fail(f"{full}: project.icon {icon} is not a path of the template")
+        elif icon in held:
+            try:
+                rimg.parse_icon(held[icon])
+            except rimg.RimgError as e:
+                fail(f"{tid}/{icon}: breaks the icon rules: {rimg.ERR_NAMES[e.code]}: {e}")
+    for x in sources or ():
+        found = pattern_matches(x, paths)
+        if not found:
+            fail(f"{full}: build.sources pattern {x!r} matches no path of the template")
+        for p in found:
+            if not p.endswith(".c"):
+                fail(f"{full}: build.sources pattern {x!r} matches {p}, which is no .c file")
+
+
+def check_scenario(tid, path, data, substitute, paths, held, fail):
+    """A scenario file of a template, by STUDIO_CLI.md "Scenario files", then
+    the golden image of each screen step, by "Golden images"."""
+    full = f"{tid}/{path}"
+    name = path[len("tests/"):-len(".toml")]
+    if not SCENARIO_NAME_RE.fullmatch(name):
+        fail(f"{full}: a .toml file in tests/ whose name is not 1 to 32 of a-z, 0-9, _ and -")
+        return
+    doc = read_toml(full, data, fail)
+    if doc is None:
+        return
+    fmt = doc.get("format")
+    if not is_toml_int(fmt) or fmt < 1:
+        fail(f"{full}: format is not a positive integer")
+        return
+    if fmt != 1:
+        fail(f"{full}: format {fmt} is not one this checker knows")
+        return
+    steps = doc.get("step")
+    bad = [k for k in doc if k not in ("format", "timeout_ms", "step")]
+    if is_list(steps):
+        bad += [f"step.{k}" for s in steps if is_dict(s) for k in s
+                if k not in ACTIONS and k != "timeout_ms"]
+    for k in bad:
+        fail(f"{full}: unknown key {k}")
+    if bad:
+        return
+    if "timeout_ms" in doc:
+        t = doc["timeout_ms"]
+        if not is_toml_int(t):
+            fail(f"{full}: timeout_ms is not an integer")
+        elif not 1000 <= t <= 3600000:
+            fail(f"{full}: timeout_ms is not from 1000 to 3600000")
+    if not is_list(steps) or not steps:
+        fail(f"{full}: step is missing or empty")
+        return
+    if len(steps) > 256:
+        fail(f"{full}: step holds {len(steps)} steps, over the limit of 256")
+        return
+    screens = []
+    for i, s in enumerate(steps):
+        where = f"{full}: step[{i}]"
+        if not is_dict(s):
+            fail(f"{where} is not a table")
+            continue
+        acts = [k for k in s if k in ACTIONS]
+        if not acts:
+            fail(f"{where} holds no action key")
+            continue
+        if len(acts) > 1:
+            fail(f"{where} holds {len(acts)} action keys: {', '.join(acts)}")
+            continue
+        act = acts[0]
+        v = s[act]
+        if "timeout_ms" in s and not ACTIONS[act]:
+            fail(f"{where}: timeout_ms is not allowed in a {act} step")
+            continue
+        if act == "exit" and i != len(steps) - 1:
+            fail(f"{where}: an exit step is not the last step")
+            continue
+        want_str = act in ("expect", "press", "release", "tap", "screen")
+        if want_str and not is_str(v) or not want_str and not is_toml_int(v) \
+                or "timeout_ms" in s and not is_toml_int(s["timeout_ms"]):
+            fail(f"{where}: {act} has the wrong type")
+            continue
+        if act == "expect":
+            size = len(v.encode("utf-8"))
             if substitute:
-                for tok in dict.fromkeys(TOKEN_RE.findall(data)):
-                    if tok != b"@NAME@":
-                        fail(f"{full}: holds the token {tok.decode()}, and only @NAME@ "
-                             "is replaced")
-            if tid == HOLOTAPE_C["id"] and path in HOLOTAPE_C_BYTES \
-                    and data != HOLOTAPE_C_BYTES[path]:
-                fail(f"{full}: not the file SDK_PACKAGE.md gives byte for byte")
+                size += v.count(NAME_TOKEN) * (NAME_MAX - len(NAME_TOKEN))
+            ok = 1 <= size <= 200 and all(" " <= c != "\x7f" for c in v)
+        elif act in ("press", "release", "tap"):
+            ok = v in KEY_NAMES
+        elif act == "dial":
+            ok = v != 0 and -1000000 <= v <= 1000000
+        elif act == "sleep_ms":
+            ok = 1 <= v <= 60000
+        elif act == "screen":
+            ok = SCENARIO_NAME_RE.fullmatch(v) is not None
+        else:
+            ok = 0 <= v <= 255
+        if ok and "timeout_ms" in s:
+            ok = 1 <= s["timeout_ms"] <= 600000
+        if not ok:
+            fail(f"{where}: a value of the {act} step is outside its limits")
+        elif act == "screen":
+            screens.append(v)
+    for g in dict.fromkeys(screens):
+        golden = f"tests/golden/{name}/{g}.png"
+        if golden not in paths:
+            fail(f"{full}: names the golden image {golden}, which is not a path of the "
+                 "template")
+        elif golden in held:
+            why = png_problem(held[golden])
+            if why:
+                fail(f"{tid}/{golden}: not a golden image: {why}")
+
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+
+
+def png_problem(data):
+    """Why bytes are not a PNG of STUDIO_CLI.md "Golden images", or None:
+    8 bits per channel, colour type 2, no alpha and no palette. It checks
+    every chunk and inflates the pixel data to its exact length."""
+    if not data.startswith(PNG_SIGNATURE):
+        return "no PNG signature"
+    at, chunks = len(PNG_SIGNATURE), []
+    while at < len(data):
+        if at + 12 > len(data):
+            return "a chunk is cut"
+        n = int.from_bytes(data[at:at + 4], "big")
+        kind = data[at + 4:at + 8]
+        if n > len(data) - at - 12:
+            return "a chunk is longer than the file"
+        body = data[at + 8:at + 8 + n]
+        if zlib.crc32(kind + body) != int.from_bytes(data[at + 8 + n:at + 12 + n], "big"):
+            return f"the CRC of a {kind!r} chunk is wrong"
+        chunks.append((kind, body))
+        at += 12 + n
+        if kind == b"IEND":
+            break
+    if at != len(data):
+        return "bytes follow IEND"
+    if not chunks or chunks[0][0] != b"IHDR" or len(chunks[0][1]) != 13:
+        return "IHDR is not the first chunk"
+    if chunks[-1][0] != b"IEND":
+        return "no IEND chunk"
+    hdr = chunks[0][1]
+    w, h = int.from_bytes(hdr[0:4], "big"), int.from_bytes(hdr[4:8], "big")
+    depth, colour, method, filt, interlace = hdr[8:13]
+    if not (0 < w < 1 << 31 and 0 < h < 1 << 31):
+        return "the width or the height is 0 or too large"
+    if depth != 8 or colour != 2:
+        return f"bit depth {depth} and colour type {colour}, not 8 and 2"
+    if method != 0 or filt != 0 or interlace not in (0, 1):
+        return "an unknown compression, filter or interlace method"
+    kinds = [k for k, _ in chunks]
+    for k in kinds[1:-1]:
+        if k in (b"IHDR", b"IEND"):
+            return f"a second {k.decode()} chunk"
+        if k in (b"PLTE", b"tRNS"):
+            return f"a {k.decode()} chunk, and the image has no palette and no alpha"
+        if k != b"IDAT" and not k[0:1].islower():
+            return f"an unknown critical chunk {k!r}"
+    idat = [i for i, k in enumerate(kinds) if k == b"IDAT"]
+    if not idat or idat != list(range(idat[0], idat[-1] + 1)):
+        return "the IDAT chunks are missing or not consecutive"
+    if interlace == 0:
+        want = h * (1 + 3 * w)
+    else:
+        want = 0
+        for x0, y0, dx, dy in ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
+                               (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)):
+            pw, ph = (w - x0 + dx - 1) // dx, (h - y0 + dy - 1) // dy
+            if pw and ph:
+                want += ph * (1 + 3 * pw)
+    d, got = zlib.decompressobj(), 0
+    try:
+        for i in idat:
+            buf = chunks[i][1]
+            while buf:
+                got += len(d.decompress(buf, 1 << 16))
+                if got > want:
+                    return "the pixel data is longer than the size says"
+                buf = d.unconsumed_tail
+        got += len(d.flush())
+    except zlib.error as e:
+        return f"the pixel data does not inflate: {e}"
+    if got != want or not d.eof:
+        return "the pixel data is shorter than the size says"
+    return None
+
+
+def check_template_files(tid, files, held, fail):
+    """SDK_PACKAGE.md "What the files of a template must hold", in the order
+    of "The one check": the tokens of each file, robco.toml, then each
+    scenario file with its golden images. Also the two files of holotape-c
+    that the spec gives byte for byte."""
+    for path, substitute in files.items():
+        data = held.get(path)
+        if data is None:
+            continue
+        if substitute:
+            for tok in dict.fromkeys(TOKEN_RE.findall(data)):
+                if tok != NAME_TOKEN.encode():
+                    fail(f"{tid}/{path}: holds the token {tok.decode()}, and only "
+                         f"{NAME_TOKEN} is replaced")
+        if tid == HOLOTAPE_C["id"] and path in HOLOTAPE_C_BYTES \
+                and data != HOLOTAPE_C_BYTES[path]:
+            fail(f"{tid}/{path}: not the file SDK_PACKAGE.md gives byte for byte")
+    if files.get(TEMPLATE_MANIFEST) is False:
+        fail(f"{tid}/{TEMPLATE_MANIFEST}: substitute is false, and the manifest of a "
+             "template is substituted")
+    if TEMPLATE_MANIFEST in held:
+        check_template_manifest(tid, "holotape", held[TEMPLATE_MANIFEST], files, held, fail)
+    for path, substitute in files.items():
+        parts = path.split("/")
+        if len(parts) == 2 and parts[0] == "tests" and parts[1].endswith(".toml") \
+                and path in held:
+            check_scenario(tid, path, held[path], substitute, files, held, fail)
 
 
 KINDS = {
     "pipos": Kind("pipos", required=("abi", "tools", "firmware"), forbidden=(),
                   formats=FORMATS, requires_empty=False, built_from=("Pip-OS", "RobCo-Core"),
-                  licences=pipos_licences, layout=pipos_layout, limit=pipos_limit),
+                  licences=pipos_licences, layout=pipos_layout, bounds=pipos_bounds),
     "templates": Kind("templates", required=(), forbidden=("abi", "tools", "firmware"),
                       formats=TEMPLATES_FORMATS, requires_empty=True,
                       built_from=("RobCo-Reel",), licences=templates_licences,
-                      layout=templates_layout, limit=lambda path: None),
+                      layout=templates_layout, bounds=templates_bounds),
 }
 
 
@@ -1122,7 +1584,7 @@ def check(args):
             except READ_ERRORS as e:
                 fail(f"{n}: cannot be read: {type(e).__name__}: {e}")
 
-        listed, kind = None, None
+        listed, kind, doc = None, None, None
         if MANIFEST not in names:
             fail("sdk.json: not at the archive root")
         elif info_of[MANIFEST].file_size > MANIFEST_MAX:
@@ -1136,6 +1598,7 @@ def check(args):
                     listed, kind = check_manifest(doc, fail, args.kind)
                     check_file_name(args.zip, doc, fail)
         if listed is not None:
+            bounds = kind.bounds(listed, fail) if kind else {}
             for n in names:
                 if n == MANIFEST:
                     continue
@@ -1143,7 +1606,9 @@ def check(args):
                     fail(f"{n}: in the archive and not listed in sdk.json files")
                     continue
                 size = listed[n]["size"]
-                top = kind.limit(n) if kind else None
+                top = bounds.get(n)
+                if top == SKIP:
+                    continue
                 if top is not None and size > top:
                     fail(f"{n}: sdk.json says {size} bytes, over the limit of {top} bytes, "
                          "so it is not read")
@@ -1165,7 +1630,7 @@ def check(args):
                     fail(f"{p}: listed in sdk.json files and not in the archive")
             if kind is not None:
                 dirs = [n.rstrip("/") for n in seen.values() if n.endswith("/")]
-                kind.layout(listed, data_of, dirs, fail)
+                kind.layout(listed, data_of, dirs, fail, doc)
         for n, data in data_of.items():
             for f in forbid:
                 at = data.find(f.encode("utf-8"))

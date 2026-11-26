@@ -12,8 +12,10 @@ import hashlib
 import io
 import json
 import os
+import struct
 import sys
 import zipfile
+import zlib
 
 import pytest
 
@@ -24,6 +26,23 @@ import sdk_check as pkg  # noqa: E402
 COMMIT = "3" * 40
 
 
+def png(w=4, h=3, depth=8, colour=2, interlace=0, extra=(), raw=None):
+    """A PNG of w x h black pixels, or of the given filtered rows `raw`."""
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    if raw is None:
+        raw = b"".join(b"\0" + bytes(3 * w) for _ in range(h))
+    ihdr = struct.pack(">IIBBBBB", w, h, depth, colour, 0, 0, interlace)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+            + b"".join(chunk(k, b) for k, b in extra)
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+OTHER_TOML = (b'format = 1\n\n[project]\nname = "@NAME@"\nversion = "1.0.0"\n'
+              b'kind = "holotape"\nsubtype = "game"\n\n[target]\nplatform = "pipos"\n'
+              b'abi = "1.4"\n\n[build]\nsources = ["a.c"]\n')
+
+
 def good_files():
     """The files of a good package but sdk.json, by path."""
     files = {
@@ -31,7 +50,7 @@ def good_files():
         "holotape-c/icon.pbm": b"P1\n32 32\n" + b"0" * 1024 + b"\n",
         "holotape-c/robco.toml": pkg.HOLOTAPE_C_BYTES["robco.toml"],
         "holotape-c/src/main.c": b"/* SPDX-License-Identifier: MIT */\n#include <pipos/pip.h>\n",
-        "holotape-c/tests/golden/start/ready.png": b"\x89PNG stand-in",
+        "holotape-c/tests/golden/start/ready.png": png(),
         "holotape-c/tests/start.toml": pkg.HOLOTAPE_C_BYTES["tests/start.toml"],
     }
     return files
@@ -263,12 +282,14 @@ def test_index_that_does_not_parse(tmp_path, raw, text):
 
 def second(tid="other"):
     return {"id": tid, "title": "Other", "description": "Another one.", "kind": "holotape",
-            "files": [{"path": "a.c", "substitute": False}]}
+            "files": [{"path": "a.c", "substitute": False},
+                      {"path": "robco.toml", "substitute": True}]}
 
 
 def files_with_second(tid="other"):
     files = good_files()
     files[f"{tid}/a.c"] = b"int a;\n"
+    files[f"{tid}/robco.toml"] = OTHER_TOML
     return files
 
 
@@ -290,15 +311,15 @@ INDEX_ROWS = [
     ("id too long", lambda d: d["templates"][0].update(id="a" * 33),
      "templates.json: templates[0]: id is not 1 to 32"),
     ("title empty", lambda d: d["templates"][0].update(title=""),
-     "templates.json: holotape-c: title is not ASCII of 1 to 64 bytes"),
+     "templates.json: holotape-c: title is not 1 to 64 bytes from 0x20 to 0x7E"),
     ("title long", lambda d: d["templates"][0].update(title="t" * 65),
-     "templates.json: holotape-c: title is not ASCII of 1 to 64 bytes"),
+     "templates.json: holotape-c: title is not 1 to 64 bytes from 0x20 to 0x7E"),
     ("title not ascii", lambda d: d["templates"][0].update(title="Holotape é"),
-     "templates.json: holotape-c: title is not ASCII of 1 to 64 bytes"),
+     "templates.json: holotape-c: title is not 1 to 64 bytes from 0x20 to 0x7E"),
     ("description long", lambda d: d["templates"][0].update(description="d" * 201),
-     "templates.json: holotape-c: description is not ASCII of 1 to 200 bytes"),
+     "templates.json: holotape-c: description is not 1 to 200 bytes from 0x20 to 0x7E"),
     ("no description", lambda d: d["templates"][0].pop("description"),
-     "templates.json: holotape-c: description is not ASCII of 1 to 200 bytes"),
+     "templates.json: holotape-c: description is not 1 to 200 bytes from 0x20 to 0x7E"),
     ("kind not string", lambda d: d["templates"][0].update(kind=1),
      "templates.json: holotape-c: kind is not holotape"),
     ("kind rom", lambda d: d["templates"][0].update(kind="rom"),
@@ -342,7 +363,8 @@ def test_index_breaks(tmp_path, change, text):
 def test_template_path_rules(tmp_path, path, why):
     index = good_index()
     index["templates"].append(second())
-    index["templates"][1]["files"] = [{"path": path, "substitute": False}]
+    index["templates"][1]["files"] = [{"path": path, "substitute": False},
+                                      {"path": "robco.toml", "substitute": True}]
     assert_fails(write(tmp_path, files=files_with_second(), index=index),
                  f"templates.json: other: files: {path!r}: the path {why}")
 
@@ -351,7 +373,8 @@ def test_template_paths_differ_only_in_case(tmp_path):
     index = good_index()
     index["templates"].append(second())
     index["templates"][1]["files"] = [{"path": "A.c", "substitute": False},
-                                      {"path": "a.c", "substitute": False}]
+                                      {"path": "a.c", "substitute": False},
+                                      {"path": "robco.toml", "substitute": True}]
     files = files_with_second()
     files["other/A.c"] = b"x"
     out = assert_fails(write(tmp_path, files=files, index=index),
@@ -427,3 +450,369 @@ def test_folders_of_the_layout_pass(tmp_path):
 def test_folder_outside_the_layout(tmp_path, folder):
     assert_fails(add_dirs(write(tmp_path), folder),
                  f"{folder}: a folder outside the templates layout")
+
+
+# ---- path rules and limits -------------------------------------------------------------
+
+@pytest.mark.parametrize("path,why", [
+    ("robco.lock", "starts with robco.lock, a name only the tool writes in a project"),
+    ("ROBCO.LOCK", "starts with ROBCO.LOCK"),
+    ("build/x.c", "starts with build"),
+    ("Build/x", "starts with Build"),
+    ("build", "starts with build"),
+    ("-x.c", "has a component that starts with -"),
+    ("src/-a.c", "has a component that starts with -"),
+])
+def test_reserved_and_option_paths(tmp_path, path, why):
+    index = good_index()
+    index["templates"].append(second())
+    index["templates"][1]["files"].insert(0, {"path": path, "substitute": False})
+    index["templates"][1]["files"].sort(key=lambda f: f["path"].encode())
+    files = files_with_second()
+    files[f"other/{path}"] = b"x"
+    assert_fails(write(tmp_path, files=files, index=index),
+                 f"templates.json: other: files: {path!r}: the path {why}")
+
+
+@pytest.mark.parametrize("path", ["builds/x.c", "src/build", "robco.lock.c", "a-b.c"])
+def test_paths_near_the_reserved_names_pass(tmp_path, path):
+    index = good_index()
+    index["templates"].append(second())
+    index["templates"][1]["files"].append({"path": path, "substitute": False})
+    index["templates"][1]["files"].sort(key=lambda f: f["path"].encode())
+    files = files_with_second()
+    files[f"other/{path}"] = b"x"
+    status, out = check(write(tmp_path, files=files, index=index))
+    assert status == 0, out
+
+
+@pytest.mark.parametrize("manifest", [None, "Robco.toml", "src/robco.toml"])
+def test_robco_toml_is_required(tmp_path, manifest):
+    index = good_index()
+    index["templates"].append(second())
+    files = files_with_second()
+    del files["other/robco.toml"]
+    index["templates"][1]["files"] = [{"path": "a.c", "substitute": False}]
+    if manifest:
+        index["templates"][1]["files"].append({"path": manifest, "substitute": True})
+        files[f"other/{manifest}"] = OTHER_TOML
+    assert_fails(write(tmp_path, files=files, index=index),
+                 "templates.json: other: files does not list robco.toml at the root")
+
+
+@pytest.mark.parametrize("extra,ok", [(0, True), (1, False)])
+def test_templates_json_limit(tmp_path, extra, ok):
+    raw = json.dumps(good_index()).encode()
+    raw += b" " * ((1 << 20) - len(raw) + extra)
+    status, out = check(write(tmp_path, raw_index=raw))
+    if ok:
+        assert status == 0, out
+    else:
+        assert f"FAIL: templates.json: sdk.json says {(1 << 20) + 1} bytes, over the limit " \
+               f"of {1 << 20} bytes, so it is not read" in out, out
+
+
+@pytest.mark.parametrize("extra,ok", [(0, True), (1, False)])
+def test_template_file_limit(tmp_path, monkeypatch, extra, ok):
+    monkeypatch.setattr(pkg, "TEMPLATE_FILE_MAX", 2000)
+    files = good_files()
+    files["holotape-c/src/main.c"] += b" " * (2000 - len(files["holotape-c/src/main.c"]) + extra)
+    status, out = check(write(tmp_path, files=files))
+    assert (status == 0) == ok, out
+    if not ok:
+        assert "FAIL: holotape-c/src/main.c: sdk.json says 2001 bytes, over the limit" in out
+
+
+@pytest.mark.parametrize("top,ok", [(5, True), (4, False)])
+def test_template_count_limit(tmp_path, monkeypatch, top, ok):
+    monkeypatch.setattr(pkg, "TEMPLATE_FILES_MAX", top)
+    status, out = check(write(tmp_path))
+    assert (status == 0) == ok, out
+    if not ok:
+        assert "FAIL: holotape-c/: holds 5 files, over the limit of 4, so none is read" in out
+        assert "FAIL: templates.json: holotape-c: files lists 5 files, over the limit" in out
+
+
+@pytest.mark.parametrize("delta,ok", [(0, True), (-1, False)])
+def test_template_bytes_limit(tmp_path, monkeypatch, delta, ok):
+    total = sum(len(d) for p, d in good_files().items() if p.startswith("holotape-c/"))
+    monkeypatch.setattr(pkg, "TEMPLATE_BYTES_MAX", total + delta)
+    status, out = check(write(tmp_path))
+    assert (status == 0) == ok, out
+    if not ok:
+        assert f"FAIL: holotape-c/: sdk.json says {total} bytes in all" in out
+
+
+@pytest.mark.parametrize("field,value,ok", [
+    ("title", "t" * 64, True), ("title", " ~", True), ("title", "a\x7f", False),
+    ("title", "a\x1f", False), ("description", "d" * 200, True), ("description", "", False),
+    ("description", "d\n", False),
+])
+def test_title_and_description_bytes(tmp_path, field, value, ok):
+    index = good_index()
+    index["templates"].append(second())
+    index["templates"][1][field] = value
+    status, out = check(write(tmp_path, files=files_with_second(), index=index))
+    assert (status == 0) == ok, out
+
+
+def test_format_equals_formats_templates(tmp_path):
+    doc = good_doc()
+    doc["formats"]["templates"] = 2
+    assert_fails(write(tmp_path, doc=doc),
+                 "templates.json: format is not templates in formats of sdk.json")
+
+
+# ---- what the files of a template must hold --------------------------------------------
+
+def other(tmp_path, toml=OTHER_TOML, extra=None, substitute=True):
+    """The package with a second template whose robco.toml is `toml`, plus
+    the files `extra`, {path: (bytes, substitute)}."""
+    index = good_index()
+    t = second()
+    t["files"] = [{"path": "a.c", "substitute": False},
+                  {"path": "robco.toml", "substitute": substitute}]
+    files = files_with_second()
+    files["other/robco.toml"] = toml
+    for p, (data, sub) in (extra or {}).items():
+        t["files"].append({"path": p, "substitute": sub})
+        files[f"other/{p}"] = data
+    t["files"].sort(key=lambda f: f["path"].encode())
+    index["templates"].append(t)
+    return write(tmp_path, files=files, index=index)
+
+
+def toml_with(old, new):
+    assert old in OTHER_TOML
+    return OTHER_TOML.replace(old, new, 1)
+
+
+ICON_P4 = b"P4\n32 32\n" + bytes(128)
+
+MANIFEST_ROWS = [
+    ("name", toml_with(b'name = "@NAME@"', b'name = "PIPES"'),
+     "project.name is not exactly @NAME@"),
+    ("no name", toml_with(b'name = "@NAME@"\n', b""), "project.name is missing"),
+    ("title long", toml_with(b'version', b'title = "' + b"t" * 57 + b'@NAME@"\nversion'),
+     "project.title is not 0 to 64 bytes"),
+    ("title tab", toml_with(b'version', b'title = "a\\tb"\nversion'),
+     "project.title is not 0 to 64 bytes"),
+    ("title not string", toml_with(b'version', b"title = 1\nversion"),
+     "project.title is not a string"),
+    ("version Y", toml_with(b'"1.0.0"', b'"1.256.0"'), "project.version is not X.Y.Z"),
+    ("version two parts", toml_with(b'"1.0.0"', b'"1.0"'), "project.version is not X.Y.Z"),
+    ("version token", toml_with(b'"1.0.0"', b'"@NAME@"'), "project.version is not X.Y.Z"),
+    ("version int", toml_with(b'"1.0.0"', b"100"), "project.version is not a string"),
+    ("kind rom", toml_with(b'kind = "holotape"', b'kind = "rom"'),
+     "project.kind is not holotape, the kind of the template in templates.json"),
+    ("no subtype", toml_with(b'subtype = "game"\n', b""), "project.subtype is not game or utility"),
+    ("subtype tool", toml_with(b'"game"', b'"tool"'), "project.subtype is not game or utility"),
+    ("icon not listed", toml_with(b'subtype = "game"', b'subtype = "game"\nicon = "icon.pbm"'),
+     "project.icon icon.pbm is not a path of the template"),
+    ("icon path", toml_with(b'subtype = "game"', b'subtype = "game"\nicon = "../icon.pbm"'),
+     "project.icon '../icon.pbm' has an empty, . or .. component"),
+    ("icon backslash", toml_with(b'subtype = "game"', b'subtype = "game"\nicon = "a\\\\b.pbm"'),
+     "project.icon 'a\\\\b.pbm' holds \\"),
+    ("platform", toml_with(b'"pipos"', b'"uos"'), "target.platform is not pipos"),
+    ("abi zero", toml_with(b'"1.4"', b'"1.04"'), "target.abi is not MAJOR.MINOR"),
+    ("abi major", toml_with(b'"1.4"', b'"2.0"'), "target.abi is not MAJOR.MINOR"),
+    ("no target", toml_with(b'[target]\nplatform = "pipos"\nabi = "1.4"\n', b""),
+     "target.platform is missing"),
+    ("backend make", toml_with(b"[build]\n", b'[build]\nbackend = "make"\n'),
+     'unknown key build.backend = "make"'),
+    ("backend int", toml_with(b"[build]\n", b"[build]\nbackend = 1\n"),
+     "build.backend is not a string"),
+    ("no sources", toml_with(b'sources = ["a.c"]', b"sources = []"),
+     "build.sources holds 0 patterns, 1 to 256 allowed"),
+    ("257 sources", toml_with(b'sources = ["a.c"]', b"sources = [" + b'"a.c",' * 257 + b"]"),
+     "build.sources holds 257 patterns"),
+    ("source matches nothing", toml_with(b'["a.c"]', b'["b.c"]'),
+     "build.sources pattern 'b.c' matches no path of the template"),
+    ("source matches robco.toml", toml_with(b'["a.c"]', b'["*"]'),
+     "build.sources pattern '*' matches robco.toml, which is no .c file"),
+    ("default sources", toml_with(b'sources = ["a.c"]\n', b""),
+     "build.sources pattern 'src/*.c' matches no path of the template"),
+    ("source with space", toml_with(b'["a.c"]', b'["my *.c"]'),
+     "build.sources pattern 'my *.c' has the part 'my .c'"),
+    ("unknown key", toml_with(b'subtype = "game"', b'subtype = "game"\ntitel = "x"'),
+     "unknown key project.titel"),
+    ("unknown table", OTHER_TOML + b"\n[asset]\nx = 1\n", "unknown key asset"),
+    ("format 2", toml_with(b"format = 1", b"format = 2"), "format 2 is not one this checker knows"),
+    ("no format", toml_with(b"format = 1\n", b""), "format is not a positive integer"),
+    ("TOML 1.1 form", toml_with(b'[target]\nplatform = "pipos"\nabi = "1.4"\n',
+                                b'target = {\n  platform = "pipos",\n  abi = "1.4",\n}\n'),
+     "not TOML in UTF-8"),
+    ("not UTF-8", OTHER_TOML + b"# \xff\n", "not TOML in UTF-8"),
+]
+
+
+@pytest.mark.parametrize("toml,text", [(t, x) for _, t, x in MANIFEST_ROWS],
+                         ids=[n for n, _, _ in MANIFEST_ROWS])
+def test_template_manifest_rules(tmp_path, toml, text):
+    assert_fails(other(tmp_path, toml), f"other/robco.toml: {text}")
+
+
+@pytest.mark.parametrize("toml", [
+    toml_with(b'version', b'title = "' + b"t" * 56 + b'@NAME@"\nversion'),
+    toml_with(b'version', b'title = ""\nversion'),
+    toml_with(b'"1.0.0"', b'"65535.255.255"'),
+    toml_with(b'"1.0.0"', b'"1.02.3"'),
+    toml_with(b'"1.4"', b'"1.65535"'),
+    toml_with(b'["a.c"]', b'["*.c"]'),
+    toml_with(b'["a.c"]', b"[" + b'"a.c",' * 256 + b"]"),
+    toml_with(b"[build]\n", b'[build]\nbackend = "robco"\n'),
+    toml_with(b'["a.c"]', b'["a*"]'),
+], ids=["title 64 with the name", "empty title", "largest version", "leading zero",
+        "largest abi minor", "star", "256 patterns", "backend robco", "star at the end"])
+def test_template_manifests_that_pass(tmp_path, toml):
+    status, out = check(other(tmp_path, toml))
+    assert status == 0, out
+
+
+@pytest.mark.parametrize("icon,ok", [
+    (ICON_P4, True), (bytes(128), True), (b"P1\n32 32\n" + b"0" * 1024, True),
+    (b"P1\n+32 32\n" + b"0" * 1024, False), (b"P4\n32 31\n" + bytes(124), False),
+    (b"P1\n32 32\n" + b"0" * 1023, False), (b"GIF89a", False),
+])
+def test_template_icon_rules(tmp_path, icon, ok):
+    toml = toml_with(b'subtype = "game"', b'subtype = "game"\nicon = "icon.pbm"')
+    status, out = check(other(tmp_path, toml, {"icon.pbm": (icon, False)}))
+    assert (status == 0) == ok, out
+    if not ok:
+        assert "FAIL: other/icon.pbm: breaks the icon rules" in out, out
+
+
+def test_robco_toml_not_substituted(tmp_path):
+    assert_fails(other(tmp_path, substitute=False),
+                 "other/robco.toml: substitute is false, and the manifest of a template is "
+                 "substituted")
+
+
+def scenario(body):
+    return b"format = 1\n\n" + body
+
+
+GOLDEN = {"tests/golden/s/ready.png": (png(), False)}
+
+SCENARIO_ROWS = [
+    ("Start.toml", scenario(b'[[step]]\nexit = 0\n'),
+     "other/tests/Start.toml: a .toml file in tests/ whose name is not"),
+    ("a.b.toml", scenario(b'[[step]]\nexit = 0\n'), "other/tests/a.b.toml: a .toml file"),
+    ("s.toml", b'format = 2\n[[step]]\nexit = 0\n', "format 2 is not one this checker knows"),
+    ("s.toml", b'[[step]]\nexit = 0\n', "format is not a positive integer"),
+    ("s.toml", scenario(b'board = "x"\n[[step]]\nexit = 0\n'), "unknown key board"),
+    ("s.toml", scenario(b'[[step]]\nwait = 1\n'), "unknown key step.wait"),
+    ("s.toml", scenario(b'timeout_ms = 999\n[[step]]\nexit = 0\n'),
+     "timeout_ms is not from 1000 to 3600000"),
+    ("s.toml", scenario(b'timeout_ms = 3600001\n[[step]]\nexit = 0\n'),
+     "timeout_ms is not from 1000 to 3600000"),
+    ("s.toml", scenario(b'timeout_ms = "1"\n[[step]]\nexit = 0\n'), "timeout_ms is not an integer"),
+    ("s.toml", scenario(b''), "step is missing or empty"),
+    ("s.toml", scenario(b'[[step]]\ntap = "up"\n' * 257), "step holds 257 steps"),
+    ("s.toml", scenario(b'[[step]]\ntimeout_ms = 5\n'), "step[0] holds no action key"),
+    ("s.toml", scenario(b'[[step]]\ntap = "up"\nexit = 0\n'), "step[0] holds 2 action keys"),
+    ("s.toml", scenario(b'[[step]]\ntap = "up"\ntimeout_ms = 5\n'),
+     "step[0]: timeout_ms is not allowed in a tap step"),
+    ("s.toml", scenario(b'[[step]]\nexit = 0\n[[step]]\ntap = "up"\n'),
+     "step[0]: an exit step is not the last step"),
+    ("s.toml", scenario(b'[[step]]\nexpect = 1\n'), "step[0]: expect has the wrong type"),
+    ("s.toml", scenario(b'[[step]]\ndial = "1"\n'), "step[0]: dial has the wrong type"),
+    ("s.toml", scenario(b'[[step]]\nexit = true\n'), "step[0]: exit has the wrong type"),
+    ("s.toml", scenario(b'[[step]]\nexpect = ""\n'), "a value of the expect step"),
+    ("s.toml", scenario(b'[[step]]\nexpect = "' + b"x" * 201 + b'"\n'),
+     "a value of the expect step"),
+    ("s.toml", scenario(b'[[step]]\nexpect = "a\\tb"\n'), "a value of the expect step"),
+    ("s.toml", scenario(b'[[step]]\nexpect = "a\\u007fb"\n'), "a value of the expect step"),
+    ("s.toml", scenario(b'[[step]]\nexpect = "a"\ntimeout_ms = 600001\n'),
+     "a value of the expect step"),
+    ("s.toml", scenario(b'[[step]]\npress = "enter"\n'), "a value of the press step"),
+    ("s.toml", scenario(b'[[step]]\ndial = 0\n'), "a value of the dial step"),
+    ("s.toml", scenario(b'[[step]]\ndial = 1000001\n'), "a value of the dial step"),
+    ("s.toml", scenario(b'[[step]]\nsleep_ms = 0\n'), "a value of the sleep_ms step"),
+    ("s.toml", scenario(b'[[step]]\nsleep_ms = 60001\n'), "a value of the sleep_ms step"),
+    ("s.toml", scenario(b'[[step]]\nscreen = "Ready"\n'), "a value of the screen step"),
+    ("s.toml", scenario(b'[[step]]\nexit = 256\n'), "a value of the exit step"),
+    ("s.toml", scenario(b'[[step]]\nscreen = "gone"\n'),
+     "names the golden image tests/golden/s/gone.png, which is not a path of the template"),
+]
+
+
+@pytest.mark.parametrize("name,body,text", SCENARIO_ROWS,
+                         ids=[f"{i}-{t[:30]}" for i, (_, _, t) in enumerate(SCENARIO_ROWS)])
+def test_scenario_rules(tmp_path, name, body, text):
+    out = assert_fails(other(tmp_path, extra={f"tests/{name}": (body, False), **GOLDEN}), "")
+    assert text in out, out
+
+
+@pytest.mark.parametrize("body,substitute", [
+    (scenario(b'timeout_ms = 1000\n[[step]]\nexpect = "' + b"x" * 200 + b'"\n'), False),
+    (scenario(b'[[step]]\nexpect = "' + b"x" * 192 + b'@NAME@"\n'), True),
+    (scenario(b'[[step]]\nexpect = "caf\xc3\xa9"\ntimeout_ms = 600000\n'), False),
+    (scenario(b'[[step]]\ntap = "up"\n' * 255 + b'[[step]]\nexit = 255\n'), False),
+    (scenario(b'[[step]]\ndial = -1000000\n[[step]]\nsleep_ms = 60000\n'
+              b'[[step]]\nscreen = "ready"\n[[step]]\nscreen = "ready"\n'
+              b'[[step]]\nrelease = "dial_push"\n'), False),
+], ids=["expect 200", "token counts 8", "utf-8 text", "256 steps", "every action"])
+def test_scenarios_that_pass(tmp_path, body, substitute):
+    status, out = check(other(tmp_path, extra={"tests/s.toml": (body, substitute), **GOLDEN}))
+    assert status == 0, out
+
+
+def test_token_counts_eight_bytes_in_a_substituted_scenario(tmp_path):
+    body = scenario(b'[[step]]\nexpect = "' + b"x" * 193 + b'@NAME@"\n')
+    status, out = check(other(tmp_path, extra={"tests/s.toml": (body, False)}))
+    assert status == 0, out
+    out = assert_fails(other(tmp_path, extra={"tests/s.toml": (body, True)}),
+                       "other/tests/s.toml: step[0]: a value of the expect step")
+
+
+@pytest.mark.parametrize("path", ["tests/notes.txt", "tests/lib/a.toml", "tests.toml"])
+def test_other_files_under_tests_have_no_rule(tmp_path, path):
+    status, out = check(other(tmp_path, extra={path: (b"not toml = = =", False)}))
+    assert status == 0, out
+
+
+def chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+GOLDEN_ROWS = [
+    ("not png", b"GIF89a", "no PNG signature"),
+    ("rgba", png(colour=6, raw=b"\0" + bytes(4)), "bit depth 8 and colour type 6, not 8 and 2"),
+    ("16 bits", png(depth=16), "bit depth 16 and colour type 2"),
+    ("palette", png(colour=3), "bit depth 8 and colour type 3"),
+    ("grey", png(colour=0), "bit depth 8 and colour type 0"),
+    ("PLTE", png(extra=[(b"PLTE", bytes(3))]), "a PLTE chunk"),
+    ("tRNS", png(extra=[(b"tRNS", bytes(6))]), "a tRNS chunk"),
+    ("unknown critical", png(extra=[(b"ABCD", b"")]), "an unknown critical chunk"),
+    ("bad crc", png()[:-1] + bytes([png()[-1] ^ 1]), "the CRC of a b'IEND' chunk is wrong"),
+    ("short pixels", png(raw=b"\0" + bytes(12)), "the pixel data is shorter"),
+    ("long pixels", png(raw=bytes(13 * 4)), "the pixel data is longer"),
+    ("trailing bytes", png() + b"x", "bytes follow IEND"),
+    ("no IEND", png()[:-12], "no IEND chunk"),
+    ("zero width", png(w=0, raw=b""), "the width or the height is 0"),
+    ("bad zlib", png()[:33] + chunk(b"IDAT", b"xx") + chunk(b"IEND", b""),
+     "the pixel data does not inflate"),
+]
+
+
+@pytest.mark.parametrize("data,text", [(d, t) for _, d, t in GOLDEN_ROWS],
+                         ids=[n for n, _, _ in GOLDEN_ROWS])
+def test_golden_image_rules(tmp_path, data, text):
+    files = good_files()
+    files["holotape-c/tests/golden/start/ready.png"] = data
+    assert_fails(write(tmp_path, files=files),
+                 f"holotape-c/tests/golden/start/ready.png: not a golden image: {text}")
+
+
+@pytest.mark.parametrize("data", [
+    png(), png(w=1, h=1), png(w=9, h=9, interlace=1, raw=b"".join(
+        b"\0" + bytes(3 * pw) for pw, ph in ((2, 2), (1, 2), (3, 1), (2, 3), (5, 2), (4, 5),
+                                             (9, 4)) for _ in range(ph))),
+    png(extra=[(b"tEXt", b"k\0v")]),
+], ids=["4x3", "1x1", "interlaced", "text chunk"])
+def test_golden_images_that_pass(tmp_path, data):
+    files = good_files()
+    files["holotape-c/tests/golden/start/ready.png"] = data
+    status, out = check(write(tmp_path, files=files))
+    assert status == 0, out
