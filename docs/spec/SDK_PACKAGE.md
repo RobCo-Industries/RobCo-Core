@@ -1330,7 +1330,7 @@ At a failure the passes stop. When several names fail in one pass, the detail na
 sdk: no package: <name>: <requirement>, <requirement>
 ```
 
-It lists every requirement of the set on that name. The root comes first, as `robco.toml abi <abi>` or `command line <argument>`. Each `requires` entry follows as `<package> <version> abi <abi>`, the package and version that state it, sorted by package name and then by version. When a version met every requirement on the name but for rule 4, the detail ends with `; <version> needs a newer tool: <format> <value>`, for the highest such version and the first of its formats by name that the tool does not know.
+It lists every requirement of the set on that name. The root comes first, as `robco.toml abi <abi>` or `command line <argument>`. Each `requires` entry follows as `<package> <version> abi <abi>`, the package and version that state it, sorted by package name and then by version. When a version met every requirement on the name but for rule 4, the detail ends with `; <version> needs a newer tool: <format> <value>`, for the highest such version and the first of its formats by name that the tool does not know. This holds for every name, the root's included: a project whose only fitting `pipos` uses a format that the tool does not know gets `sdk: no package: pipos: robco.toml abi 1.3; 1.4.0 needs a newer tool: flags 2`.
 
 The example `requires` index at the end of [Examples](#examples) shows two paths that require one package.
 
