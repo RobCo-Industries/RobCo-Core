@@ -2,7 +2,7 @@
 
 An SDK package is a versioned zip archive that holds what a Studio project builds and runs against: headers, libraries, linker scripts, kernels and boot data. An SDK index lists the packages and the tools Studio downloads. This spec fixes the archive, its manifest `sdk.json`, the build flags `flags.json`, the runner ROM, the firmware pins, the `templates` package, the index, the rules that say whether a package fits a project, and every hash check.
 
-State today: Pip-OS builds the `pipos` package with `make sdk-package`, and RobCo-Reel builds the `templates` package with `make templates-package`. RobCo-Studio installs both and builds against `pipos`. No package is published yet and no public index exists. The `pipos` package that Pip-OS writes today says MIT for every file, so it does not yet pass [Licences](#licences), and no `pipos` package is published before it does. Pip-OS also ships its SDK as the `sdk/` folder of its repository, as [PIPOS_ABI.md](./PIPOS_ABI.md#sdk) describes. A package is the compiled form of that folder plus the boot files. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) fixes the project that uses a package. [TESTING.md](./TESTING.md#bootjson) fixes `boot.json`.
+State today: Pip-OS builds the `pipos` package with `make sdk-package`, and RobCo-Reel builds the `templates` package with `make templates-package`. RobCo-Studio installs both, builds against `pipos` with `robco build` and writes a project from `templates` with `robco new`. The checker of this spec is `tools/sdk_check.py` in this repository. No package is published yet and no public index exists. The `pipos` package that Pip-OS writes today says MIT for every file, so it does not yet pass [Licences](#licences), and no `pipos` package is published before it does. Pip-OS also ships its SDK as the `sdk/` folder of its repository, as [PIPOS_ABI.md](./PIPOS_ABI.md#sdk) describes. A package is the compiled form of that folder plus the boot files. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) fixes the project that uses a package. [TESTING.md](./TESTING.md#bootjson) fixes `boot.json`.
 
 ## Who a rule binds
 
@@ -37,7 +37,7 @@ A package file is a zip archive named `<name>-<version>.zip`, such as `pipos-1.3
 | Rule | Detail |
 |---|---|
 | Compression | Stored or deflate only |
-| Entries | Regular files and folders only. No symbolic links, no devices. The name of a folder entry ends with one `/`. An archive need not hold an entry for a folder. |
+| Entries | Regular files and folders only. No symbolic links, no devices. The name of a folder entry ends with one `/`, and the name of a file entry does not. Where an entry states a type in its mode bits, the type agrees with the name: a regular file for a name without `/`, a folder for a name with it. An archive need not hold an entry for a folder. |
 | Names | `/` is the separator. A name is relative. Every component is a [plain name](#plain-names). So the bytes of a name are ASCII, whatever the entry's flags say, and a name with any other byte is refused. |
 | Twice | No name comes twice |
 | Case | No two paths that differ only in case, in any component, by [Names that differ only in case](#names-that-differ-only-in-case) |
@@ -127,7 +127,7 @@ So `nul`, `Nul.txt`, `aux.c`, `COM1.tar.gz` and `con .h` are refused, and `null`
 
 A portable name may hold any other character. So two portable names can still name one file where a file system folds case or normalization. Only a tool archive holds such names, and [Tool archives](#tool-archives) says what a tool does then.
 
-State: RobCo-Studio and the checker refuse `COM1` to `COM9` and `LPT1` to `LPT9` and not yet the digit `0` and the three superscript digits. They hold the names of a package to the portable name rule and not yet to the 66 characters of a plain name.
+State: RobCo-Studio and the checker hold both classes as written, with the whole list of device names.
 
 #### Names that differ only in case
 
@@ -148,7 +148,9 @@ In an archive and in `files` the rule covers every component of every path:
 
 The reason for the rule: the default file systems of macOS and Windows fold case, so one of the two files would replace the other in the cache.
 
-State: RobCo-Studio and the checker compare with the full case mappings of the Unicode Standard. For two plain names that gives the same answer.
+The same four rows hold wherever a Studio spec says that no two paths differ only in case: the entries of an archive, `files` of `sdk.json`, the paths of one template, the entries of a `templates` package, and the source list of a project. A folder counts whether or not the list holds an entry for it: every path stands for itself and for each folder above it. So a template whose `id` is `licenses` is refused beside the `LICENSES` folder of its package.
+
+State: RobCo-Studio holds all four rows. The checker folds `A` to `Z` as written, and compares whole paths only: it does not yet find two folders that differ only in case above two files, the second row.
 
 #### Names in a project
 
@@ -157,10 +159,10 @@ A package, a template and an index land on disks that their builder never saw, s
 | Name | Rule | Reason |
 |---|---|---|
 | A path that `robco.toml` writes, and a file that a source pattern matches | Every component is a plain name, spelled as its folder holds it. [Syntax](./STUDIO_PROJECT.md#syntax) has the rules and their codes. | A pattern sorts its matches by byte value, and that order is the link order, which decides the bytes of the tape. Only an ASCII name has the same bytes on every system. |
-| Two paths of the source list | They do not differ only in case | A file system that folds case cannot hold both files |
+| Two paths of the source list | They do not differ only in case, in any component: `Src/a.c` and `src/b.c` are refused like `src/Draw.c` and `src/draw.c` | A file system that folds case cannot hold both files, and it cannot hold the two folders apart either |
 | `project.name` | The form of [Name rules](./STUDIO_PROJECT.md#name-rules). Every such name is a plain name. | It is the 8.3 stem of the tape on a card |
 | A scenario name and a golden name | The forms of [Scenario files](./STUDIO_CLI.md#scenario-files). Every such name is a plain name, and its file is spelled as its folder holds it. | A test that runs on one system runs on every system |
-| A name that a template substitutes | `@NAME@` becomes `project.name`, and the path of a template file holds no token, by [Tokens](#tokens) | A new project starts with plain names only |
+| A name that a template substitutes | `@NAME@` becomes `project.name`. The path of a template file is plain, so it holds no `@` and no token. | A new project starts with plain names only |
 | The project root and the folders above it | Valid Unicode text, by [The project folder](./STUDIO_CLI.md#the-project-folder). No rule on characters. | No name of them reaches the tape |
 | Every other file of the project, such as a header, a note or an asset | No rule. The tool never names one. | The compiler opens a header by the text of its `#include` line |
 
@@ -183,7 +185,7 @@ A tool that installs reads compressed and downloaded data, so every read has a b
 
 Format 1 sets no limit on the number of entries of a package archive, and none on the size of a listed file but the size its entry states. The limits bind a tool. The builder and the checker keep the same numbers, so no published package fails on one.
 
-State: RobCo-Studio reads `flags.json` and `boot.json` from the cache with no limit yet.
+State: RobCo-Studio and the checker hold every limit of the table.
 
 ### The cache folder
 
@@ -204,7 +206,7 @@ Two more cases fail with `cache: path`, at the same place:
 | `ROBCO_CACHE` is not set, and the variable of the table for the running system is unset, empty or not an absolute path: `HOME` on Linux and macOS, `LOCALAPPDATA` on Windows | The tool has no folder to use, and it never guesses one |
 | The path of `<cache>` is not valid Unicode text: bytes that are not UTF-8 on Linux and macOS, an unpaired surrogate on Windows | A build passes the package and toolchain folders to the compiler as text, in the [path maps](#path-maps) too, and they must spell the folder as the compiler sees it |
 
-State: RobCo-Studio makes the second check in `robco build` only.
+State: RobCo-Studio makes both checks in every command of the table of commands.
 
 | Folder | Content |
 |---|---|
@@ -329,13 +331,13 @@ The builder writes exactly the names of the kind, and the checker refuses any ot
 
 ### JSON forms
 
-These rules hold for `sdk.json`, `flags.json`, `templates.json` and the index.
+These rules hold for `sdk.json`, `flags.json`, `templates.json`, the index, and the `boot.json` of a package.
 
 | Rule | Detail |
 |---|---|
 | An integer | A JSON number written with digits only: no sign, no fraction and no exponent. So `1.0` and `1e0` are no integers. Its value is from 0 to 18,446,744,073,709,551,615, which is 2^64 - 1. A larger number breaks the form of its field. |
 | A string | Text that has a UTF-8 form. A string with an unpaired surrogate, such as `"\ud800"`, makes the file invalid, like bytes that are not UTF-8. |
-| A key that comes twice in one object | The last one counts, as the common JSON parsers read it. The builder never writes one, and the checker refuses one. |
+| A key that comes twice in one object | A tool takes the last one, as the common JSON parsers read it. The builder must write none. The checker refuses one, in each of the five files. |
 | A boolean | `true` or `false`. The numbers 0 and 1 are no booleans. |
 
 ### Which package carries which field
@@ -351,6 +353,16 @@ These rules hold for `sdk.json`, `flags.json`, `templates.json` and the index.
 | `licences` | The list of [Licences of pipos](#licences-of-pipos) | `MIT` in every entry | By [Licences](#licences) |
 
 A required field that is absent, and a field that is present where it must be absent, fail with `package: manifest` and name the field. So does a value that breaks its row. A tool that installs holds every row but two: which repositories `built_from` of a `pipos` package names, and which licences a `pipos` package lists. Those two bind the builder, and the checker holds them, since a tool cannot know what went into a kernel.
+
+The `built_from` row, part by part:
+
+| Part | `pipos` | `templates` | Who holds it |
+|---|---|---|---|
+| How many entries | Exactly two | Exactly one | The builder, the checker, a tool that installs |
+| Which repositories | `Pip-OS` and `RobCo-Core`, one entry each | `RobCo-Reel` | For `pipos`: the builder and the checker. For `templates`: a tool that installs too. |
+| The order of the entries | Any. No party holds an order, and no reader gives one a meaning. | One entry | |
+
+So a tool installs a `pipos` package whose two entries name other repositories, and the checker refuses it. A tool refuses a `pipos` package with one entry or with three.
 
 A tool never works out an ABI from a version. Where `abi` is required and absent, the package is refused: in `sdk.json` with `package: manifest`, in an index entry with `index: entry`. Where `abi` is present in a `pipos` package, it must equal the first two parts of `version`, as text: `1.3` for `1.3.0`. Another value fails with the same two codes. A package without `abi` fits no project and no `requires` entry, by [Version and ABI rules](#version-and-abi-rules).
 
@@ -441,7 +453,7 @@ A tool that installs reads two files of a `pipos` package by the rules of the co
 
 So an install keeps no `pipos` package whose `flags.json` a build refuses, and none whose `boot.json` a run refuses. A board that a person asks for and the file does not list is `run: board`, and no fault of the package.
 
-State: RobCo-Studio reads neither file at the install yet.
+State: RobCo-Studio reads both files at the install, by the rules its build and its boot reader use.
 
 What Pip-OS's package job does for the layout:
 
@@ -620,12 +632,28 @@ The other fields:
 
 A package path is a [plain path](#plain-names) in which no component starts with `-`. So no path reads as an option. A tool joins it to the installed package folder and checks, component by component, that the result lies inside that folder.
 
+The keys of the two objects:
+
+| Object | Format 1 defines | A tool requires |
+|---|---|---|
+| The object `linker_scripts` | `holotape`, `rom` | `holotape` |
+| The object `crt0_defines` | `holotape-game`, `holotape-utility`, `rom` | `holotape-game`, `holotape-utility` |
+
+| Party | Rule for the keys |
+|---|---|
+| The builder | Writes exactly the keys of the second column, each once |
+| The checker | Refuses an object that lacks a key of the second column, and one that holds any other key |
+| A tool that installs, and a tool that builds | Requires every key of the third column: all three, whatever the kind and the subtype of the project. An install knows no project, and a build makes the same check, so a package that an install keeps is one that every build accepts. A build of a game also fails when `holotape-utility` is missing. |
+| A tool, for any other key | It does not refuse the key and never looks it up. It still checks the value under it, by the row of its object in the table above. So an older tool installs a later package of format 1 that adds a key. |
+
+A tool requires no `rom` key: a format 1 tool builds no ROM.
+
 What a tool does:
 
 | Rule | Detail |
 |---|---|
 | Every value is checked | Also the values under a key of `linker_scripts` or `crt0_defines` that the tool does not look up |
-| A key the build needs and the object lacks | `package: manifest`, with the key, such as `crt0_defines.holotape-game` |
+| A key a tool requires and the object lacks | `package: manifest`, with the key, such as `crt0_defines.holotape-game` |
 | A value outside its form | `package: manifest`, with the field and the value. The tool starts no program. |
 | When a tool that installs checks | Before a `pipos` package enters the cache, with the rest of its checks. A package with a refused `flags.json` is never installed. |
 | When a tool that builds checks | At every build, before the first command. The cache is a folder that a person can change. |
@@ -636,7 +664,7 @@ A change to a list of this section is a change to this spec. A package whose `fl
 
 Every flag that Pip-OS writes today passes: the `cflags` and `ldflags` of the [example](#examples), which are those of `pipos-app.mk`.
 
-State: RobCo-Studio checks `flags.json` at the build and not yet at the install. Its package path check is its manifest path check plus no `:`, no control character and no component that starts with `-`, and not yet the plain name rule. The checker does not read `flags.json` yet.
+State: RobCo-Studio makes one check of `flags.json`, at the install and at every build, with the three keys a tool requires. The checker reads `flags.json` by the same lists and holds the keys of format 1.
 
 ### Reading flags.json
 
@@ -646,9 +674,10 @@ State: RobCo-Studio checks `flags.json` at the build and not yet at the install.
 | 2 | It is UTF-8 JSON with an object at the top | `package: manifest` |
 | 3 | `format` is present, is a positive integer, and is one the tool knows | `package: format`. For a larger one the message asks for a newer tool. |
 | 4 | Each field in the order of the table of [flags.json](#flagsjson): it is present, then its type is right, then every value in it has the form of [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson) | `package: manifest`, with the field |
-| 5 | The keys the build looks up are there, and each package path stays inside the package folder | `package: manifest` |
+| 5 | The keys a tool requires are there, by the table of keys in [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson): `linker_scripts.holotape`, `crt0_defines.holotape-game` and `crt0_defines.holotape-utility`. The check does not depend on the project, so an install and a build make the same one. | `package: manifest`, with the key |
+| 6 | Each package path stays inside the package folder, component by component | `package: manifest` |
 
-An unknown field is ignored, so nothing of it reaches a command. A tool reports the first failure.
+An unknown field is ignored, so nothing of it reaches a command. A tool reports the first failure. A tool that installs makes checks 1 to 5. A tool that builds makes all six, at every build.
 
 ## The runner ROM
 
@@ -971,7 +1000,7 @@ The Pi firmware files are never part of a package. The `pipos` package carries t
 
 Every field is required. A value outside its form fails with `package: manifest` and names the field.
 
-State: RobCo-Studio and the checker read `tag` and `base_url` as any string.
+State: RobCo-Studio and the checker hold every field of the table to its form.
 
 No command of version 1 of [STUDIO_CLI.md](./STUDIO_CLI.md) downloads a firmware file: [the simulator card](./STUDIO_CLI.md#the-simulator-card) holds none, and `robco sdk install` fetches none. A later command that writes a card for a real device downloads each file, checks its SHA-256 and keeps it in `<cache>/firmware/<tag>/`. A mismatch deletes the file and fails with `firmware: hash`. That command checks the SHA-256 of a file that the folder already holds too, before each use. So two tags that a file system takes for one folder never pass a wrong file. The tool never puts a firmware file into a package, an index or a release of its own.
 
@@ -1045,10 +1074,11 @@ A `path` of a template follows these rules. Each closes one way for a package to
 |---|---|
 | The path rules of a manifest | Rules 1 to 4 of [robco.toml](./STUDIO_PROJECT.md#syntax): relative, `/` as the separator, every component a [plain name](#plain-names), no `*` |
 | No option | No component starts with `-` |
-| No token | The path holds no token of [Tokens](#tokens) |
 | Reserved names | Its first component is not `robco.lock` and not `build`, compared in lower case. Only the tool writes those in a project, by [A project folder](./STUDIO_PROJECT.md#a-project-folder). So `Build/x` and `ROBCO.LOCK` are refused too. |
 | The manifest | The `files` of every template list `robco.toml`, spelled so, at the root of the template. It is what makes the new folder a project. |
-| Case | No two paths of one template differ only in case, in any component, by [Names that differ only in case](#names-that-differ-only-in-case) |
+| Case | No two paths of one template differ only in case, in any component, by [Names that differ only in case](#names-that-differ-only-in-case). The folders above a file count: `Src/a.c` and `src/b.c` are refused. |
+
+A path holds no token of [Tokens](#tokens). This is no rule of its own and has no check of its own: `@` is none of the 66 characters of a plain name, so the first row refuses it. A tool and the checker report such a path as a path that is not plain.
 
 #### Limits of a templates package
 
@@ -1064,35 +1094,61 @@ The limits keep `robco new` from filling a disk from one package. They have no b
 
 #### What the files of a template must hold
 
-`robco new` promises a project that passes the first checks of `robco build`, by [What robco new leaves](./STUDIO_CLI.md#what-robco-new-leaves). So the rules of this section bind the builder of a `templates` package, and a tool and the checker read four kinds of file of a template, and not only its list. It reads each as it stands in the package, before any substitution, so the result does not depend on the name a person gives later.
+`robco new` promises a project that passes the first checks of `robco build`, by [What robco new leaves](./STUDIO_CLI.md#what-robco-new-leaves). So the rules of this section bind the builder of a `templates` package, and a tool and the checker read four kinds of file of a template, and not only its list.
+
+One rule stands behind every row. A rule on the content of a file holds for the bytes that `robco new` writes, for every `NAME` that the [name rules](./STUDIO_PROJECT.md#name-rules) allow, from 1 character to 8. A reader checks each file once, as it stands in the package, before any substitution. So each row is written so that this one reading settles every name: a file whose bytes must not change is no `substitute` file, and a limit counts a token as the longest name.
+
+Which files may be `substitute` files:
+
+| File of a template | `substitute` | Reason |
+|---|---|---|
+| `robco.toml` | `true` | It carries the name |
+| The icon that `project.icon` names | `false` | A raw icon is exactly 128 bytes, and a PBM has a fixed count of pixels. A token in such a file would change its length with the name: the check would pass, and the build of a project with a shorter name would refuse the icon. |
+| Each golden image that a scenario file names | `false` | A PNG guards its bytes with check values, so a replaced byte breaks the file |
+| Every other file, a scenario file and a source included | `true` or `false` | The next table settles a scenario file. No rule reads the content of the others. |
+
+What each file holds:
 
 | File of a template | Rule |
 |---|---|
 | Every file with `substitute` set to `true` | It holds no token other than `@NAME@`, by [Tokens](#tokens) |
-| `robco.toml` | Its `substitute` is `true`. It is a manifest by [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#robcotoml), read in the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), with the differences of the next table. |
-| Each `path` of the form `tests/<name>.toml` | It is a scenario file by [Scenario files](./STUDIO_CLI.md#scenario-files): its name, its keys and its steps. In a file with `substitute` set to `true`, each `@NAME@` in the text of an `expect` step counts as 8 bytes toward the limit of that text. |
-| Each golden image that a `screen` step of such a file names | `tests/golden/<scenario>/<name>.png` is a `path` of the template, byte for byte, and the file is a PNG in the format of [Golden images](./STUDIO_CLI.md#golden-images) |
+| `robco.toml` | Its `substitute` is `true`. It is a manifest by [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#robcotoml), read in the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), with the differences of the table of the manifest below. |
+| Each `path` of two components, `tests` and a name that ends in `.toml` | The part of the name before `.toml` is a scenario name: 1 to 32 characters from `a` to `z`, `0` to `9`, `_` and `-`. The file is a scenario file by [Scenario files](./STUDIO_CLI.md#scenario-files): its keys and its steps. In a file with `substitute` set to `true`, each `@NAME@` in the text of an `expect` step counts as 8 bytes toward the limit of that text. |
+| Each golden image that a `screen` step of such a file names | `tests/golden/<scenario>/<name>.png` is a `path` of the template, byte for byte. Its `substitute` is `false`. The file is a PNG in the format of [Golden images](./STUDIO_CLI.md#golden-images). |
+| `robco.toml` and each scenario file | It uses only the forms that TOML 1.0 and TOML 1.1 share, as [TOML 1.1 and a reader built on a 1.0 parser](./STUDIO_PROJECT.md#toml-11-and-a-reader-built-on-a-10-parser) says of the files of a template |
+
+The third row follows `robco test`, which fails a project with `test: name` for any `.toml` file right under `tests/` whose name is no scenario name. So a template with `tests/Start.toml` is refused. A file under `tests/` in another form is no scenario file: `robco test` never reads it, and it has no rule here. `tests/notes.txt`, `tests/start.TOML` and `tests/lib/a.toml` are such files. A template may hold no scenario file.
 
 How the manifest of a template is read:
 
 | Part | Rule | Reason |
 |---|---|---|
 | `project.name` | Its value is exactly `@NAME@` | The folder, the manifest and the tape carry one name. `robco new` holds that name to the [name rules](./STUDIO_PROJECT.md#name-rules) before it reads a template. |
+| The bytes of that value | The file writes the value with the six bytes `@NAME@`, and not through an escape. The second reading below is the test. | `robco new` replaces bytes, not values. A name written as `"@NAME@"` reads as `@NAME@` and is never replaced. The new project would carry the name `@NAME@`, which `robco build` refuses. |
 | `project.title` | It keeps the form of a title, with each `@NAME@` counted as 8 bytes toward the limit of 64 | 8 is the length of the longest name. A title that fits with it fits with every name. |
 | `project.kind` | It equals the `kind` of the template in `templates.json` | The list says what the template builds |
 | Every other key | It is read as it stands. `@` is in the form of no other value, so a token in another value fails. | Nothing but the name and the title changes with the name |
-| The icon file | `project.icon`, when present, equals a `path` of the template, byte for byte. The bytes of that file pass the icon rules of [IMAGE_FORMAT.md](./IMAGE_FORMAT.md#seal). | The files of the template stand for the project folder: a new project holds those files and no other |
+| The icon file | `project.icon`, when present, equals a `path` of the template, byte for byte. Its `substitute` is `false`. The bytes of that file pass the icon rules of [IMAGE_FORMAT.md](./IMAGE_FORMAT.md#seal). | The files of the template stand for the project folder: a new project holds those files and no other |
 | The sources | Each pattern of `build.sources`, or the default pattern, matches at least one `path` of the template. Every `path` it matches ends in `.c`. | The same |
 
-A manifest that passes holds for every name. TOML allows `@` only inside a string and a comment. A name holds only `A` to `Z`, `0` to `9`, `_` and `-`, so a name in the place of a token ends no string and starts no escape. So the file parses the same way with any name, and only the values of `project.name` and `project.title` change.
+The second reading. A reader takes the bytes of `robco.toml`, puts `NNNNNNNN`, a name of 8 characters, in the place of every `@NAME@`, and reads the result as the manifest of a project, by the plain rules of [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#robcotoml) with none of the differences above. The result must pass steps 2 to 5 of [Order of checks](./STUDIO_CLI.md#order-of-checks), and its `project.name` must be `NNNNNNNN`. A manifest that passes both readings holds for every name: a name holds only `A` to `Z`, `0` to `9`, `_` and `-`, so a name in the place of a token ends no string and starts no escape, and a shorter name only shortens the name and the title. TOML allows `@` only inside a string and a comment, so the file parses the same way with any name.
 
 The paths of a template are plain, and no two differ only in case, by the path rules of [templates.json](#templatesjson). So the icon and the sources of a new project pass rules 4 and 6 of [Syntax](./STUDIO_PROJECT.md#syntax) once they pass the rows above.
 
-A template may hold no scenario file. A file under `tests/` in another form, such as `tests/notes.txt` or `tests/lib/a.toml`, is no scenario file and has no rule here.
+Who holds each rule:
 
-Every file of `holotape-c` passes these rules.
+| Rule | The builder | The checker | A tool that installs, and `robco new` |
+|---|---|---|---|
+| The tokens of each `substitute` file | Must keep it | Holds it | Holds it |
+| `robco.toml`: both readings, its `substitute`, its icon with `substitute` set to `false`, and its sources | Must keep it | Holds it | Holds it |
+| The scenario files, and their golden images with `substitute` set to `false` | Must keep it | Holds it | A tool that reads no scenario file does not hold it. A tool that has `robco test` must hold it, at an install and in `robco new`, with the reader that `robco test` uses. |
+| Only the forms that TOML 1.0 and TOML 1.1 share | Must keep it | Holds it: it reads these files with a TOML 1.0 parser | Does not hold it. A tool reads with a TOML 1.1 parser, as every reader of a project must, and takes a file that uses a form of TOML 1.1. |
 
-State: RobCo-Studio checks the tokens, in `robco new` only. It does not yet read the manifest, the scenario files or the golden images of a template. The checker checks the tokens of every template, and compares `robco.toml` and `tests/start.toml` of `holotape-c` with this spec byte for byte. It reads the manifest of no other template.
+So until a tool has `robco test`, the scenario files of a new project rest on the builder and on the checker, which the builder must run before it publishes, by [The package checker](#the-package-checker). [What robco new leaves](./STUDIO_CLI.md#what-robco-new-leaves) says the same of step 4.
+
+Every file of `holotape-c` passes these rules: its icon and its golden image are no `substitute` files, and its manifest writes the token as six bytes.
+
+State: RobCo-Studio holds the first two rows, at an install and in `robco new`, with the second reading. It does not yet refuse an icon with `substitute` set to `true`. It has no `robco test`, so it reads no scenario file and no golden image. The checker holds the tokens, the first reading of `robco.toml`, the scenario files and the golden images, with a TOML 1.0 parser. It does not yet make the second reading, and it does not yet refuse an icon or a golden image with `substitute` set to `true`.
 
 #### The one check
 
@@ -1100,10 +1156,10 @@ One check decides whether a package is a valid `templates` package. It is the wh
 
 | Where | When | A failure is |
 |---|---|---|
-| A tool that installs | The parts that read no file of a template: before anything is extracted, with the rest of the checks of the archive. What the files of a template must hold: for every template, after the hashes of the files, before the package enters the cache. | `package: manifest`, whatever the rule. The package does not enter the cache. |
+| A tool that installs | The parts that read no file of a template: before anything is extracted, with the rest of the checks of the archive. What the files of a template must hold, in the rows that a tool holds: for every template, after the hashes of the files, before the package enters the cache. | `package: manifest`, whatever the rule. The package does not enter the cache. |
 | `robco new` | On the cached folder, before it writes anything. It reads the files of the one template it writes, and of no other. See [robco new](./STUDIO_CLI.md#robco-new). | The code of the table below |
 
-So a package that an install keeps is a package that `robco new` accepts, for every template of the package and for every `NAME` that passes the name rules. `robco new` then fails only for what lies outside the package: the name, a `TEMPLATE` that the package does not list, the current folder, or a host that refuses. The checker runs the same rules on the archive.
+So a package that an install keeps is a package that `robco new` accepts, for every template of the package and for every `NAME` that passes the name rules. `robco new` then fails only for what lies outside the package: the name, a `TEMPLATE` that the package does not list, the current folder, or a host that refuses. The checker runs every rule on the archive, the rows that a tool does not hold included.
 
 `robco new` reads the folder in the cache and checks all of it before it writes anything:
 
@@ -1121,9 +1177,9 @@ So a package that an install keeps is a package that `robco new` accepts, for ev
 | An entry that the layout does not hold, a link, or anything that is no regular file and no folder | `templates: manifest` |
 | A file or a template over a limit | `templates: manifest` |
 | A file of the template with `substitute` set to `true` holds a token other than `@NAME@` | `templates: token` |
-| The `robco.toml`, a scenario file or a golden image of the template breaks a rule of [What the files of a template must hold](#what-the-files-of-a-template-must-hold) | `templates: manifest`, with the file and the rule |
+| The `robco.toml`, the icon, a scenario file or a golden image of the template breaks a rule of [What the files of a template must hold](#what-the-files-of-a-template-must-hold), its `substitute` value included | `templates: manifest`, with the file and the rule |
 
-The checks come in this order: `sdk.json` and its property table, `templates.json` by the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), the kinds of the entries, the case rule, the layout, the listed files, `files` of `sdk.json` against the folder, and the limits. What the files of a template must hold comes last, template by template in the order of `templates.json`. In one template the order is: the tokens of each file in the order of `files`, then `robco.toml`, then each scenario file in the order of `files`, with its golden images in the order of its steps.
+The checks come in this order: `sdk.json` and its property table, `templates.json` by the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), the kinds of the entries, the case rule, the layout, the listed files, `files` of `sdk.json` against the folder, and the limits. What the files of a template must hold comes last, template by template in the order of `templates.json`. In one template the order is: the tokens of each file in the order of `files`, then `robco.toml` with its first reading, its second reading, its icon and its sources, then each scenario file in the order of `files`, with its golden images in the order of its steps.
 
 `robco new` reads each file as a regular file, never through a link, and reads no more than the size it checked. It does not hash the files again and compares no record: the install checked every hash, the cache is the person's own folder, and a build does not hash the package's files again either. [Hashes](#hashes) has the rule.
 
@@ -1145,7 +1201,7 @@ A token is `@`, then one or more of `A` to `Z` and `_`, then `@`. Tokens count o
 
 The tool replaces every `@NAME@` in the file's bytes and changes nothing else. Any other token in such a file fails `robco new` with `templates: token` and names the file and the token. An install refuses the package for it with `package: manifest`, by [The one check](#the-one-check), so `robco new` meets such a file only in a package that an older tool installed. A file that needs such text as it stands sets `substitute` to `false`.
 
-The tool never changes line ends, on any system, and a `path` holds no token. Left out on purpose: a title or a version given on the command line, files that depend on an answer, and renamed files.
+The tool never changes line ends, on any system. A `path` is plain, so it holds no token. Left out on purpose: a title or a version given on the command line, files that depend on an answer, and renamed files.
 
 ### The holotape-c template
 
@@ -1290,7 +1346,7 @@ An archive object:
 
 A tool checks `root` and every relative path twice: where it reads the index, with `index: entry`, and again where it joins the value to a folder, where it proves that the result stays inside that folder.
 
-State: RobCo-Studio accepts a space and a character above U+007E in an `https` URL. It takes a tool version of any bytes from `0x21` to `0x7E` but `"` and `\`, and one that is no portable name fails at the install, with `tool: archive`, and not where the index is read. It does not compare two tool versions for case.
+State: RobCo-Studio holds both forms, reads a tool version as a plain name where it reads the index, and compares two versions of one tool for case.
 
 A host name has 1 to 32 characters from `a` to `z`, `0` to `9` and `-`, and starts with a letter. This spec defines five: `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64` and `windows-x64`. A tool finds its own host among them.
 
@@ -1491,7 +1547,19 @@ These rules bind the builder, and the checker holds them. A tool that installs d
 - The Pi firmware files `bootcode.bin`, `start.elf` and `fixup.dat`, or any other file from `raspberrypi/firmware`. The checker refuses an entry whose last component is one of the three names, in any folder and in any case.
 - A file under the GPL in any package whose files are compiled or linked into a tape: `pipos` and `templates` today. The checker refuses a `licences` entry of such a package that names an identifier starting with `GPL`, `LGPL` or `AGPL`. The `qemu` tool archive is the only download under the GPL.
 - A file not listed in `sdk.json` `files`. A tool refuses this one too, by [The archive](#the-archive).
-- A path, user name or host name of the machine that built it, in any file. The checker searches every file for the texts the build job gives it.
+- A path, user name or host name of the machine that built it, in any file. The checker searches for the texts the build job gives it, by the table below.
+
+The search for the texts of the build machine:
+
+| Part | Rule |
+|---|---|
+| The texts | The job that builds gives them to the checker: the build folder, the host name and the user name. The checker searches a user name in the forms a tool writes it: `/home/NAME`, `/Users/NAME`, `\Users\NAME` and `NAME@`. |
+| A short text | A text under 4 characters would match by chance. The checker refuses to run with one, or leaves it out with a note when the job asks for that. |
+| What is searched | The bytes of `sdk.json` and of every file that `files` lists, as the archive stores them once inflated, each up to the size that `files` states |
+| What is not searched | An entry that `files` does not list. The checker reads no such entry: it has no bound from a checked value for it, by [Limits](#limits). The archive fails all the same, since [The archive](#the-archive) refuses an unlisted entry. A file of a template over a limit is not read either, and is refused for the limit. |
+| A hit | One failure line with the file, the text and the place |
+
+So an archive passes the search only when every one of its files was read to its end and holds none of the texts.
 
 ## The package checker
 
@@ -1503,8 +1571,11 @@ One program checks a package archive against this spec before anyone publishes i
 | State today | It is `tools/sdk_check.py` in RobCo-Core. Pip-OS and RobCo-Reel still run the older copy, `tools/sdk_package.py check` of Pip-OS, which holds the rules from before this spec. Each moves to the checker of its RobCo-Core pin. |
 | What it checks | Every rule of this spec that can be read from an archive: the archive rules, each table of `sdk.json`, the rows of its kind, the layout with "exactly", the size and SHA-256 of every file, `flags.json` by [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson), `boot.json` by [TESTING.md](./TESTING.md#bootjson), the whole of [The templates package](#the-templates-package) with the bytes of `holotape-c`, [Licences](#licences), and [What a package must never contain](#what-a-package-must-never-contain) |
 | Kinds | `pipos` and `templates`, picked by `name` of `sdk.json`. An archive with another name is refused: the checker has no layout for it. |
+| The kind a caller expects | A caller may state the kind it expects, with `--kind`. A name in `sdk.json` that differs is one more failure. The option never makes the checker read a package as another kind than its name picks. |
 | The file name | The archive is named `<name>-<version>.zip`, with the name and the version of its `sdk.json` |
 | Its output | One line for each broken rule, not only the first, and an exit status of 1 when there is one |
+| What it cannot check | Whether a licence identifier is on the SPDX licence list: it runs with no network and carries no copy of the list, so it holds the form of [Licences](#licences) and the exact list of each kind. And whether a list is accurate for a file's bytes. |
+| TOML | It reads `robco.toml` and the scenario files of a template with a TOML 1.0 parser, which holds the builder to the forms that TOML 1.0 and 1.1 share, by [What the files of a template must hold](#what-the-files-of-a-template-must-hold) |
 
 Who must run it:
 
@@ -1515,6 +1586,25 @@ Who must run it:
 | The party that writes an index | On each archive, before the index lists it, with the check of [A closed index](#a-closed-index) |
 
 A tool that installs does not run the checker and does not rely on it. It makes the checks this spec marks for a tool on every archive, whoever checked it before. The two agree in one direction: an archive that the checker passes installs with a tool of the same spec. An archive that the checker passes and a tool refuses shows a fault in one of the two.
+
+The other direction is open on purpose. These are the archives that a tool installs and the checker refuses, and the list is closed:
+
+| The checker refuses, and a tool installs | Rule |
+|---|---|
+| A package that is neither `pipos` nor `templates` | The row of kinds above |
+| A file name other than `<name>-<version>.zip` | The row of the file name above. A tool goes by the index entry. |
+| A key that comes twice in one JSON object | [JSON forms](#json-forms) |
+| A `pipos` package whose `built_from` names other repositories, or whose `licences` is another valid list | [Which package carries which field](#which-package-carries-which-field), [Licences of pipos](#licences-of-pipos) |
+| A file beyond the layout of `pipos`, other than one more header, and a header named `pipos.h` | [Layout of pipos](#layout-of-pipos) |
+| A key of `linker_scripts` or `crt0_defines` beyond those of format 1, or an object without a `rom` key | [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson) |
+| `{sd}` in an argument list of `boot.json` other than `sd` | [boot.json](./TESTING.md#bootjson): a rule of the writer |
+| A licence prefix that covers no path, and an identifier of the GPL family | [Licences](#licences), [What a package must never contain](#what-a-package-must-never-contain) |
+| A firmware file name, and a text of the build machine | [What a package must never contain](#what-a-package-must-never-contain) |
+| A `holotape-c` template that is not the one of this spec | [The one check](#the-one-check) |
+| A `robco.toml` or a scenario file of a template in a form that only TOML 1.1 has | [What the files of a template must hold](#what-the-files-of-a-template-must-hold) |
+| A scenario file or a golden image of a template that breaks its rules, for a tool that reads no scenario file | The same section |
+
+Any other archive that one of the two passes and the other refuses shows a fault in one of the two.
 
 ## Licences
 
@@ -1534,13 +1624,15 @@ A prefix:
 | Twice | No prefix comes twice in the whole list |
 | Which entry holds for a file | The one with the longest prefix that covers the file. Since no prefix comes twice, there is exactly one. So a list states a default with `""` and names the files that differ. |
 | Every file | Every path of `files` is covered by at least one prefix |
+| Every prefix | Each prefix covers at least one path of `files`. The rule is per prefix, not per entry: an entry with one prefix that covers a file and one that covers nothing breaks it. It binds the builder, and the checker holds it. A tool that installs does not. |
 
 A licence expression:
 
 | Rule | Detail |
 |---|---|
 | Form | One identifier, or several joined by ` AND `: one space, `AND`, one space. No identifier comes twice in one expression. |
-| An identifier | 1 to 64 characters from `A` to `Z`, `a` to `z`, `0` to `9`, `.`, `-` and `+`. It is an identifier of the SPDX licence list, such as `MIT`, or it starts with `LicenseRef-` and names terms that the list does not hold. |
+| An identifier | 1 to 64 characters from `A` to `Z`, `a` to `z`, `0` to `9`, `.`, `-` and `+`. A tool and the checker hold this form and no more. |
+| Which identifiers | An identifier of the SPDX licence list, such as `MIT`, or one that starts with `LicenseRef-` and names terms that the list does not hold. This binds the builder alone. No tool and no checker carries the list or fetches it, so neither can tell a name of the list from another text of the same form. For `pipos` and `templates` the exact list of the kind names every identifier anyway. |
 | What it means | Every licence whose terms hold for some part of the file. A file built from parts under several licences names each of them. |
 | Left out on purpose | `OR`, `WITH` and parentheses. No package of the suite needs them. |
 
@@ -1566,8 +1658,8 @@ What each party does:
 | Party | Duty |
 |---|---|
 | The builder | Writes a list that is accurate for what it built. It finds out which parts went into each file, their own third-party parts included. |
-| The checker | Holds the form, the texts, and the exact list of each kind: [Licences of pipos](#licences-of-pipos), and `MIT` alone for `templates`. It refuses an entry that covers no path of `files`. It reads what `sdk.json` states and cannot read the licence of a file's bytes. |
-| A tool that installs | Checks the form: both fields of every entry, each prefix, no prefix twice, every path of `files` covered, each expression, and a file `LICENSES/<identifier>.txt` in `files` for each identifier. For `templates` it also refuses any expression other than `MIT`. A failure is `package: manifest`. |
+| The checker | Holds the form, the texts, and the exact list of each kind: [Licences of pipos](#licences-of-pipos), and `MIT` alone for `templates`. It refuses a prefix that covers no path of `files`. It reads what `sdk.json` states and cannot read the licence of a file's bytes. |
+| A tool that installs | Checks the form: both fields of every entry, each prefix, no prefix twice, every path of `files` covered, each expression, and a file `LICENSES/<identifier>.txt` in `files` for each identifier. For `templates` it also refuses any expression other than `MIT`. A failure is `package: manifest`. It does not refuse a prefix that covers nothing. |
 
 ### Licences of pipos
 
@@ -1597,7 +1689,7 @@ The checker compares the list as sets: the order of the entries, of the paths of
 
 The identifiers are `LicenseRef-` names because the SPDX list holds no identifier for the FatFs licence, and the font has no licence text to name. `LicenseRef-Fixedsys-Excelsior` claims no more than the two statements of its text file.
 
-State: Pip-OS writes one `MIT` entry and no `LicenseRef-` text today, and its checker asks only that no identifier holds `GPL`. No `pipos` package is published before both follow this section.
+State: Pip-OS writes one `MIT` entry and no `LicenseRef-` text today. The older checker that it still runs, its own `tools/sdk_package.py check`, asks only that no identifier holds `GPL`. The checker of this spec, `tools/sdk_check.py`, holds the exact list and refuses that package. No `pipos` package is published before Pip-OS writes this list and runs this checker.
 
 ### Licences of the other items
 
@@ -1611,6 +1703,8 @@ State: Pip-OS writes one `MIT` entry and no `LicenseRef-` text today, and its ch
 ## Examples
 
 `sdk.json` of a `pipos` package. The commits and hashes are placeholders: no package is published yet. The firmware pins are those of `tools/fetch_firmware.sh` today.
+
+The examples of this section show `pipos` at version 1.3.0, for ABI 1.3. The version is a value like any other, and no rule depends on it. The package that Pip-OS builds today is 1.4.0, for ABI 1.4, and so are the fixtures of the tools. One thing follows for a reader of the index example below: the `holotape-c` template targets ABI 1.4, so a project made from it does not resolve on that index and fails with `sdk: no package`. The index that serves it lists `pipos` 1.4.0.
 
 ```json
 {
