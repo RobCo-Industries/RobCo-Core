@@ -2,7 +2,7 @@
 
 `robco` is the command line of RobCo Studio. It installs SDK packages, writes a project from a template, builds a tape, runs it in QEMU and runs a project's scenarios. This spec fixes what crosses between `robco` and whatever calls it: the command lines, the two output streams, the JSON lines of `--json`, the exit codes, the card image of a run, what ends a run, and the scenario files of `robco test`.
 
-State today: `robco` prints its version and nothing else. No command of this spec exists yet. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) fixes the project files and [SDK_PACKAGE.md](./SDK_PACKAGE.md) the packages. This spec is version 1 of every format it defines.
+State today: RobCo-Studio has `robco --version`, `robco sdk list`, `robco sdk install`, `robco new` and `robco build`. `robco update`, `robco run` and `robco test` are not built yet, and that tool answers them with `usage`, as unknown commands. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) fixes the project files and [SDK_PACKAGE.md](./SDK_PACKAGE.md) the packages. This spec is version 1 of every format it defines.
 
 ## Commands
 
@@ -16,21 +16,30 @@ State today: `robco` prints its version and nothing else. No command of this spe
 | `robco run --headless [--expect TEXT] [--timeout SECONDS] [--board BOARD] [--index LOCATION]` | Builds, then boots the tape in QEMU and prints its serial lines | Yes |
 | `robco test [SCENARIO...] [--update-golden] [--board BOARD[,BOARD...]] [--index LOCATION]` | Builds, then runs the project's scenarios in QEMU, on one board or on several | Yes |
 
-Every command also takes `--json`. `robco --version` and `robco version` print the version and are not part of this spec.
+Every command also takes `--json`. [robco --version](#robco---version) prints the version of the tool.
 
 ### Options
 
 - An option that takes a value is written as two arguments, `--index LOCATION`, or as one, `--index=LOCATION`.
 - Options and the other arguments may come in any order after the command words `sdk list`, `sdk install`, `new`, `update`, `build`, `run` and `test`.
-- An unknown command, an unknown option, an option given twice, a missing value, a value outside its limits, a missing argument or an extra argument fails with `usage`. The command does nothing else.
+- An unknown command, an unknown option, an option given twice, `--json` included, a missing value, a value outside its limits, a missing argument or an extra argument fails with `usage`. The command does nothing else.
+- An argument that starts with `-` and is longer than one character is an option. One that is no option of the command fails with `usage`. A single `-` is a plain argument.
+- In the two-argument form, the value of an option is the next argument, and an argument that starts with `-` is no value: `--index --json` fails with `usage` for a missing value. The one-argument form takes any value that is not empty: `--index=-odd`.
+- `--` ends the options. Every argument after the first `--` is a plain argument, whatever it starts with, and the `--` itself is none. So `robco new holotape-c -- -P` names the project `-P`. `robco new -- holotape-c --json` takes `--json` as the project name, which then fails the name rules, and the command writes text and no JSON line. A `--` with nothing after it changes nothing. The command words come before it: `robco -- build` names no command.
+- An option that a command line does not show is unknown to that command: `robco new` with `--index` fails with `usage`.
 - `--index` follows [Where the index is](./SDK_PACKAGE.md#where-the-index-is). It is an option on every command line that shows it, with brackets or without. A command that must read the index and has no `--index` fails with `index: location`, and not with `usage`.
 - `robco` with no argument fails with `usage`.
-- A command line that fails with `usage` still follows [Output streams](#output-streams). The tool writes JSON lines when one of the arguments is exactly `--json`, wherever it stands, also after an unknown command.
+- The tool writes JSON lines when one of the arguments before the first `--` is exactly `--json`, wherever it stands among them, also after an unknown command. After `--` the text `--json` is a plain argument and switches nothing. One rule decides both what `--json` means to the command and which stream the lines go to, so the two cannot disagree.
+- A command line that fails with `usage` still follows [Output streams](#output-streams), in the mode that the rule above gives.
 - Every command then checks the place of the cache, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder), and fails with `cache: path` before it reads any file.
 
 ### The project folder
 
 A command that needs a project runs in the project root. It looks for `robco.toml` in the current folder only, as [A project folder](./STUDIO_PROJECT.md#a-project-folder) says. Without that file it fails with `project: none`.
+
+Before it looks, and right after the check of the cache, the command checks the path of the current folder. A path that is not valid Unicode text fails with `project: path`: bytes that are not UTF-8 on Linux and macOS, an unpaired surrogate on Windows. The reason is the one of [The cache folder](./SDK_PACKAGE.md#the-cache-folder): a build passes the project folder to the compiler as text, in the path maps too. The command has read no file and deleted nothing by then. A current folder that the host does not let the tool name or read is `io: read`.
+
+State: RobCo-Studio reports this case as `manifest: path`.
 
 ### Output streams
 
@@ -91,6 +100,7 @@ Every failure has one code. This table maps each code to its exit code, includin
 |---|---|---|---|
 | `usage` | 2 | [Options](#options) | The command line is wrong |
 | `project: none` | 3 | [The project folder](#the-project-folder) | The current folder holds no `robco.toml` |
+| `project: path` | 3 | [The project folder](#the-project-folder) | The path of the project folder is not valid Unicode text, so the tool cannot build in it |
 | `manifest: syntax`, `manifest: format`, `manifest: unknown key`, `manifest: type`, `manifest: missing`, `manifest: name`, `manifest: version`, `manifest: title`, `manifest: kind`, `manifest: subtype`, `manifest: platform`, `manifest: abi`, `manifest: path`, `manifest: icon`, `manifest: sources` | 3 | [Errors](./STUDIO_PROJECT.md#errors) | `robco.toml` is refused |
 | `lock: syntax`, `lock: format`, `lock: unknown key`, `lock: entry`, `lock: stale`, `lock: hash`, `lock: missing`, `lock: tool` | 3 | [Reading the lock](./STUDIO_PROJECT.md#reading-the-lock), [A stale lock](./STUDIO_PROJECT.md#a-stale-lock), [What the lock pins](./STUDIO_PROJECT.md#what-the-lock-pins) | `robco.lock` is refused, or no longer matches what it pins |
 | `new: name`, `new: template`, `new: exists` | 3 | [robco new](#robco-new) | The name, the template or the folder is refused |
@@ -103,7 +113,7 @@ Every failure has one code. This table maps each code to its exit code, includin
 | `tool: archive` | 4 | [Tool archives](./SDK_PACKAGE.md#tool-archives) | A tool archive cannot be extracted, or does not hold what the index says |
 | `tool: program` | 4 | [robco build](#robco-build), [Starting QEMU](#starting-qemu) | An installed tool folder lacks a program the command must start |
 | `firmware: hash` | 4 | [Firmware pins](./SDK_PACKAGE.md#firmware-pins) | A firmware file fails its check |
-| `cache: path` | 4 | [The cache folder](./SDK_PACKAGE.md#the-cache-folder) | `ROBCO_CACHE` is not an absolute path |
+| `cache: path` | 4 | [The cache folder](./SDK_PACKAGE.md#the-cache-folder) | `ROBCO_CACHE` is not an absolute path, the system names no cache folder, or the path of the cache is not valid Unicode text |
 | `templates: none`, `templates: format`, `templates: manifest`, `templates: token` | 4 | [robco new](#robco-new), [templates.json](./SDK_PACKAGE.md#templatesjson) | No `templates` package is installed, or the installed one is refused |
 | `build: compile`, `build: link`, `build: objcopy`, `build: seal` | 5 | [robco build](#robco-build) | A build step failed |
 | `run: unmatched`, `run: tape` | 1 | [What ends a run](#what-ends-a-run) | The tape ended without the awaited result |
@@ -115,6 +125,8 @@ Every failure has one code. This table maps each code to its exit code, includin
 | `internal` | 10 | This table | A fault of the tool itself |
 
 `test: failed` gives exit code 7 in place of 1 when QEMU failed in a run, as [Exit codes](#exit-codes) says.
+
+The table is closed. A tool reports no code that it lacks, and a code that a tool would need and the table lacks is a change to this spec first. A tool that meets a failure with no code of its own reports `internal`.
 
 ### Order of checks
 
@@ -133,7 +145,7 @@ The code of each step, per file:
 
 | File | 1. Not there, or not readable | 2. Does not parse | 3. `format` | 4. Unknown key | 5. A key or a field | 6. Then |
 |---|---|---|---|---|---|---|
-| `robco.toml` | Absent: `project: none`. Not readable: `io: read`. | `manifest: syntax` | `manifest: format` | `manifest: unknown key`. A `build.backend` other than `robco` fails here. | `manifest: missing`, `manifest: type`, then the code of the value. The tables come in the order `[project]`, `[target]`, `[build]`. | The icon file, `manifest: path` and `manifest: icon`. Then each pattern of `sources` in order, `manifest: path` and `manifest: sources`. |
+| `robco.toml` | The folder's path is no Unicode text: `project: path`. Absent: `project: none`. Not readable: `io: read`. | `manifest: syntax` | `manifest: format` | `manifest: unknown key`. A `build.backend` other than `robco` fails here. | `manifest: missing`, `manifest: type`, then the code of the value. The tables come in the order `[project]`, `[target]`, `[build]`. | The icon file, `manifest: path` and `manifest: icon`. Then each pattern of `sources` in order, `manifest: path` and `manifest: sources`. |
 | `robco.lock` | Absent: no error. Not readable: `io: read`. | `lock: syntax` | `lock: format` | `lock: unknown key` | `lock: entry` | `lock: stale`. Then `lock: missing`, `lock: hash` and `lock: tool`, at steps 7 to 9 of [The steps of update, build, run and test](#the-steps-of-update-build-run-and-test). |
 | A scenario file | A file name that breaks the rule: `test: name`. A `SCENARIO` with no file: `test: none`. Not readable: `io: read`. | `test: syntax` | `test: format` | `test: unknown key` | `timeout_ms`, then `step`, then each step in order. In a step: `test: missing`, `test: step`, `test: type`, `test: value`. | `test: golden` |
 | The index | `index: location`, `index: read` | `index: syntax` | `index: format` | Ignored | `index: entry` | `index: duplicate`. Then, where an entry is used, `index: host` and the `sdk:` codes. |
@@ -154,7 +166,7 @@ With `--json` a command writes one JSON object per line on standard output.
 | `v` | The integer `1` for this spec, on every line |
 | Numbers | Integers only |
 | Paths | `/` as the separator on every system. A path inside the project is relative to the project root. |
-| The last line | Exactly one `result` line, and it is the last line of every run |
+| The last line | Exactly one `result` line, and it is the last line of every run. [robco --version](#robco---version) is the one exception: it writes one `version` line and no `result` line. |
 | Errors | A run that ends with a code other than 0 writes exactly one `error` line, right before the `result` line. A run that ends with 0 writes none. |
 | A run with no `result` line | The command was killed. A caller treats it as failed. |
 
@@ -177,6 +189,8 @@ Rules for a newer version:
 | `error` | All | The one failure of the run |
 | `result` | All | The end of the run |
 
+`robco --version` writes one more kind, `version`, and no other command writes it. [robco --version](#robco---version) defines it.
+
 ### step
 
 | Key | Type | Value |
@@ -191,14 +205,22 @@ A `start` line is followed by a `done` line with the same `step` and `item`, unl
 |---|---|---|
 | `resolve` | Empty | Reading the index and picking packages and tools: step 6 of [The steps of update, build, run and test](#the-steps-of-update-build-run-and-test), and steps 1 to 3 of [robco sdk install](#robco-sdk-install). A command that reads the index only to download an item of its lock writes no `resolve` line. |
 | `download` | `pipos@1.4.0` for a package, `gcc@15.2.1-1.1/linux-x64` for a tool | Fetching an archive |
-| `verify` | As `download` | The hash checks of [Hashes](./SDK_PACKAGE.md#hashes) |
-| `install` | As `download` | Extracting, and moving the folder into the cache. `skip` when the cache already holds it and its record passed the check of [Hashes](./SDK_PACKAGE.md#hashes). |
+| `verify` | As `download` | The size and the SHA-256 of the whole archive, against the index, by [Hashes](./SDK_PACKAGE.md#hashes). A download that ended short fails here. |
+| `install` | As `download` | Everything after that: the rules of the archive, `sdk.json`, the checks of a `pipos` or `templates` package, extracting, the hash of each file, the record, and moving the folder into the cache. `skip` when the cache already holds it and its record passed the check of [Hashes](./SDK_PACKAGE.md#hashes). |
 | `compile` | `crt0` for the startup code, else the source path | Step 1 or 2 of [Build order](./SDK_PACKAGE.md#build-order) |
 | `link`, `objcopy`, `seal` | Empty | Steps 3, 4 and 5 |
 | `card` | Empty | Writing [the simulator card](#the-simulator-card) |
 | `boot` | The board | From starting QEMU to the `cont` command |
 
 An item that is already in the cache writes one `install` line with `skip` and no `download` or `verify` line.
+
+Every failure of an install comes inside a step, so a caller always knows which step failed. A failure that comes before its step would have begun opens the step first, with a `start` line and no `done` line:
+
+| Failure | Step it opens |
+|---|---|
+| The record of a cached item differs from the expected hash, the cache folder of the item cannot be read, or a name is no [cache folder name](./SDK_PACKAGE.md#the-cache-folder) | `install` |
+| The temporary folder cannot be made, or an unfinished folder in the cache cannot be cleared | `download` |
+| The archive cannot be fetched, or gives more bytes than the index says | `download` |
 
 ### diagnostic
 
@@ -234,9 +256,39 @@ Every `result` line starts with these keys:
 
 The keys that follow depend on the command. Each command's section lists them. They are present when the table says "Always", also after `usage`, and otherwise only when `ok` is `true`. A `result` line with an empty `command` has no key after `exit`.
 
+## robco --version
+
+`robco --version`, `robco -V` and `robco version` are three spellings of one command. It prints the version of the tool and the RobCo-Core commit whose specs and sealing code the tool was built with. A caller asks it first, to learn which tool it speaks to.
+
+| Rule | Detail |
+|---|---|
+| The command line | One of the three spellings, alone or with `--json` before or after it. Any other argument fails with `usage`, with the empty `command`. |
+| What it reads | Nothing. It checks no cache, so it also answers when `ROBCO_CACHE` is wrong, and it needs no project. |
+| Exit code | 0 |
+| Without `--json` | One line on standard output: `robco`, one space, `<version>`, one space, `robco-core`, one space, `<commit>`, one line feed. Unlike the other text of a command, this line is a contract. |
+| With `--json` | One `version` line on standard output, and nothing else: no `result` line and no `error` line |
+| `<version>` | The version of the tool, such as `0.1.0`: 1 to 64 bytes from `0x21` to `0x7E` |
+| `<commit>` | 40 lower case hex digits. The word `unknown` when the tool was built from sources without their git files. |
+
+The `version` line:
+
+| Key | Type | Value |
+|---|---|---|
+| `version` | string | `<version>` |
+| `robco_core` | string | `<commit>` |
+
+Both forms, for one tool:
+
+```text
+robco 0.1.0 robco-core 2222222222222222222222222222222222222222
+{"v":1,"kind":"version","version":"0.1.0","robco_core":"2222222222222222222222222222222222222222"}
+```
+
+The line has no `result` line after it because it is the one answer a caller reads before it knows which `v` the tool writes. `v` is on the line itself, by [JSON lines](#json-lines).
+
 ## robco sdk list
 
-`robco sdk list [--index LOCATION] [--json]` writes one `item` line per package version and per tool archive: every one in the cache, and with `--index` also every one the index lists. It changes nothing. It reads the cache and the index before it writes the first `item` line, so a command that fails writes none.
+`robco sdk list [--index LOCATION] [--json]` writes one `item` line per package version and per tool archive: every one in the cache, and with `--index` also every one the index lists. It changes nothing. It reads the cache and the index before it writes the first `item` line, so a command that fails writes none. The cache holds an item by the table of [The cache folder](./SDK_PACKAGE.md#the-cache-folder): a folder whose name is no version, or that has no record, is not listed.
 
 | Key | Type | Value |
 |---|---|---|
@@ -296,20 +348,39 @@ After its command line, `usage`, and the place of the cache, `cache: path`, it m
 | Order | Check | Error |
 |---|---|---|
 | 1 | `NAME` follows the [name rules](./STUDIO_PROJECT.md#name-rules), as given. The command does not change its case. | `new: name`, with the reason |
-| 2 | The cache holds a `templates` package. The command takes the highest version in `<cache>/packages/templates/`. | `templates: none`. The detail ends with `run robco sdk install templates`. |
-| 3 | The `sdk.json` of that package in the cache reads by [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson), and the tool knows every format in its `formats` | `package: manifest`, `package: format` |
-| 4 | `templates.json` passes the checks of [templates.json](./SDK_PACKAGE.md#templatesjson) | `templates: format` or `templates: manifest` |
+| 2 | The cache holds a `templates` package. The command takes the highest version among the installed items of `<cache>/packages/templates/`, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder). | `templates: none`. The detail ends with `run robco sdk install templates`. |
+| 3 | The `sdk.json` of that package in the cache is a regular file of at most 4 MiB, reads by [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson), and the tool knows every format in its `formats` | `package: manifest`, `package: format` |
+| 4 | The package passes [the one check](./SDK_PACKAGE.md#the-one-check) of a `templates` package: its property table, its layout, `templates.json`, the path rules and the limits | `templates: format`, `templates: manifest` or `package: manifest`, by the table of that section |
 | 5 | `templates.json` lists a template whose `id` is `TEMPLATE` | `new: template`. The detail lists the ids. |
-| 6 | No `substitute` file of the template holds a token other than `@NAME@` | `templates: token` |
-| 7 | `NAME` in the current folder does not exist, or is an empty folder | `new: exists` |
+| 6 | Every file of the template reads as a regular file of the size the check saw, and no `substitute` file holds a token other than `@NAME@` | `templates: manifest` for a file that changed. `templates: token` for a token. |
+| 7 | `NAME` in the current folder does not exist, or is an empty folder. A file, a link, also a link to an empty folder, and a folder that holds anything fail. | `new: exists` |
+
+A host that refuses to read a folder or a file of the cache, or the current folder, fails the check it is in with `io: read`. A cache folder that cannot be read is not an empty cache.
+
+Which names the command refuses:
+
+| Argument | Refused |
+|---|---|
+| `NAME` | Everything the [name rules](./STUDIO_PROJECT.md#name-rules) refuse: a name longer than 8 characters, a lower case letter, any character outside `A` to `Z`, `0` to `9`, `_` and `-`, and a device name such as `CON`, `NUL` or `COM1`. So no name holds a `/`, a `.` or a space, and `NAME` is always one folder of the current folder. |
+| A `NAME` that starts with `-` | It is a valid name. On the command line it comes after `--`, by [Options](#options). |
+| `TEMPLATE` | Any text that is no `id` of the package. The command never uses it as a path: it only compares it with the ids. |
+
+Which package the command reads:
+
+| Case | What the command does |
+|---|---|
+| Several versions are installed | It takes the highest. It never falls back to a lower one. |
+| A folder of `<cache>/packages/templates/` whose name is no version, or that has no valid record | It is no installed item. The command passes it over. |
+| The highest version fails check 3 or 4. An older tool may have installed it under a narrower check. | The command fails. The detail names the folder of the package and says to delete it and run `robco sdk install templates`. An install alone does not replace it, since an install skips an item the cache holds. No command removes a package in version 1. |
+| A `templates.json` of a later format | `templates: format`. The detail asks for a newer tool. |
 
 Then it writes:
 
-1. It creates a new folder beside the target, in the current folder, with a name of its own choice that starts with a dot.
-2. It writes each file of the template there, at its `path`, with the folders the path needs. A `substitute` file gets every `@NAME@` replaced by `NAME`. Every other byte is the package's byte.
-3. It removes an empty `NAME` folder if there is one, and renames the new folder to `NAME`.
+1. It creates a new folder beside the target, in the current folder. Its name starts with a dot and holds `NAME`, such as `.PIPES.robco-new-4711`. The tool creates it itself and fails when the name is taken, so the folder is never a link and never an older folder.
+2. It writes each file of the template there, at its `path`, with the folders the path needs. It creates every folder and every file new, so it writes nothing through a link. A `substitute` file gets every `@NAME@` replaced by `NAME`. Every other byte is the package's byte.
+3. It removes an empty `NAME` folder if there is one, and renames the new folder to `NAME`. When the rename fails, it puts the empty folder back.
 
-A failure at any step removes the new folder and reports `io: write`. So the command leaves either the whole project or nothing. It writes no `robco.lock` and no `build/`: the first `robco build`, `robco run` or `robco test` in the project resolves and writes the lock, and needs `--index` for it.
+A failure at any step removes the new folder and reports `io: write`. So the command leaves either the whole project or nothing. It writes no `robco.lock` and no `build/`: the first `robco build`, `robco run` or `robco test` in the project resolves and writes the lock, and needs `--index` for it. No template can write them either, by the path rules of [templates.json](./SDK_PACKAGE.md#templatesjson).
 
 The `result` line adds:
 
@@ -326,9 +397,9 @@ The `result` line adds:
 
 | Step | Work | `update` | `build` | `run` | `test` | Fails with |
 |---|---|---|---|---|---|---|
-| 1 | Check the command line, by [Options](#options), then the place of the cache, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder) | Yes | Yes | Yes | Yes | `usage`, 2. `cache: path`, 4. |
+| 1 | Check the command line, by [Options](#options), then the place of the cache, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder), then the path of the project folder, by [The project folder](#the-project-folder) | Yes | Yes | Yes | Yes | `usage`, 2. `cache: path`, 4. `project: path`, 3. |
 | 2 | Read `robco.toml`, in the six steps of [Order of checks](#order-of-checks) | Yes | Yes | Yes | Yes | `project: none`, 3. `io: read`, 9. A `manifest:` code, 3. |
-| 3 | Delete `build/NAME.HTP` when it is there | No | Yes | Yes | Yes | `io: write`, 9 |
+| 3 | Delete `build/NAME.HTP` when it is there, by [What a build writes and deletes](#what-a-build-writes-and-deletes) | No | Yes | Yes | Yes | `io: write`, 9 |
 | 4 | Find and read the scenario files, then read the golden images, by [robco test](#robco-test) | No | No | No | Yes | A `test:` code, 3. `io: read`, 9. |
 | 5 | Read `robco.lock`, by [Reading the lock](./STUDIO_PROJECT.md#reading-the-lock). When the file is there, check it for [a stale lock](./STUDIO_PROJECT.md#a-stale-lock), as far as the manifest and the lock alone can tell. | No | Yes | Yes | Yes | `io: read`, 9. `lock: syntax`, `lock: format`, `lock: unknown key`, `lock: entry`, `lock: stale`, 3. |
 | 6 | Resolve: read the index and pick the `pipos` package and the packages it requires, by [Resolving requires](./SDK_PACKAGE.md#resolving-requires), then the two tools it names, by [Tools a package names](./SDK_PACKAGE.md#tools-a-package-names) | Always | Without a lock | Without a lock | Without a lock | An `index:` code, `sdk: no package`, `sdk: no tool`, 4 |
@@ -410,6 +481,32 @@ flowchart TB
 | 7 | Write `build/NAME.HTP` and `build/NAME.elf` | `io: write` |
 
 A program that exits with a code other than 0 fails its step. Each line a program prints becomes a `diagnostic` line with `--json`. [What a holotape build produces](./STUDIO_PROJECT.md#what-a-holotape-build-produces) says what is left after a failure.
+
+| Case | Error |
+|---|---|
+| A program of `bin/` that the host cannot start | `tool: program` |
+| A source that the host does not let the tool read | `io: read`, at the compile step of that source |
+| A program that exits with 0 and leaves no output file, as a compile with `-fsyntax-only` would | The code of its step: `build: compile`, `build: link` or `build: objcopy`. The detail names the missing output. |
+| A `flags.json` that breaks [What a tool accepts in flags.json](./SDK_PACKAGE.md#what-a-tool-accepts-in-flagsjson) | `package: manifest`, before any program starts |
+
+### What a build writes and deletes
+
+A build writes under `build/` of the project root and nowhere else. A package and a project both come from outside, so the build proves where each output lands, and it never follows a link when it writes or deletes.
+
+| Rule | Detail |
+|---|---|
+| The outputs | The object of the startup code, one object per source, `build/NAME.elf`, the raw image that `objcopy` writes, and `build/NAME.HTP`. Where the objects and the raw image lie under `build/` is the tool's choice. |
+| Every output lies inside `build/` | The tool keeps its own list of the outputs and checks each path by its components before any command runs. It never reads the outputs off a command line. A path outside `build/` is a fault of the tool: `internal`. |
+| `build` is a real folder | When the project root holds a `build` that is a link, or that is no folder, the command fails with `io: write` at step 3 and deletes nothing. So the older tape of another folder is never deleted through a link. |
+| The older tape goes first | Step 3 of [the steps](#the-steps-of-update-build-run-and-test) deletes `build/NAME.HTP`, right after the manifest gave `NAME`. A tape that is a link is removed as a link, and its target stays. |
+| Folders | The tool creates each folder under `build/` one component at a time. A component that is a link, or that is no folder, fails with `io: write`. |
+| Outputs are removed before the commands | Before the first command, the tool removes whatever sits at each output path: a file of an earlier build, or a link, which is removed as a link. A folder there fails with `io: write`. |
+| Outputs must exist after | After each command, its output must be a regular file, and no link. So a file there is one that this run wrote, and an older object can never stand in for a failed compile. |
+| The tape | The tool writes the sealed tape to `build/NAME.HTP.tmp`, which it creates new, and renames it to `build/NAME.HTP`. It removes a stale regular file of that name first. Any other entry there fails with `io: write`. The rename is the last thing a build does, so a build that fails leaves no new tape. |
+| Inputs may be links | The icon, a source and a source folder may be symbolic links that stay inside the project root, by the path rules of [robco.toml](./STUDIO_PROJECT.md#syntax). One that leads outside fails with `manifest: path`. |
+| File names that a pattern matched | They keep the path rules too, as [robco.toml](./STUDIO_PROJECT.md#syntax) says. A matched name becomes a source path, an object path under `build/` and an argument of the compiler. |
+
+A failure of the host on any of these is `io: write`, with the path.
 
 The `result` line adds:
 
@@ -1119,7 +1216,8 @@ One line each, so nobody adds them by accident:
 
 - `robco run` without `--headless`, and any window.
 - Keys on the command line of `robco run`.
-- `robco sdk remove` and `robco sdk doctor`, and an index URL built into the tool.
+- `robco sdk remove` and `robco sdk doctor`, and an index URL built into the tool. So no command removes a package or a tool: a person deletes its folder in the cache, and the error that asks for it names the folder.
+- A hash of an installed file on every use. An install checks each file once.
 - Byte counts inside a download, and steps that run at the same time.
 - A JSON line for the script channel, and parsed markers as JSON. A caller parses the `text` of a `serial` line.
 - Sound, the holotape slot, GPIO lines, a second machine.
