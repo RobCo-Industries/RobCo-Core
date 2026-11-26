@@ -396,7 +396,7 @@ A `pipos` package holds exactly these files. The third column says where each co
 | `boot/PIPOS.IMG` | The release kernel | Pip-OS `build/pipos.img` |
 | `boot/RUNNER.ROM` | The runner ROM: it launches the project's tape and prints its exit status. See [The runner ROM](#the-runner-rom). | Pip-OS `sdk/examples/runner/`, built |
 | `boot/config.txt` | The default `config.txt` | Pip-OS `boot/config.txt` |
-| `boot/fwstub.bin` | The QEMU firmware stub | RobCo-Core `tests/fwstub/`, built |
+| `boot/fwstub.bin` | The QEMU firmware stub. It makes the firmware entry of [State at entry](./BOOT_PROTOCOL.md#state-at-entry) in place of the firmware. | RobCo-Core `tests/fwstub/`, built |
 | `boot/pipos.elf` | The kernel's ELF, for a debugger | Pip-OS `build/pipos.elf` |
 | `docs/API.md` | The system call reference | Pip-OS `docs/API.md` |
 | `flags.json` | Compile and link flags. See [flags.json](#flagsjson). | The package job, from `sdk/pipos-app.mk` |
@@ -413,7 +413,7 @@ The headers are the whole of `sdk/include/pipos/`, byte for byte:
 | `pip.h` | Includes the nine others. A tape or a ROM includes `<pipos/pip.h>` and nothing else of the SDK. |
 | `abi.h` | Call numbers, error codes, limits and the structs of [PIPOS_ABI.md](./PIPOS_ABI.md) |
 | `crc32.h` | `pip_crc32()` |
-| `crt0.h` | `pip_main()` and the registers at entry |
+| `crt0.h` | `pip_main()` and the registers at entry, which are those of a launch in [State at entry](./BOOT_PROTOCOL.md#state-at-entry) |
 | `heap.h` | The heap allocator |
 | `ini.h` | The INI parser, `pip_ini_get()` and its codes |
 | `printf.h` | `pip_printf()` and `pip_snprintf()` |
@@ -656,7 +656,7 @@ State today: Pip-OS builds it from `sdk/examples/runner/` with its SDK and ships
 
 These are facts of the kernel as it is, and the runner is shaped by them. None is a request.
 
-The kernel enters a ROM and a holotape by a launch, which returns, and not by a handoff: see [Handoff and launch](./BOOT_PROTOCOL.md#handoff-and-launch). Every kernel marker that this table names is a row of [Events](./BOOT_PROTOCOL.md#events). [Whose line a marker is](./BOOT_PROTOCOL.md#whose-line-a-marker-is) gives their order around a launch.
+The kernel enters a ROM and a holotape by a launch, which returns, and not by a handoff: see [Firmware entry, handoff and launch](./BOOT_PROTOCOL.md#firmware-entry-handoff-and-launch). The launch column of [State at entry](./BOOT_PROTOCOL.md#state-at-entry) gives what such an image finds, and the rows of this table that name the mode, the registers or the stack follow it. Every kernel marker that this table names is a row of [Events](./BOOT_PROTOCOL.md#events). [Whose line a marker is](./BOOT_PROTOCOL.md#whose-line-a-marker-is) gives their order around a launch.
 
 | Fact | Consequence |
 |---|---|

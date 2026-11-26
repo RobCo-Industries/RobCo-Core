@@ -24,52 +24,83 @@ Each loader:
 2. Opens the file, reads it into the slot and validates it as described in [IMAGE_FORMAT.md](./IMAGE_FORMAT.md). A failed attempt emits `ev=error` with the code and the path. A switch to the backup file emits `ev=fallback`. Once an image has loaded and passed every check, the stage emits `ev=load` with its path, size and CRC.
 3. Updates the boot info, as described below.
 4. Prepares the CPU for the jump.
-5. Jumps to `load_addr` with the registers in the next table. Emits `ev=jump` right before.
+5. Enters the image at `load_addr`. Emits `ev=jump` right before. RETROS-BIOS and MFBootAgent enter it by a handoff, and Pip-OS by a launch. [State at entry](#state-at-entry) gives the state of each.
 
 For a holotape, Pip-OS emits other events at steps 2 and 5: `ev=holo_error` for a failed attempt, no `ev=load`, and `ev=holo_start` right before it enters the tape. [Whose line a marker is](#whose-line-a-marker-is) lists the lines of every transfer.
 
-CPU state at the jump between terminal stages:
-
-| Item | State |
-|---|---|
-| Mode | SVC |
-| IRQ, FIQ | Masked in CPSR. Every source and FIQ routing disabled at the controller. |
-| MMU | Off, even if the previous stage had it on |
-| D-cache | Cleaned and invalidated, then off |
-| I-cache | Invalidated. Off when the previous stage used `mmu.h`. |
-| Timers | System timer channels 1 and 3 parked a full counter wrap ahead, their match flags cleared |
-| UART | PL011 left on, FIFO drained |
-| Framebuffer | Left on. Its address is in the boot info. |
-
-`robco_handoff(entry, bi, fdt_or_atags)` in `src/arch/handoff.c` does steps 4 and 5, in this order:
+`robco_handoff(entry, bi, fdt_or_atags)` in `src/arch/handoff.c` does steps 4 and 5 of a handoff, in this order:
 
 1. Masks IRQ and FIQ on the CPU.
-2. Disables FIQ routing and every IRQ source at the interrupt controller: pending 1, pending 2 and basic.
+2. Disables FIQ routing and every IRQ source at the interrupt controller at base + `0xB200`: pending 1, pending 2 and basic. It does not touch the local controller of BCM2836 and BCM2837 at `0x40000000`.
 3. Sets system timer compare channels 1 and 3, the channels the ARM side owns, to one tick before the current counter value, so they cannot match for about 71 minutes. Then it clears their match flags. The next stage takes no stale timer interrupt when it unmasks a timer source.
 4. If the MMU or D-cache is on and the image links `mmu_disable()`, which any image that uses `mmu.h` or `cache.h` does, it calls it. `mmu_disable()` cleans and invalidates the whole D-cache on every supported CPU, then turns the MMU, D-cache and I-cache off. Otherwise it turns the MMU and D-cache off, and cleans the D-cache first only on ARM1176.
 5. Invalidates the I-cache and the branch predictor.
-6. Jumps to `entry` in SVC mode with IRQ and FIQ masked and the registers below.
+6. Jumps to `entry` in SVC mode with IRQ and FIQ masked, and with r0 to r3 as the handoff column of [State at entry](#state-at-entry) gives them.
 
-The caller may call `robco_handoff()` with the MMU and caches on or off when it turned them on with `mmu.h`. The next stage then starts with them off and every dirty line in memory. An image that turned the caches on by its own code, without linking `mmu.h` or `cache.h`, must clean them first on ARMv7 and later. The caller drains the UART with `uart_flush()`. The cache behaviour of the handoff is pending hardware validation.
+The caller may call `robco_handoff()` with the MMU and caches on or off when it turned them on with `mmu.h`. The next stage then starts with them off and every dirty line in memory. An image that turned the caches on by its own code, without linking `mmu.h` or `cache.h`, must clean them first on ARMv7 and later. The caller drains the UART with `uart_flush()` before the call: `robco_handoff()` does not touch the UART. The cache behaviour of the handoff is pending hardware validation.
 
-Pip-OS enters ROMs and holotapes differently, in USR mode. See [PIPOS_ABI.md](./PIPOS_ABI.md). That transfer is a launch, not a handoff.
+Pip-OS enters ROMs and holotapes differently, in USR mode. That transfer is a launch, not a handoff.
 
-### Handoff and launch
+### Firmware entry, handoff and launch
 
-Control moves from one image to another in two ways. Every spec file uses these two names, and only for these two things.
+An image gets control in three ways. Every spec file uses these three names, and only for these three things.
 
-| Kind | What it is | Where the suite does it | Does it return |
+| Kind | What it is | Where it happens | Does it return |
 |---|---|---|---|
-| Handoff | A jump into an image in SVC mode. Between stages `robco_handoff()` does it, with the CPU state above. The image that hands off ends there: nothing gives control back to it. | The firmware into the first image. RETROS-BIOS into MFBootAgent. MFBootAgent into UOS, MAINT or DIAG. | Never |
+| Firmware entry | The firmware of the board loads an image at `0x8000` and jumps into it. No stage of the suite ran before it. The CPU mode depends on the board: SVC on BCM2835, HYP on BCM2836 and BCM2837. In the tests the firmware stub takes the place of the firmware. | The firmware into the first image of a chain, and into an image booted alone | Never |
+| Handoff | A stage loads the next image and jumps into it through `robco_handoff()`, always in SVC mode. The stage that hands off ends there: nothing gives control back to it. | RETROS-BIOS into MFBootAgent. MFBootAgent into UOS, MAINT or DIAG. | Never |
 | Launch | Pip-OS runs an image in USR mode. Pip-OS stays in charge: it serves the system calls of the image, and it runs on when the image ends. | Pip-OS into the ROM, at boot. Pip-OS into a holotape, when the ROM calls `holo_launch`. | Yes, when the image ends or Pip-OS kills it |
 
-The terminal chain has only handoffs. The Pip-Boy chain has one handoff, from the firmware into Pip-OS, and then only launches.
+The terminal chain is one firmware entry, then only handoffs. The Pip-Boy chain is one firmware entry, into Pip-OS, then only launches.
+
+The firmware entry is no handoff. An image that the firmware entered must not expect the state of a handoff: on BCM2836 and BCM2837 it starts in HYP mode and must leave it, as step 3 of the [startup sequence](./BOARD_SUPPORT.md#startup-sequence) does. `src/arch/start.S` runs first in every image that links RobCo-Core, so it accepts both kinds of entry. The marker `ev=handoff` is named after the trust rule it reports. An image that is no first stage prints it after a firmware entry too, with `trusted=0`.
 
 A launch nests once. While a holotape runs, the ROM waits inside `holo_launch`, and a holotape launches nothing, by [Launching](./PIPOS_ABI.md#launching).
 
-A restart of the board is neither. It ends every image, and the firmware then hands off to the first image again.
+A restart of the board is none of the three. It ends every image, and the firmware then enters the first image again.
 
-[Whose line a marker is](#whose-line-a-marker-is) says what each side prints around a handoff and around a launch.
+[Whose line a marker is](#whose-line-a-marker-is) says what each side prints around each of the three.
+
+### State at entry
+
+This table is the only place that says what an image finds when it gets control. Every other sentence of the specs that names one of these properties follows this table and links here.
+
+The stub column is the firmware entry as the tests make it: `tests/fwstub/fwstub.S`, loaded by `boot()` of `tests/harness/boot.py`, by [Firmware stub plus loader](./TESTING.md#firmware-stub-plus-loader).
+
+| Property | Firmware entry, on a board | Firmware entry, by the stub of the tests | Handoff, through `robco_handoff()` | Launch, by Pip-OS |
+|---|---|---|---|---|
+| Processor mode | SVC on BCM2835. HYP on BCM2836 and BCM2837. Not verified in code. | SVC on `raspi0` and `raspi1ap`. Non-secure HYP on `raspi2b` and `raspi3b`, or SVC there with `mode="svc"`. | SVC | USR |
+| Interrupts | Not defined. `start.S` masks IRQ and FIQ itself at step 3. Not verified in code. | IRQ and FIQ masked in CPSR. On the SVC path of `raspi0`, `raspi1ap` and `raspi2b` that is the reset state of the CPU, which the stub leaves. | IRQ and FIQ masked in CPSR. FIQ routing and every IRQ source disabled at the interrupt controller at base + `0xB200`. The local controller of BCM2836 and BCM2837 is as the previous stage left it. | IRQ enabled. FIQ masked. |
+| MMU and caches | Off. `start.S` does not turn them off, so an image relies on this. Not verified in code. | Off: the reset state of the CPU, which the stub leaves | MMU off. D-cache off. It is cleaned and invalidated first when the previous stage links `mmu.h` or `cache.h`, and cleaned on ARM1176 otherwise. I-cache and branch predictor invalidated. I-cache off when the previous stage used `mmu.h`. Pending hardware validation. | MMU on, with the map of [Sandbox](./PIPOS_ABI.md#sandbox). D-cache and I-cache on. |
+| `r0` | `0`. Not verified in code. | `0` | `0` | Address of `pipos_startup_t` |
+| `r1` | The machine type. Not verified in code. | The machine id of the board table: `0xC42` or `0xC43` | The `r1` that the stage that hands off got at its own entry | `0` |
+| `r2` | Address of the ATAGS list, `0x100`, with no `.dtb` on the card. Address of the DTB with one. Not verified in code. | `0x100`, an ATAGS list with `ATAG_CORE`, `ATAG_MEM` and `ATAG_NONE` | `0x00101000`, the DTB or ATAGS copy, or `0` if there is none | `0` |
+| `r3` | Not defined | Not defined. The stub as built leaves `0`. | `0x00100000`, the address of the boot info | `0` |
+| Other registers | Not defined | Not defined | Not defined | `lr` is the exit trampoline. `r4` to `r12` are `0`. |
+| Stack | None. The image sets its own stacks at step 5 of the startup sequence. | None, as on a board | None, as on a board. No image uses a stack of the previous stage. | `sp` is the top of the image's own region: `0x01800000` for the ROM, `0x02000000` for a holotape. The stack is 64 KiB. |
+| Where the image sits | At `0x8000`, the file as it is on the card. The firmware checks nothing. Not verified in code. | At `0x8000`, the file byte for byte | At its `load_addr`, which equals the slot base: `0x00200000` or `0x00400000`. The loader validated it. | At its `load_addr`, which equals the slot base: `0x00400000` for the ROM, `0x00800000` for a holotape. Pip-OS validated it. |
+| Entry point | `0x8000`, byte 0 of the image | `0x8000` | `load_addr`, byte 0 of the image | `load_addr`, byte 0 of the image |
+| Boot info block | None. `r3` is not defined, and RAM at `0x00100000` can hold an old block after a restart. A first stage reads neither. | None. `r3` is `0`, so the [trust rule](#trust-rule) fails and the image cold-boots. | A sealed `robco_bootinfo_t` at `0x00100000`. The image trusts it by the trust rule. | None that the image can read. Pip-OS keeps its block in its own range. The image gets `pipos_startup_t`. |
+| UART | Not relied on. The image sets up the PL011 itself, pins and divisor. Not verified in code. | Not set up | PL011 on, as the previous stage set it. Its FIFO is drained when that stage called `uart_flush()` before the handoff. | No access. The image prints through the `log` call. |
+| Framebuffer | Not relied on. The image asks for its own through the mailbox. Not verified in code. | Not set up | Left on when a previous stage set one up. Its address is in the boot info, and caps bit 0 is set. | No access. The image draws through the system calls. |
+| System timer | Not defined | The reset state | Compare channels 1 and 3 parked a full counter wrap ahead, their match flags cleared | No access. Pip-OS owns the timer. |
+| Vector base | Not defined. The image sets it at step 6 of the startup sequence. | Not defined, as on a board | Still the one of the previous stage, until step 6 of the startup sequence | The one of Pip-OS. A fault of the image goes to Pip-OS. |
+| Secondary cores | Held by the firmware outside the image on BCM2836 and BCM2837. Not verified in code. `start.S` parks a core that reaches the entry point all the same, at step 2. | Cores 1 to 3 parked in a `wfi` loop inside the stub. Core 0 alone enters the image. | As they were: `robco_handoff()` starts no core and moves none. Core 0 alone enters the image. | As they were. Core 0 alone runs the image. |
+
+Where each column was read:
+
+| Column | Read in | What stays open |
+|---|---|---|
+| Firmware entry, on a board | The firmware is not code of the suite, so no cell of this column can be verified in code. The cells follow what `start.S` and `bootinfo_copy_fw_blob()` accept. One run on a Zero W 1.1 printed `entry_mode=svc`, see [the Zero W result](../HARDWARE_VALIDATION.md#zero-w-11-exampleshello-2026-11-24). | Every cell marked "Not verified in code". HYP mode on BCM2836 and BCM2837, the state of the MMU and where the firmware holds the secondary cores were never seen on a board. |
+| Firmware entry, by the stub | `tests/fwstub/fwstub.S`, `tests/fwstub/a64_shim.py`, `boot_args()` of `tests/harness/boot.py` | The reset state of the CPU is QEMU's, not the stub's code |
+| Handoff | `src/arch/handoff.c` and `src/arch/start.S`. The three callers for `r2`, `r3` and `uart_flush()`: `examples/chain1/main.c`, `src/main.c` of RETROS-BIOS and `src/main.c` of MFBootAgent. | The cache cells are pending hardware validation. No handoff ran on a board. |
+| Launch | `src/arch/umode_entry.S` and `src/arch/umode.c` of RobCo-Core. `kernel/rom.c`, `kernel/sys_holo.c`, `kernel/holo.h`, `kernel/main.c` and `sdk/include/pipos/abi.h` of Pip-OS. | The map on BCM2837 is pending hardware validation, as [Sandbox](./PIPOS_ABI.md#sandbox) says |
+
+Three rules follow from the table:
+
+1. An image that links RobCo-Core works after a firmware entry on a board, after one by the stub and after a handoff. `start.S` sets every cell that differs between the three.
+2. The writer of an image that does not link `start.S` must do steps 2 to 6 of the [startup sequence](./BOARD_SUPPORT.md#startup-sequence) in the image's own start code: park the secondary cores, leave HYP mode, mask the interrupts, set the stacks and set the vector base.
+3. The writer of an image must not rely on a cell that says "Not defined" or "Not relied on".
 
 ### Boot volume
 
@@ -216,6 +247,8 @@ The [maintenance image](#maintenance-image) reads only the `[maint]` section and
 
 ## Registers at entry
 
+The registers of a handoff, as `robco_handoff()` sets them:
+
 | Register | Value |
 |---|---|
 | r0 | `0` |
@@ -223,7 +256,7 @@ The [maintenance image](#maintenance-image) reads only the `[maint]` section and
 | r2 | Address of the DTB or ATAGS copy, `0x00101000`, or `0` if there is none |
 | r3 | `0x00100000`, the boot info address |
 
-Firmware entry, for comparison: r0 is `0`, r1 is the machine type, r2 points at ATAGS at `0x100`, r3 is undefined.
+These are the handoff cells of [State at entry](#state-at-entry). The same table has the registers of a firmware entry, where r3 is not defined, and of a launch.
 
 ## Entry API
 
@@ -239,7 +272,7 @@ void robco_main(void);
 
 | Accessor | Header | Returns |
 |---|---|---|
-| `robco_boot_args()` | `robco/boot.h` | `robco_boot_args_t`: r0 to r3 at entry and the entry mode, CPSR bits [4:0] |
+| `robco_boot_args()` | `robco/boot.h` | `robco_boot_args_t`: r0 to r3 at entry and the entry mode, CPSR bits [4:0], as `start.S` saved them. [State at entry](#state-at-entry) says what they hold after a firmware entry and after a handoff. |
 | `board_get()` | `robco/board.h` | `robco_board_t`: MIDR, SoC, peripheral base, VC bus alias, board revision, ARM memory |
 | `bootinfo_get()` | `robco/bootinfo.h` | `const robco_bootinfo_t *`, the trusted block, the block the image built with `bootinfo_build()`, or `NULL` |
 | `bootinfo_inherited()` | `robco/bootinfo.h` | 1 if the block from the previous stage passed the trust rule |
@@ -248,7 +281,7 @@ The accessors return pointers to data the library owns. Callers must not write t
 
 ## Boot info
 
-The boot info block lives at `0x00100000` in the terminal chain. Pip-OS keeps its own copy inside its own range. The struct is version 2. It replaces `termlink_info_t` from MFBootAgent.
+The boot info block lives at `0x00100000` in the terminal chain. Pip-OS keeps its own copy inside its own range. [State at entry](#state-at-entry) says which kind of entry gives an image a block. The struct is version 2. It replaces `termlink_info_t` from MFBootAgent.
 
 All fields are little-endian. The struct is packed with no padding. Strings are ASCII and NUL-terminated within their arrays.
 
@@ -393,13 +426,13 @@ A stage trusts the boot info only if all of these hold:
 
 If any check fails, the stage cold-boots. It detects the board, queries the mailbox and builds a fresh block. It sets `boot_flags` bit 2. Then it continues as normal. This is why every stage can run alone.
 
-RETROS-BIOS and Pip-OS are first stages. They always cold-boot and ignore r3. RAM can keep an old block across a watchdog reset, and the firmware does not define r3.
+RETROS-BIOS and Pip-OS are first stages. They always cold-boot and ignore r3. RAM can keep an old block across a watchdog reset, and a firmware entry does not define r3, by [State at entry](#state-at-entry).
 
 A trusting stage still reads MIDR. If MIDR differs from `midr`, it cold-boots.
 
 Before the jump, the loader sets `stage` to its own id, updates the fields it changed, and recomputes the CRC. `bootinfo_build(bi, stage)` does this and seals the block. `bootinfo_seal()` recomputes the CRC after a later change.
 
-A stage passes on the state it did not set up itself. Hardware such as a framebuffer stays active across the handoff, so its fields stay valid. The rule: a field that describes state this stage set up comes from this stage. Every other field is carried over from the trusted block. With no trusted block, the stage fills every field itself.
+A stage passes on the state it did not set up itself. Hardware such as a framebuffer stays active across the handoff, by the UART and framebuffer rows of [State at entry](#state-at-entry), so its fields stay valid. The rule: a field that describes state this stage set up comes from this stage. Every other field is carried over from the trusted block. With no trusted block, the stage fills every field itself.
 
 | Field group | Comes from this stage when |
 |---|---|
@@ -418,7 +451,7 @@ A stage that sets up a new framebuffer without a console clears `con_cols`, `con
 
 ## DTB and ATAGS
 
-The first stage copies what the firmware passed in r2 to `0x00101000`.
+The first stage copies what the firmware passed in r2 to `0x00101000`. [State at entry](#state-at-entry) has r2 of a firmware entry.
 
 - If the word at r2 is `0xD00DFEED` in big-endian order, it is a DTB. The size is the big-endian `totalsize` at offset 4.
 - Otherwise, if r2 points at an `ATAG_CORE` tag, `0x54410001`, it is an ATAGS list. The size runs to and includes the `ATAG_NONE` tag.
@@ -448,7 +481,7 @@ value  = 1*( VCHAR except SP )
 - Markers are always on. They are not behind a debug flag.
 - An image never puts a marker on a line with other output of its own. Code may print `\n` before a marker to end a partial line.
 - During a launch two images print on one port. A marker of `pipos` may then follow text that a ROM or a holotape left unfinished on the same line. So a reader finds a marker by `@RC ` anywhere in a line, as [When a run is over](./SDK_PACKAGE.md#when-a-run-is-over) defines it for a tool.
-- The first marker of an image that a handoff entered is `boot`. An image that a launch entered, a ROM or a holotape, prints no `boot`. See [Whose line a marker is](#whose-line-a-marker-is).
+- The first marker of an image that a firmware entry or a handoff entered is `boot`. An image that a launch entered, a ROM or a holotape, prints no `boot`. See [Whose line a marker is](#whose-line-a-marker-is).
 
 Example:
 
@@ -463,12 +496,12 @@ A marker may carry more keys than the table of [Events](#events) lists, and a st
 
 ### Whose line a marker is
 
-[Handoff and launch](#handoff-and-launch) names the two ways control moves between images. Six rules say whose line a marker is. The second column says what each rule covers.
+[Firmware entry, handoff and launch](#firmware-entry-handoff-and-launch) names the three ways an image gets control. Six rules say whose line a marker is. The second column says what each rule covers.
 
 | Rule | Covers | Detail |
 |---|---|---|
 | Own name | Every line | An image prints under its own stage name. `stage=` never names the image that a line is about: `load`, `jump`, `rom_exit` and `holo_kill` carry the name of the image that loaded, entered or ended the other one. An image reports its own tools and commands itself. |
-| First line | A handoff | The first marker of the entered image is `boot`. On an unsupported board it is the `error` of [Events](#events) instead. An image that a launch entered prints no `boot`. |
+| First line | A firmware entry and a handoff | The first marker of the entered image is `boot`. On an unsupported board it is the `error` of [Events](#events) instead. An image that a launch entered prints no `boot`. |
 | Load | A handoff and a launch | The image that loads another one prints how the load went. The loaded image prints none of those lines for itself. |
 | No return | A handoff | `jump` is the last line of the stage that hands off, with one exception. That stage never runs its own code again, so every later line belongs to the entered image, under its own name. The exception is `exception` under the old name, when the entered image faults before step 6 of its [startup sequence](./BOARD_SUPPORT.md#startup-sequence), while the vector base still points into the old stage. |
 | Return | A launch | Pip-OS prints under `stage=pipos` before, during and after a launch. Its `jump` and its `holo_start` are not last lines. It ends every launch that returns with one line of its own, which ends in a line feed. While a holotape runs, the ROM that called `holo_launch` prints nothing. |
@@ -482,7 +515,7 @@ The lines around each transfer. Lines of the same stage that this table does not
 
 | Transfer | Kind | Before, and who prints | After, and who prints |
 |---|---|---|---|
-| The firmware into the first image of a chain, or into an image booted alone | Handoff | Nothing. The firmware prints no marker. | The image: `boot`. An image that is no first stage then prints `handoff`. |
+| The firmware into the first image of a chain, or into an image booted alone | Firmware entry | Nothing. The firmware prints no marker. | The image: `boot`. An image that is no first stage then prints `handoff`, with `trusted=0` unless RAM held an old block that passes the [trust rule](#trust-rule). |
 | RETROS-BIOS into MFBootAgent, at boot or by `BOOT` in the shell | Handoff | `bios`: `load`, `bootinfo`, `jump` | `bootagent`: `boot`, `handoff` |
 | MFBootAgent into UOS, MAINT or DIAG | Handoff | `bootagent`: `choose`, `load`, `bootinfo`, `jump` | `uos`, `maint` or `diag`: `boot`, `handoff` |
 | Pip-OS into the ROM | Launch | `pipos`: `load`, `jump` | `pipos`: `rom_exit` or `rom_kill`, then `ready rom=1` |
@@ -515,7 +548,7 @@ Where the keys or the values of an event differ by stage, the last column says s
 
 | Event | Keys | Printed by | Meaning and values |
 |---|---|---|---|
-| `boot` | `midr soc base board_rev mem entry_mode` | `bios`, `bootagent`, `uos`, `maint`, `diag`, `pipos` | First marker of an image that a handoff entered. `entry_mode` is the CPU mode at entry, such as `svc` or `hyp`. `bios`, `bootagent`, `maint` and `diag` add `version`, their own version. `uos` has `version entry_mode` only. It prints `midr soc base rev` in an event of its own, `board`. A ROM and a holotape print no `boot`. |
+| `boot` | `midr soc base board_rev mem entry_mode` | `bios`, `bootagent`, `uos`, `maint`, `diag`, `pipos` | First marker of an image that a firmware entry or a handoff entered. `entry_mode` is the CPU mode at entry, by [State at entry](#state-at-entry): `svc` after a handoff, `svc` or `hyp` after a firmware entry, and `other` for any other mode. `bios`, `bootagent`, `maint` and `diag` add `version`, their own version. `uos` has `version entry_mode` only. It prints `midr soc base rev` in an event of its own, `board`. A ROM and a holotape print no `boot`. |
 | `handoff` | `trusted=0\|1` | `bootagent`, `uos`, `maint`, `diag` | Result of the trust rule. A first stage prints none. `maint` adds `flags`, the `boot_flags` it received, when `trusted=1`. |
 | `mount` | `lba blocks` | `bios`, `bootagent`, `uos`, `maint`, `pipos` | The stage mounted its boot volume. For `bios` and `bootagent` that is the volume that holds the next image. `lba` is 0 for a card with no partition table. `bios` and `pipos` add `part`, the MBR slot 0 to 3 or `whole` for a card with no partition table. `uos` has `result`, then `lba`, or `why rc`, and no `blocks`. Its `result` is `ok`, `notree` for a volume with no `/UOS` folder, or `none`. |
 | `card` | `rc`, then `sd`, `part` or `fs why` | `pipos` | The result of the card mount. `rc` is `ok`, `nocard`, `nopart` or `nomount`. |

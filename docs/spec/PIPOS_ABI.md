@@ -10,7 +10,7 @@ Rows marked "draft" in a status column may change before 1.0 is frozen. Rows mar
 
 ## Entry state
 
-Pip-OS loads the image as described in [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md) and enters it at `load_addr`.
+Pip-OS loads the image as described in [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md) and enters it at `load_addr`. This is a launch. The launch column of [State at entry](./BOOT_PROTOCOL.md#state-at-entry) holds the same values beside those of a firmware entry and of a handoff, with the MMU, the caches and the devices.
 
 | Item | ROM | Holotape |
 |---|---|---|

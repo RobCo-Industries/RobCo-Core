@@ -35,7 +35,7 @@ The harness is Python with pytest and Pillow in a venv. `tests/harness/` holds t
 
 A raw image passed with `-kernel` loads at `0x10000`, not `0x8000` (fact V1). Our images link at `0x8000` and do not relocate. A raw `-kernel` run would crash.
 
-An ELF passed with `-kernel` loads at its link address (V2). On `raspi2b` it starts all four cores at the entry point. Real firmware parks the secondaries and enters in HYP. So an ELF run does not match hardware either.
+An ELF passed with `-kernel` loads at its link address (V2). On `raspi2b` it starts all four cores at the entry point. A firmware entry on that board keeps the secondaries out of the image and is in HYP mode, by [State at entry](./BOOT_PROTOCOL.md#state-at-entry). So an ELF run does not match hardware either.
 
 ### Firmware stub plus loader
 
@@ -51,7 +51,7 @@ qemu-system-arm -M raspi2b -display none -monitor none -no-user-config \
   -device loader,addr=0x7f00,data=<word>,data-len=4 ...
 ```
 
-`fwstub.bin` mimics the firmware handoff. It is loaded raw at `0x0`, where AArch32 cores start when QEMU has no kernel. All cores run it.
+`fwstub.bin` makes the firmware entry in place of the firmware. It is loaded raw at `0x0`, where AArch32 cores start when QEMU has no kernel. All cores run it. [State at entry](./BOOT_PROTOCOL.md#state-at-entry) has one column for the stub and one for the firmware of a board, and says where the two differ.
 
 - It parks secondary cores in a `wfi` loop. It reads MPIDR only when the MIDR part is not `0xB76`.
 - It reads a parameter block at `0x7F00`: the magic `RCFW`, the machine id, the RAM size and flags. The harness writes these four words with `-device loader`. Without the magic it uses `0xC42` and 256 MiB.

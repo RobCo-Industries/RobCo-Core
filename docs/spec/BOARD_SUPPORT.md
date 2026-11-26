@@ -189,7 +189,7 @@ framebuffer_height=480
 framebuffer_depth=32
 ```
 
-`arm_64bit=0` makes the firmware load the image at `0x8000` in AArch32 state. The framebuffer lines set the default mode. Stages still ask for 640x480x32 through the mailbox.
+`arm_64bit=0` makes the firmware load the image at `0x8000` in AArch32 state. That is a firmware entry, and [State at entry](./BOOT_PROTOCOL.md#state-at-entry) gives its state. The framebuffer lines set the default mode. Stages still ask for 640x480x32 through the mailbox.
 
 `tools/mkbootdir.sh <image.img> <target-dir> [--kernel-name NAME]` writes a boot directory with these settings, the image and the firmware files from `tools/fetch_firmware.sh`. It first verifies the image with `tools/rimg.py` and fails if the image is invalid, if it is not linked at 0x8000, or if `python3` (or `PYTHON`) is missing. Copy its files to the card's boot partition.
 
@@ -197,7 +197,7 @@ framebuffer_depth=32
 
 The card holds no `.dtb` file and no `overlays/` folder.
 
-Without a DTB the firmware passes an ATAGS list in r2, at `0x100`. It applies no overlays and patches nothing. The handoff is the same on every board and matches what QEMU gives. We do not parse device trees, so a DTB would only add firmware behaviour we cannot test.
+Without a DTB the firmware passes an ATAGS list in r2, at `0x100`. It applies no overlays and patches nothing. The registers of the firmware entry then have the same meaning on every board, and they match what the firmware stub of the tests gives. The CPU mode still differs by board: SVC on BCM2835, HYP on BCM2836 and BCM2837, by [State at entry](./BOOT_PROTOCOL.md#state-at-entry). We do not parse device trees, so a DTB would only add firmware behaviour we cannot test.
 
 ## Pi 4
 
@@ -205,18 +205,18 @@ BCM2711 has a row in the detection table so that the code does not design it out
 
 ## Startup sequence
 
-Every image starts in `src/arch/start.S`. The order is fixed.
+Every image that links RobCo-Core starts in `src/arch/start.S`. A ROM and a holotape do not: they start in the `crt0.S` of the Pip-OS SDK, after a launch. The order is fixed. The same code runs after a firmware entry and after a handoff, so it relies on no cell of [State at entry](./BOOT_PROTOCOL.md#state-at-entry) that differs between the two: steps 2, 3, 5 and 6 set the state themselves.
 
 | Step | Action | Reason |
 |---|---|---|
-| 1 | Save r0 to r3 in r4 to r7 and the entry mode, CPSR bits [4:0], in r8. | They carry the firmware arguments or the handoff. Later steps clobber r0 to r3. |
-| 2 | Read MIDR. If the part is not `0xB76`, read MPIDR and park every core whose bits [1:0] are not 0. | Multi-core parts may start secondaries at the entry point. See the ARM1176 trap below. |
-| 3 | If the entry mode is HYP, clear HCR, HCPTR and HSTR, then drop to SVC with `msr SPSR_hyp`, `msr ELR_hyp`, `eret`. Then force SVC with IRQ and FIQ masked, with `cpsid if`. | Pi 2 and Pi 3 firmware enters in HYP. HYP has its own banked registers and exception model. `cps` cannot leave HYP, so `eret` is the only way out. The HYP trap registers reset to unknown values, and a set HCPTR.TCP10 would make step 7 fault. |
+| 1 | Save r0 to r3 in r4 to r7 and the entry mode, CPSR bits [4:0], in r8. | They carry the registers of a firmware entry or of a handoff. Later steps clobber r0 to r3. |
+| 2 | Read MIDR. If the part is not `0xB76`, read MPIDR and park every core whose bits [1:0] are not 0. | A secondary core may reach the entry point: QEMU starts every core there for an ELF passed with `-kernel`. After a firmware entry and after a handoff core 0 alone arrives. See the ARM1176 trap below. |
+| 3 | If the entry mode is HYP, clear HCR, HCPTR and HSTR, then drop to SVC with `msr SPSR_hyp`, `msr ELR_hyp`, `eret`. Then force SVC with IRQ and FIQ masked, with `cpsid if`. | A firmware entry is in HYP mode on BCM2836 and BCM2837: Pi 2, Pi 3 and Zero 2 W. A handoff is always in SVC mode, and this step then only masks the interrupts again. HYP has its own banked registers and exception model. `cps` cannot leave HYP, so `eret` is the only way out. The HYP trap registers reset to unknown values, and a set HCPTR.TCP10 would make step 7 fault. |
 | 4 | If the part is not `0xB76`, set SCTLR.CP15BEN, bit 5. | ARMv7 and later need it for the CP15 barrier forms that `mmio.h` uses. Its reset value is not guaranteed on ARMv8 AArch32. ARM1176 has no such bit. |
-| 5 | Set sp for IRQ, FIQ, ABT, UND and SVC from the image's own `.stack` section. End in SVC. | Exceptions need a valid stack before VBAR points at handlers. Each image owns its stacks, so no stage depends on another stage's memory. |
+| 5 | Set sp for IRQ, FIQ, ABT, UND and SVC from the image's own `.stack` section. End in SVC. | Exceptions need a valid stack before VBAR points at handlers. Each image owns its stacks, so no stage depends on another stage's memory. No firmware entry and no handoff gives an image a stack. |
 | 6 | Clear SCTLR.V, then write VBAR. | Low vectors plus VBAR put the vector table inside the image. |
 | 7 | Enable cp10 and cp11 in CPACR, flush the prefetch buffer, then set FPEXC.EN. | The current flags emit no VFP code. Enabling access costs nothing and avoids an undefined-instruction trap if a later component uses VFP. |
-| 8 | Zero BSS from `__bss_start` to `__bss_end`. Then store the saved r0 to r3 and entry mode in `robco_boot_args_store`. | C code expects zeroed statics. A loader does not zero BSS for the image. The store sits in `.data`, so the BSS clear cannot erase it. |
+| 8 | Zero BSS from `__bss_start` to `__bss_end`. Then store the saved r0 to r3 and entry mode in `robco_boot_args_store`. | C code expects zeroed statics. A loader does not zero BSS for the image. The store sits in `.bss`, outside the bytes that the image CRC covers. The values wait in r4 to r8 until the clear is done, so the clear cannot erase them. |
 | 9 | Call `robco_start()`. It detects the board with `board_get()`, then calls `robco_main()` on a supported SoC. On any other SoC it halts, as the detection table describes. | One C entry point per image. See [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md). |
 | 10 | If `robco_main` returns, mask IRQ and FIQ and park in a `wfi` loop. | There is nowhere to return to. |
 
