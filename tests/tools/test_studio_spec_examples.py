@@ -1613,3 +1613,62 @@ def test_holotape_c_manifest_passes_the_rules_of_a_template_manifest():
     for step in check_scenario(tomllib.loads(scenario)):
         if "screen" in step:
             assert f"tests/golden/start/{step['screen']}.png" in paths
+
+
+def table_rows(text, head):
+    """The rows of the Markdown table that starts with the line `head`, as lists of cells."""
+    rows = []
+    for line in text.split(head + "\n", 1)[1].splitlines()[1:]:
+        if not line.startswith("|"):
+            break
+        rows.append([c.strip() for c in line.strip("|").split("|")])
+    return rows
+
+
+def test_flags_example_holds_the_keys_of_format_1():
+    flags = package_json('"cflags"')
+    text = section(PACKAGE, "What a tool accepts in flags.json")
+    rows = table_rows(text, "| Object | Format 1 defines | A tool requires |")
+    assert [r[0] for r in rows] == ["The object `linker_scripts`", "The object `crt0_defines`"]
+    for obj, defines, requires in rows:
+        key = ticks(obj)[0]
+        assert set(flags[key]) == set(ticks(defines)), key
+        assert set(ticks(requires)) < set(ticks(defines)), key
+    assert "rom" not in ticks(rows[0][2]) + ticks(rows[1][2])
+
+
+def test_rule_4_reads_a_star_as_underscore():
+    chars, devices = plain_chars(), device_names()
+    text = section(PROJECT, "Syntax")
+    rows = table_rows(text, "| Pattern | Read as | Result |")
+    assert len(rows) == 7
+    assert "_" in chars and not any("_" in d for d in devices)
+    for pattern, read_as, result in rows:
+        pattern = ticks(pattern)[0]
+        head, _, last = pattern.rpartition("/")
+        if "*" in head:
+            assert read_as == "" and result.startswith("`manifest: path`"), pattern
+            continue
+        assert ticks(read_as) == [last.replace("*", "_")], pattern
+        ok = is_plain_path((head + "/" if head else "") + last.replace("*", "_"), chars, devices)
+        assert ok == result.startswith("Fine"), pattern
+        assert ok or result.startswith("`manifest: path`"), pattern
+
+
+def test_golden_image_format_rows():
+    text = section(CLI, "Golden images")
+    rows = table_rows(text, "| Part | Rule |")
+    parts = [r[0] for r in rows]
+    assert parts == ["Signature and chunks", "`IHDR`", "`IDAT`", "Rows of pixels",
+                     "`PLTE` and `tRNS`",
+                     "Any other chunk whose name starts with a lower case letter",
+                     "Any other chunk whose name starts with an upper case letter, "
+                     "a second `IHDR` included"]
+    rule = dict(rows)
+    for fact in ("Bit depth 8", "Colour type 2", "Compression method 0, filter method 0",
+                 "Interlace method 0 or 1", "from 1 to 2^31 - 1"):
+        assert fact in rule["`IHDR`"], fact
+    assert "a filter type from 0 to 4" in rule["Rows of pixels"]
+    assert rule["`PLTE` and `tRNS`"].startswith("Refused")
+    assert rule[parts[5]].startswith("Passed over") and rule[parts[6]].startswith("Refused")
+    assert "with interlace method 0" in text
