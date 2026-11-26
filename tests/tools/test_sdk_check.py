@@ -261,6 +261,33 @@ def test_folder_whose_name_lacks_a_slash(package):
     assert_fails(package, "include/pipos/sub: the entry is a folder whose name lacks /")
 
 
+# SDK_PACKAGE.md "The archive", Entries: a type that an entry states agrees
+# with its name. (system, attributes, name, failure or None)
+TYPE_ROWS = [
+    (3, (stat.S_IFREG | 0o644) << 16, "include/pipos/sub/", "is a regular file whose name ends with /"),
+    (3, (stat.S_IFDIR | 0o755) << 16, "include/pipos/sub", "is a folder whose name lacks /"),
+    (3, (stat.S_IFDIR | 0o755) << 16, "include/pipos/sub/", None),
+    (3, 0o644 << 16, "include/pipos/sub/", None),
+    (0, 0x10, "include/pipos/sub", "is a folder whose name lacks /"),
+    (0, 0x20, "include/pipos/sub/", "is a regular file whose name ends with /"),
+    (0, 0x10, "include/pipos/sub/", None),
+    (0, 0, "include/pipos/sub/", None),
+    (0, 0x30, "include/pipos/sub/", None),
+]
+
+
+@pytest.mark.parametrize("system,attr,name,text", TYPE_ROWS)
+def test_stated_type_agrees_with_the_name(package, system, attr, name, text):
+    info = zip_info(name)
+    info.create_system, info.external_attr = system, attr
+    rewrite(package, entries(package) + [(info, b"")])
+    status, out = check(package)
+    if text is None:
+        assert "the entry" not in out, out
+    else:
+        assert f"FAIL: {name}: the entry {text}" in out, out
+
+
 def test_empty_name(package):
     info = zip_info("x")
     info.filename = "/"

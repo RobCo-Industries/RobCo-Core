@@ -305,19 +305,32 @@ def plain_name_ok(v, top=64):
     return is_str(v) and 1 <= len(v) <= top and plain_problem(v) is None
 
 
+# The directory attribute of an entry made on DOS.
+DOS_DIR = 0x10
+
+
 def entry_kind(info):
-    """'file', 'dir', or why the entry is neither."""
+    """'file', 'dir', or why the entry is neither. SDK_PACKAGE.md "The
+    archive": an entry made on Unix states its type in its mode bits, and one
+    made on DOS with attributes that are not all 0 in its directory
+    attribute. A stated type agrees with the name."""
     mode = info.external_attr >> 16
+    slash = info.filename.endswith("/")
     if info.create_system == 3 and stat.S_IFMT(mode):
         if stat.S_ISLNK(mode):
             return "is a symbolic link"
-        if stat.S_ISDIR(mode):
-            return "dir" if info.filename.endswith("/") else "is a folder whose name lacks /"
-        if not stat.S_ISREG(mode):
+        if not stat.S_ISDIR(mode) and not stat.S_ISREG(mode):
             return "is not a regular file or a folder"
-    if info.filename.endswith("/"):
-        return "dir"
-    return "file"
+        folder = stat.S_ISDIR(mode)
+    elif info.create_system == 0 and info.external_attr & 0xFF:
+        folder = bool(info.external_attr & DOS_DIR)
+    else:
+        folder = slash
+    if folder and not slash:
+        return "is a folder whose name lacks /"
+    if slash and not folder:
+        return "is a regular file whose name ends with /"
+    return "dir" if slash else "file"
 
 
 # SDK_PACKAGE.md "sdk.json" in table order. A kind adds required fields to
