@@ -222,6 +222,26 @@ def same_but_case(a, b):
     return fold(a) == fold(b)
 
 
+def case_twins(paths):
+    """SDK_PACKAGE.md "Names that differ only in case", in every component.
+    Each path stands for itself and for each folder above it, whether or not
+    the folder has a path of its own. Yields (path, text) for each path that
+    has a twin among the paths before it, once per path."""
+    spelled = {}
+    for p in paths:
+        parts = p.split("/")
+        for i in range(1, len(parts) + 1):
+            part = "/".join(parts[:i])
+            other, owner = spelled.setdefault(fold(part), (part, p))
+            if other == part:
+                continue
+            if part == p and other == owner:
+                yield p, f"{p} differs only in case from {other}"
+            else:
+                yield p, f"{p}: {part} differs only in case from {other} of {owner}"
+            break
+
+
 def name_problem(name):
     """Why an entry name breaks the name rules, or None."""
     body = name[:-1] if name.endswith("/") else name
@@ -791,15 +811,14 @@ def check_manifest(doc, fail, expected=None):
         why = name_problem(p) if not p.endswith("/") else "ends with /"
         if why:
             fail(f"sdk.json: files: {p!r}: the path {why}")
-        twin = next((q for q in out if q != p and same_but_case(q, p)), None)
-        if twin is not None:
-            fail(f"sdk.json: files: {p} differs only in case from {twin}")
         if prev is not None and prev.encode("utf-8") >= p.encode("utf-8"):
             fail(f"sdk.json: files: {p} is not after {prev} in byte order")
         prev = p
         if same_but_case(p, MANIFEST):
             fail(f"sdk.json: files lists {p}, the manifest")
         out[p] = e
+    for _, text in case_twins(out):
+        fail(f"sdk.json: files: {text}")
     return out, kind
 
 
@@ -915,13 +934,12 @@ def check_template(i, t, fail):
         why = template_path_problem(p)
         if why:
             fail(f"{where}: files: {p!r}: the path {why}")
-        twin = next((q for q in out if q != p and same_but_case(q, p)), None)
-        if twin is not None:
-            fail(f"{where}: files: {p} differs only in case from {twin}")
         if prev is not None and prev.encode("utf-8") >= p.encode("utf-8"):
             fail(f"{where}: files: {p} is not after {prev} in byte order")
         prev = p
         out[p] = f["substitute"]
+    for _, text in case_twins(out):
+        fail(f"{where}: files: {text}")
     if TEMPLATE_MANIFEST not in out:
         fail(f"{where}: files does not list {TEMPLATE_MANIFEST} at the root of the template")
     if tid == HOLOTAPE_C["id"] and t != HOLOTAPE_C:
@@ -1547,11 +1565,8 @@ def check(args):
             if kind not in ("file", "dir"):
                 fail(f"{n}: the entry {kind}")
             key = n.rstrip("/")
-            for other in seen:
-                if other == key:
-                    fail(f"{n}: the name comes twice")
-                elif same_but_case(other, key):
-                    fail(f"{n}: differs only in case from {seen[other]}")
+            if key in seen:
+                fail(f"{n}: the name comes twice")
             seen[key] = n
             # The spec does not state this yet: RobCo Studio writes RECORD
             # into the installed folder, so it refuses an entry of that name.
@@ -1562,6 +1577,8 @@ def check(args):
             base = key.rsplit("/", 1)[-1]
             if fold(base) in FIRMWARE_FILES:
                 fail(f"{n}: a Pi firmware file is never part of a package")
+        for _, text in case_twins(seen):
+            fail(text)
         # A file cannot also be the folder of another entry.
         files_of = {k for k in seen if not seen[k].endswith("/") and seen[k] in names}
         for key in seen:

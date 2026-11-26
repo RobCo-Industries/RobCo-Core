@@ -394,6 +394,30 @@ def test_template_paths_differ_only_in_case(tmp_path):
     assert "sdk.json: files: other/a.c differs only in case" in out
 
 
+def test_template_folders_differ_only_in_case(tmp_path):
+    index = good_index()
+    index["templates"].append(second())
+    index["templates"][1]["files"] = [{"path": "Src/a.c", "substitute": False},
+                                      {"path": "a.c", "substitute": False},
+                                      {"path": "robco.toml", "substitute": True},
+                                      {"path": "src/b.c", "substitute": False}]
+    files = files_with_second()
+    files["other/Src/a.c"] = files["other/src/b.c"] = b"x"
+    assert_fails(write(tmp_path, files=files, index=index),
+                 "templates.json: other: files: src/b.c: src differs only in case from Src "
+                 "of Src/a.c")
+
+
+def test_template_folder_beside_licenses(tmp_path):
+    index = good_index()
+    t = second("licenses")
+    index["templates"].append(t)
+    out = assert_fails(write(tmp_path, files=files_with_second("licenses"), index=index),
+                       "licenses/a.c: licenses differs only in case from LICENSES of "
+                       "LICENSES/MIT.txt")
+    assert "sdk.json: files: licenses/a.c: licenses differs only in case" in out, out
+
+
 def test_second_template_passes(tmp_path):
     index = good_index()
     index["templates"].append(second())

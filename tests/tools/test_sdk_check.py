@@ -273,6 +273,44 @@ def test_names_that_differ_only_in_case(package):
     assert_fails(package, "differs only in case from include/pipos/pip.h")
 
 
+# SDK_PACKAGE.md "Names that differ only in case": the four rows of its
+# table, then the edges on each side.
+CASE_ROWS = [
+    (["lib/Crt0.S", "lib/crt0.S"], True),
+    (["Lib/a.h", "lib/b.h"], True),
+    (["docs", "Docs/API.md"], True),
+    (["lib/a.h", "lib/b.h"], False),
+    (["x/Lib/a.h", "x/lib/b.h"], True),
+    (["lib/b.h", "Lib/a.h"], True),
+    (["Docs/API.md", "docs"], True),
+    (["lib/a.h", "lib.h"], False),
+    (["lib/a.h", "libs/A.h"], False),
+]
+
+
+@pytest.mark.parametrize("paths,twin", CASE_ROWS)
+def test_case_rule_covers_every_component(paths, twin):
+    assert bool(list(pkg.case_twins(paths))) == twin
+
+
+@pytest.mark.parametrize("name", ["Include/pipos/x.h", "include/Pipos/x.h", "INCLUDE/"])
+def test_folders_that_differ_only_in_case_in_the_archive(package, name):
+    data = b"" if name.endswith("/") else b"x"
+    rewrite(package, add(entries(package), name, data, listed=not name.endswith("/")))
+    out = check(package)[1]
+    assert "differs only in case from include" in out, out
+
+
+def test_listed_folders_that_differ_only_in_case(package):
+    items = entries(package)
+    doc = manifest(items)
+    doc["files"].append({"path": "Lib/x.a", "size": 1, "sha256": "0" * 64})
+    doc["files"].sort(key=lambda e: e["path"].encode())
+    rewrite(package, set_manifest(items, doc))
+    assert_fails(package, "sdk.json: files: lib/libpip.a: lib differs only in case from Lib "
+                 "of Lib/x.a")
+
+
 def test_same_name_twice(package):
     items = entries(package)
     dup = [(zip_info("lib/rom.ld"), b"x")]
