@@ -16,7 +16,7 @@ State today: RobCo-Studio has `robco --version`, `robco sdk list`, `robco sdk in
 | `robco run --headless [--expect TEXT] [--timeout SECONDS] [--board BOARD] [--index LOCATION]` | Builds, then boots the tape in QEMU and prints its serial lines | Yes |
 | `robco test [SCENARIO...] [--update-golden] [--board BOARD[,BOARD...]] [--index LOCATION]` | Builds, then runs the project's scenarios in QEMU, on one board or on several | Yes |
 
-Every command also takes `--json`. [robco --version](#robco---version) prints the version of the tool.
+Every command also takes `--json`. [robco --version](#robco---version) prints the version of the tool. It is not in the table: it takes `--json` too, and it checks no cache and writes no `result` line, as its section says.
 
 ### Options
 
@@ -31,7 +31,7 @@ Every command also takes `--json`. [robco --version](#robco---version) prints th
 - `robco` with no argument fails with `usage`.
 - The tool writes JSON lines when one of the arguments before the first `--` is exactly `--json`, wherever it stands among them, also after an unknown command. After `--` the text `--json` is a plain argument and switches nothing. One rule decides both what `--json` means to the command and which stream the lines go to, so the two cannot disagree.
 - A command line that fails with `usage` still follows [Output streams](#output-streams), in the mode that the rule above gives.
-- Every command then checks the place of the cache, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder), and fails with `cache: path` before it reads any file.
+- Every command of the table then checks the place of the cache, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder), and fails with `cache: path` before it reads any file. [robco --version](#robco---version) checks no cache.
 
 ### The project folder
 

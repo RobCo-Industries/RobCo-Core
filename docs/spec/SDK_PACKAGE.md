@@ -195,7 +195,7 @@ State: RobCo-Studio reads `flags.json` and `boot.json` from the cache with no li
 | macOS | `$HOME/Library/Caches/robco` |
 | Windows | `%LOCALAPPDATA%\robco` |
 
-The environment variable `ROBCO_CACHE` overrides the table on every system. Its value is used as `<cache>` itself, with no `robco` added. A value that is set but empty counts as unset. A value that is not an absolute path fails with `cache: path`. Every command of [STUDIO_CLI.md](./STUDIO_CLI.md#commands) needs the cache, and makes this check right after the check of its command line, before it reads any file. The tool creates `<cache>` and its subfolders when it first needs them.
+The environment variable `ROBCO_CACHE` overrides the table on every system. Its value is used as `<cache>` itself, with no `robco` added. A value that is set but empty counts as unset. A value that is not an absolute path fails with `cache: path`. Every command of the table of [Commands](./STUDIO_CLI.md#commands) needs the cache, and makes this check right after the check of its command line, before it reads any file. [robco --version](./STUDIO_CLI.md#robco---version) is not in that table: it needs no cache and makes no such check. The tool creates `<cache>` and its subfolders when it first needs them.
 
 Two more cases fail with `cache: path`, at the same place:
 
@@ -1556,7 +1556,7 @@ State: Pip-OS writes one `MIT` entry and no `LicenseRef-` text today, and its ch
 
 | Item | Licence |
 |---|---|
-| `templates`: every file | MIT. A template is copied into a person's project and becomes part of their tape. Its list is one entry: `{"paths": [""], "spdx": "MIT"}`. |
+| `templates`: every file | MIT. A template is copied into a person's project and becomes part of their tape. The rule is `MIT` in every entry, by [Which package carries which field](#which-package-carries-which-field). RobCo-Reel writes one entry: `{"paths": [""], "spdx": "MIT"}`. |
 | `gcc`: the xPack archive. Its `libgcc` ends up in every tape. | GPL-3.0 with the GCC Runtime Library Exception for `libgcc`. The archive is not ours and is not repackaged. |
 | `qemu`: our build | GPL-2.0, with its source archive in the same release |
 | The Pi firmware | Not in any package. Fetched from its publisher under its own licence. |
