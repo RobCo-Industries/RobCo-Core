@@ -1679,3 +1679,46 @@ def test_golden_image_format_rows():
     assert rule["`PLTE` and `tRNS`"].startswith("Refused")
     assert rule[parts[5]].startswith("Passed over") and rule[parts[6]].startswith("Refused")
     assert "with interlace method 0" in text
+
+
+ENV_UNIX = ["PATH", "LC_ALL", "LANG", "TMPDIR"]
+ENV_WINDOWS = ["PATH", "LC_ALL", "LANG", "TEMP", "TMP", "SystemRoot", "windir"]
+ENV_GCC = ["GCC_EXEC_PREFIX", "COMPILER_PATH", "LIBRARY_PATH", "CPATH", "C_INCLUDE_PATH",
+           "CPLUS_INCLUDE_PATH", "OBJC_INCLUDE_PATH", "DEPENDENCIES_OUTPUT",
+           "SUNPRO_DEPENDENCIES", "SOURCE_DATE_EPOCH"]
+
+
+def test_environment_tables_are_closed():
+    heading = "The environment of a program the tool starts"
+    text = section(CLI, heading, level="##")
+    unix, windows = text.split("On Linux and macOS:\n\n")[1].split("On Windows:\n\n")
+    head = "| Variable | Value | Why |"
+    tables = {"unix": table_rows(unix, head), "windows": table_rows(windows, head)}
+    assert [ticks(r[0]) for r in tables["unix"]] == [[v] for v in ENV_UNIX]
+    assert [ticks(r[0]) for r in tables["windows"]] == [[v] for v in ENV_WINDOWS]
+    for rows in tables.values():
+        # Every row has a value and a reason, and the first three are the same on both.
+        assert all(len(r) == 3 and r[1] and r[2] for r in rows)
+        assert rows[0][1] == tables["unix"][0][1] and "`bin/`" in rows[0][1]
+        assert [r[1] for r in rows[1:3]] == ["`C`", "`C`"]
+        named = {v for r in rows for v in ticks(r[0])}
+        assert not named & set(ENV_GCC)
+        assert not named & {"DISPLAY", "WAYLAND_DISPLAY", "HOME", "LD_LIBRARY_PATH"}
+    # The variables GCC acts on are named as the reason, and none is a row.
+    intro = text.split("On Linux and macOS:")[0]
+    assert set(ENV_GCC) <= set(ticks(intro))
+    # A display variable stays unset, and no real start has shown the table.
+    qemu = section(CLI, "QEMU and the tables")
+    rows = table_rows(qemu, "| What a QEMU can take from the environment | Variables | "
+                            "In the environment of QEMU | Why no start needs it |")
+    assert [r[0] for r in rows] == ["A display", "Sound", "The configuration of the person",
+                                    "Shared libraries"]
+    assert all(r[2].startswith("Unset") for r in rows)
+    assert "`DISPLAY`" in rows[0][1] and "-display none" in rows[0][3]
+    assert "Not verified on a real start." in qemu
+    # Both places that start a program link to the tables.
+    anchor = "(#the-environment-of-a-program-the-tool-starts)"
+    assert anchor in section(CLI, "robco build", level="##")
+    assert anchor in section(CLI, "Starting QEMU")
+    assert "STUDIO_CLI.md#the-environment-of-a-program-the-tool-starts" in section(
+        PACKAGE, "What must be equal")

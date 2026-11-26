@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tests: the spec examples hold the two environment tables to their variables, row for row, the four rows of "QEMU and the tables", and the links from "robco build", "Starting QEMU" and "What must be equal".
 - `STUDIO_CLI.md`, "The environment of a program the tool starts": the tool builds the environment of `gcc`, `objcopy` and QEMU from nothing. One closed table per system gives each variable and its reason: `PATH` as the `bin` folder of the tool that is run, `LC_ALL` and `LANG` as `C`, the temporary folder copied when it is an absolute path, and on Windows `SystemRoot` and `windir`. Nothing else passes, and `SOURCE_DATE_EPOCH` is not copied. "QEMU and the tables" says why QEMU needs no row more, that no display variable is ever set, and that no real start has verified it. "robco build" and "Starting QEMU" link to the tables.
 - `SDK_PACKAGE.md`: the row of the environment in "What a tool accepts in flags.json" says that a program of a build inherits no variable of the person. "What must be equal" names the closed environment as part of what makes one project give one tape, and "Who a rule binds" gives it to a tool that builds and a tool that runs.
 - `SDK_PACKAGE.md`, "JSON forms": objects and arrays of a JSON file of a package nest at most 32 levels deep. The builder writes no deeper file, and the checker and a tool that installs refuse one with the code of a file that is not JSON.
