@@ -760,6 +760,33 @@ def test_template_manifest_filled_readings(tmp_path, toml, text):
         assert out.count("FAIL:") == 1, out
 
 
+# SDK_PACKAGE.md "What the files of a template must hold": the closed table
+# of which files may be substitute files.
+@pytest.mark.parametrize("path,substitute,text", [
+    ("robco.toml", True, None),
+    ("robco.toml", False, "robco.toml: substitute is false"),
+    ("icon.pbm", False, None),
+    ("icon.pbm", True, "robco.toml: project.icon icon.pbm has substitute true"),
+    ("tests/golden/start/ready.png", False, None),
+    ("tests/golden/start/ready.png", True,
+     "tests/start.toml: names the golden image tests/golden/start/ready.png, which has "
+     "substitute true"),
+    ("src/main.c", True, None),
+    ("tests/start.toml", True, None),
+])
+def test_which_files_may_be_substitute_files(tmp_path, path, substitute, text):
+    index = good_index()
+    for f in index["templates"][0]["files"]:
+        if f["path"] == path:
+            f["substitute"] = substitute
+    status, out = check(write(tmp_path, index=index))
+    if text is None:
+        # A holotape-c that is not the spec's still fails, by its own line.
+        assert "substitute" not in out, out
+    else:
+        assert f"FAIL: holotape-c/{text}" in out, out
+
+
 def test_robco_toml_not_substituted(tmp_path):
     assert_fails(other(tmp_path, substitute=False),
                  "other/robco.toml: substitute is false, and the manifest of a template is "

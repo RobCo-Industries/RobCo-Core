@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `tools/sdk_check.py`, `substitute`: an icon and a golden image with `substitute` set to `true` are refused, by the closed table of which files may be `substitute` files.
 - `tools/sdk_check.py`, template manifests: after a clean first reading, `robco.toml` is read twice more, with `N` and with `NNNNNNNN` in the place of each `@NAME@`, by the plain rules. `project.name` must be the name put in, so a name written through a TOML escape is refused.
 - `tools/sdk_check.py`, source patterns: rule 4 reads the last component with `_` in the place of each `*`, so `con*.c` and `*ux.c` pass and `aux.*` and `*.` are refused.
 - `tools/sdk_check.py`, case: the rule covers every component. Each path of the archive, of `files` and of a template stands for itself and for each folder above it, so `Src/a.c` with `src/b.c`, and a template `licenses` beside `LICENSES`, are refused.

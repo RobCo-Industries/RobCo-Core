@@ -1255,6 +1255,9 @@ def check_template_manifest(tid, kind, data, paths, held, fail, filled=None):
     if project is not None and is_str(icon):
         if icon not in paths:
             fail(f"{full}: project.icon {icon} is not a path of the template")
+        elif paths[icon]:
+            fail(f"{full}: project.icon {icon} has substitute true, and an icon is copied "
+                 "byte for byte")
         elif icon in held:
             try:
                 rimg.parse_icon(held[icon])
@@ -1360,6 +1363,9 @@ def check_scenario(tid, path, data, substitute, paths, held, fail):
         if golden not in paths:
             fail(f"{full}: names the golden image {golden}, which is not a path of the "
                  "template")
+        elif paths[golden]:
+            fail(f"{full}: names the golden image {golden}, which has substitute true, and "
+                 "a golden image is copied byte for byte")
         elif golden in held:
             why = png_problem(held[golden])
             if why:
