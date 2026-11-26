@@ -165,7 +165,19 @@ A tool ignores a field it does not know. A board or a mode the file does not lis
 - Only `{stub}`, `{image}` and `{sd}` exist. A string with any other placeholder makes the file invalid, and a reader fails when it reads the file.
 - A string that uses `{sd}` when the tool was given no SD image fails the boot. The reader never passes a placeholder through as text.
 
-The writer checks the first three rules on what it writes, and puts `{sd}` only in `sd`.
+What counts as another placeholder, in a string of an argument list:
+
+| Text in a string | Result |
+|---|---|
+| A `{` that starts `{stub}`, `{image}` or `{sd}` | A placeholder. A reader goes on after its `}`. |
+| Any other `{`: `{x}`, `{STUB}`, `{ sd}`, `{{`, or a `{` with no `}` after it | The file is invalid |
+| A `}` that closes no placeholder | Plain text |
+
+So a reader needs no rule for an escape: format 1 has no way to write a `{` as text, and no argument of a boot needs one.
+
+The writer checks the first three rules on what it writes, and puts `{sd}` only in `sd`. A reader does not hold that last rule: it fills `{sd}` wherever it stands. The package checker of [SDK_PACKAGE.md](./SDK_PACKAGE.md#the-package-checker) holds it for the `boot.json` of a package.
+
+The `boot.json` of a package also follows [JSON forms](./SDK_PACKAGE.md#json-forms): an integer is written with digits only, and the checker refuses a key that comes twice in one object.
 
 A reader also follows these two rules about where a placeholder may stand:
 

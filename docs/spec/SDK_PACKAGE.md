@@ -1124,14 +1124,16 @@ How the manifest of a template is read:
 | Part | Rule | Reason |
 |---|---|---|
 | `project.name` | Its value is exactly `@NAME@` | The folder, the manifest and the tape carry one name. `robco new` holds that name to the [name rules](./STUDIO_PROJECT.md#name-rules) before it reads a template. |
-| The bytes of that value | The file writes the value with the six bytes `@NAME@`, and not through an escape. The second reading below is the test. | `robco new` replaces bytes, not values. A name written as `"@NAME@"` reads as `@NAME@` and is never replaced. The new project would carry the name `@NAME@`, which `robco build` refuses. |
+| The bytes of that value | The file writes the value with the six bytes `@NAME@`, and not through an escape. The filled readings below are the test. | `robco new` replaces bytes, not values. A name written as `"@NAME@"` reads as `@NAME@` and is never replaced. The new project would carry the name `@NAME@`, which `robco build` refuses. |
 | `project.title` | It keeps the form of a title, with each `@NAME@` counted as 8 bytes toward the limit of 64 | 8 is the length of the longest name. A title that fits with it fits with every name. |
 | `project.kind` | It equals the `kind` of the template in `templates.json` | The list says what the template builds |
 | Every other key | It is read as it stands. `@` is in the form of no other value, so a token in another value fails. | Nothing but the name and the title changes with the name |
 | The icon file | `project.icon`, when present, equals a `path` of the template, byte for byte. Its `substitute` is `false`. The bytes of that file pass the icon rules of [IMAGE_FORMAT.md](./IMAGE_FORMAT.md#seal). | The files of the template stand for the project folder: a new project holds those files and no other |
 | The sources | Each pattern of `build.sources`, or the default pattern, matches at least one `path` of the template. Every `path` it matches ends in `.c`. | The same |
 
-The second reading. A reader takes the bytes of `robco.toml`, puts `NNNNNNNN`, a name of 8 characters, in the place of every `@NAME@`, and reads the result as the manifest of a project, by the plain rules of [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#robcotoml) with none of the differences above. The result must pass steps 2 to 5 of [Order of checks](./STUDIO_CLI.md#order-of-checks), and its `project.name` must be `NNNNNNNN`. A manifest that passes both readings holds for every name: a name holds only `A` to `Z`, `0` to `9`, `_` and `-`, so a name in the place of a token ends no string and starts no escape, and a shorter name only shortens the name and the title. TOML allows `@` only inside a string and a comment, so the file parses the same way with any name.
+The filled readings. After the reading above, a reader takes the bytes of `robco.toml` and puts a name in the place of every `@NAME@`, as `robco new` does. It does so twice: with `N`, the shortest name, and with `NNNNNNNN`, the longest. It reads each result as the manifest of a project, by the plain rules of [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#robcotoml) with none of the differences above. Each result must pass steps 2 to 5 of [Order of checks](./STUDIO_CLI.md#order-of-checks), its `project.name` must be the name that was put in, and its icon and its sources must pass the last two rows of the table.
+
+A manifest that passes the three readings holds for every name. A name holds only `A` to `Z`, `0` to `9`, `_` and `-`, so a name in the place of a token ends no string and starts no escape. TOML allows `@` only inside a string and a comment, so the file parses the same way with any name. A name between the two lengths changes nothing but the length of the name and of the title, and both ends passed.
 
 The paths of a template are plain, and no two differ only in case, by the path rules of [templates.json](#templatesjson). So the icon and the sources of a new project pass rules 4 and 6 of [Syntax](./STUDIO_PROJECT.md#syntax) once they pass the rows above.
 
@@ -1140,7 +1142,7 @@ Who holds each rule:
 | Rule | The builder | The checker | A tool that installs, and `robco new` |
 |---|---|---|---|
 | The tokens of each `substitute` file | Must keep it | Holds it | Holds it |
-| `robco.toml`: both readings, its `substitute`, its icon with `substitute` set to `false`, and its sources | Must keep it | Holds it | Holds it |
+| `robco.toml`: the three readings, its `substitute`, its icon with `substitute` set to `false`, and its sources | Must keep it | Holds it | Holds it |
 | The scenario files, and their golden images with `substitute` set to `false` | Must keep it | Holds it | A tool that reads no scenario file does not hold it. A tool that has `robco test` must hold it, at an install and in `robco new`, with the reader that `robco test` uses. |
 | Only the forms that TOML 1.0 and TOML 1.1 share | Must keep it | Holds it: it reads these files with a TOML 1.0 parser | Does not hold it. A tool reads with a TOML 1.1 parser, as every reader of a project must, and takes a file that uses a form of TOML 1.1. |
 
@@ -1148,7 +1150,7 @@ So until a tool has `robco test`, the scenario files of a new project rest on th
 
 Every file of `holotape-c` passes these rules: its icon and its golden image are no `substitute` files, and its manifest writes the token as six bytes.
 
-State: RobCo-Studio holds the first two rows, at an install and in `robco new`, with the second reading. It does not yet refuse an icon with `substitute` set to `true`. It has no `robco test`, so it reads no scenario file and no golden image. The checker holds the tokens, the first reading of `robco.toml`, the scenario files and the golden images, with a TOML 1.0 parser. It does not yet make the second reading, and it does not yet refuse an icon or a golden image with `substitute` set to `true`.
+State: RobCo-Studio holds the first two rows, at an install and in `robco new`, with the three readings and the rule of the icon. It has no `robco test`, so it reads no scenario file and no golden image. The checker holds the tokens, the first reading of `robco.toml`, the scenario files and the golden images, with a TOML 1.0 parser. It does not yet make the filled readings, and it does not yet refuse an icon or a golden image with `substitute` set to `true`.
 
 #### The one check
 
@@ -1179,7 +1181,7 @@ So a package that an install keeps is a package that `robco new` accepts, for ev
 | A file of the template with `substitute` set to `true` holds a token other than `@NAME@` | `templates: token` |
 | The `robco.toml`, the icon, a scenario file or a golden image of the template breaks a rule of [What the files of a template must hold](#what-the-files-of-a-template-must-hold), its `substitute` value included | `templates: manifest`, with the file and the rule |
 
-The checks come in this order: `sdk.json` and its property table, `templates.json` by the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), the kinds of the entries, the case rule, the layout, the listed files, `files` of `sdk.json` against the folder, and the limits. What the files of a template must hold comes last, template by template in the order of `templates.json`. In one template the order is: the tokens of each file in the order of `files`, then `robco.toml` with its first reading, its second reading, its icon and its sources, then each scenario file in the order of `files`, with its golden images in the order of its steps.
+The checks come in this order: `sdk.json` and its property table, `templates.json` by the six steps of [Order of checks](./STUDIO_CLI.md#order-of-checks), the kinds of the entries, the case rule, the layout, the listed files, `files` of `sdk.json` against the folder, and the limits. What the files of a template must hold comes last, template by template in the order of `templates.json`. In one template the order is: the tokens of each file in the order of `files`, then `robco.toml` with its first reading, then its two filled readings, each with its icon and its sources, then each scenario file in the order of `files`, with its golden images in the order of its steps.
 
 `robco new` reads each file as a regular file, never through a link, and reads no more than the size it checked. It does not hash the files again and compares no record: the install checked every hash, the cache is the person's own folder, and a build does not hash the package's files again either. [Hashes](#hashes) has the rule.
 

@@ -41,7 +41,7 @@ Before it looks, and right after the check of the cache, the command checks the 
 
 `robco new` needs no project and makes the same check on the same folder, with the same code: the folder it writes is `NAME` in the current folder, and `NAME` is ASCII, so the path of the new project is valid Unicode text exactly when the path of the current folder is. [robco new](#robco-new) has its place among the checks of that command.
 
-State: RobCo-Studio reports this case as `manifest: path` in `robco build`, and does not make the check in `robco new`.
+State: RobCo-Studio makes this check with `project: path`, in `robco build` and in `robco new`.
 
 ### Output streams
 
@@ -357,15 +357,26 @@ After its command line, `usage`, and the place of the cache, `cache: path`, it m
 | 4 | The `sdk.json` of that package in the cache is a regular file of at most 4 MiB, reads by [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson), and the tool knows every format in its `formats` | `package: manifest`, `package: format` |
 | 5 | The package passes the part of [the one check](./SDK_PACKAGE.md#the-one-check) that reads no file of a template: its property table, its layout, `templates.json`, the path rules and the limits | `templates: format`, `templates: manifest` or `package: manifest`, by the table of that section |
 | 6 | `templates.json` lists a template whose `id` is `TEMPLATE` | `new: template`. The detail lists the ids. |
-| 7 | Every file of that template reads as a regular file of the size the check saw. The template passes the part of the one check that reads its files, by [What the files of a template must hold](./SDK_PACKAGE.md#what-the-files-of-a-template-must-hold): the tokens, its `robco.toml`, its scenario files and its golden images. | `templates: manifest`, also for a file that changed. `templates: token` for a token. |
+| 7 | Every file of that template reads as a regular file of the size the check saw. The template passes the part of the one check that reads its files, by [What the files of a template must hold](./SDK_PACKAGE.md#what-the-files-of-a-template-must-hold): the tokens, its `robco.toml` and its icon, and, in a tool that has `robco test`, its scenario files and its golden images. | `templates: manifest`, also for a file that changed. `templates: token` for a token. |
 | 8 | The host lets the tool resolve the path of the current folder through every link, as rule 5 of [Syntax](./STUDIO_PROJECT.md#syntax) resolves a project root, and list the entries of that folder | `io: read` |
-| 9 | No entry of the current folder differs from `NAME` only in case, by [Names that differ only in case](./SDK_PACKAGE.md#names-that-differ-only-in-case). `NAME` itself does not exist, or is an empty folder. A file, a link, also a link to an empty folder, and a folder that holds anything fail. | `new: exists` |
+| 9 | The listing of check 8 holds no entry that stands in the way of `NAME`, by the table below | `new: exists` |
 
 A host that refuses to read a folder or a file of the cache, or the current folder, fails the check it is in with `io: read`. A cache folder that cannot be read is not an empty cache. A current folder that the host does not let the tool name fails with `io: read` before check 1.
 
-Check 9 gives one answer on every file system. With a folder `Pipes` in the current folder, `robco new holotape-c PIPES` fails with `new: exists` everywhere. On a file system that folds case, `Pipes` is the entry that `PIPES` names, and the project root would keep the spelling of the older folder. On one that keeps case, the two folders would lie side by side, and no disk that folds case could hold a copy of both.
+Check 9 compares `NAME` with the names that the listing of the current folder gives. It does not go by whether `NAME` opens, since a file system that folds case opens `pipes` for `PIPES`.
 
-State: RobCo-Studio makes checks 2 to 6, the token part of check 7 and the second sentence of check 9. It does not yet make check 1, the other parts of check 7, check 8 or the case rule of check 9.
+| An entry of the current folder | Result |
+|---|---|
+| None is `NAME`, and none differs from `NAME` only in case | The check passes |
+| One is `NAME`, byte for byte, and is a folder that holds nothing | The check passes. The command replaces that folder. |
+| One is `NAME`, byte for byte, and is a file, a link, also a link to an empty folder, or a folder that holds anything | `new: exists` |
+| One differs from `NAME` only in case, by [Names that differ only in case](./SDK_PACKAGE.md#names-that-differ-only-in-case), whatever it is. An empty folder `pipes` beside the asked `PIPES` is such an entry. | `new: exists` |
+
+So the words "an empty folder" cover one entry only: the one spelled `NAME`. An empty folder under another spelling is refused like any other entry under that spelling.
+
+Check 9 gives one answer on every file system. With a folder `Pipes` in the current folder, empty or not, `robco new holotape-c PIPES` fails with `new: exists` everywhere. On a file system that folds case, `Pipes` is the entry that `PIPES` names, and the project root would keep the spelling of the older folder. On one that keeps case, the two folders would lie side by side, and no disk that folds case could hold a copy of both.
+
+State: RobCo-Studio makes all nine checks in this order. In check 7 it reads the tokens, `robco.toml` and the icon. It has no `robco test`, so it reads no scenario file and no golden image of a template.
 
 Which names the command refuses:
 
@@ -404,7 +415,7 @@ The `result` line adds:
 
 ### What robco new leaves
 
-`robco new` ends with 0 only when the project it wrote passes every check that a project command makes before it needs the index or a package. Those checks are steps 1, 2, 3 and 5 of [The steps of update, build, run and test](#the-steps-of-update-build-run-and-test) for `robco update`, `robco build`, `robco run` and `robco test`, and step 4 for `robco test`.
+`robco new` ends with 0 only when the project it wrote passes every check that a project command makes before it needs the index or a package. Those checks are steps 1, 2, 3 and 5 of [The steps of update, build, run and test](#the-steps-of-update-build-run-and-test) for `robco update`, `robco build`, `robco run` and `robco test`, and step 4 for `robco test`. Step 4 has a condition of its own, which the table and the paragraph after it state: a tool makes that check only when it has `robco test`.
 
 The rule holds when the next command is the same tool, runs in the folder `NAME` with the same cache, and nothing changed the folder or the folders above it in between.
 
@@ -417,13 +428,13 @@ The rule holds when the next command is the same tool, runs in the folder `NAME`
 | 1, 2 | The host lets the tool name the project folder and resolve it through every link | `io: read` | Check 8 resolves the current folder the same way. The new folder is one that the tool made in it, and no link. | `io: read` |
 | 2 | `robco.toml` is there | `project: none` | Every template lists `robco.toml` at its root, by the path rules of [templates.json](./SDK_PACKAGE.md#templatesjson). Check 5. | `templates: manifest` |
 | 2 | The host lets the tool read `robco.toml` | `io: read` | The tool creates the file new, as a regular file. A file it cannot write fails the command. | `io: write` |
-| 2 | `robco.toml` parses, has a known `format`, no unknown key, and every key in its form | A `manifest:` code | The manifest of the template is read by the same rules before any substitution, by [What the files of a template must hold](./SDK_PACKAGE.md#what-the-files-of-a-template-must-hold). Check 7. | `templates: manifest` |
-| 2 | `project.name` follows the [name rules](./STUDIO_PROJECT.md#name-rules): its length and characters, and no device name | `manifest: name` | Check 2 holds `NAME` to the same rules. The manifest of a template has `@NAME@` as its whole `project.name`. | `new: name`, `templates: manifest` |
+| 2 | `robco.toml` parses, has a known `format`, no unknown key, and every key in its form | A `manifest:` code | The manifest of the template is read by the same rules before any substitution, and again with the shortest and the longest name in the place of the token, by [What the files of a template must hold](./SDK_PACKAGE.md#what-the-files-of-a-template-must-hold). Check 7. | `templates: manifest` |
+| 2 | `project.name` follows the [name rules](./STUDIO_PROJECT.md#name-rules): its length and characters, and no device name | `manifest: name` | Check 2 holds `NAME` to the same rules. The manifest of a template has `@NAME@` as its whole `project.name`, written as six bytes, so the name that the command writes is `NAME`. | `new: name`, `templates: manifest` |
 | 2 | Every component of a path that the manifest writes is a [plain name](./SDK_PACKAGE.md#plain-names), by rules 1 to 4 of [Syntax](./STUDIO_PROJECT.md#syntax) | `manifest: path` | The manifest of the template is read by the same rules, and it holds no token in a path. Check 7. | `templates: manifest` |
-| 2 | The icon is a regular file inside the root, spelled as its folder holds it, and passes the icon rules | `manifest: path`, `manifest: icon` | The icon of the template's manifest is a `path` of the template, byte for byte, and its bytes pass the icon rules. Check 7. The new folder holds no link. | `templates: manifest` |
+| 2 | The icon is a regular file inside the root, spelled as its folder holds it, and passes the icon rules | `manifest: path`, `manifest: icon` | The icon of the template's manifest is a `path` of the template, byte for byte, and its bytes pass the icon rules. It is no `substitute` file, so the command writes the bytes that the check read. Check 7. The new folder holds no link. | `templates: manifest` |
 | 2 | Each pattern of `sources` matches a regular `.c` file with a plain name, and no two sources differ only in case | `manifest: path`, `manifest: sources` | Each pattern matches a `path` of the template that ends in `.c`. Check 7. Every `path` is plain, and no two differ only in case. Check 5. | `templates: manifest` |
 | 3 | `build` in the project root is a real folder, or is not there | `io: write` | No `path` of a template starts with `build`, in any case. Check 5. The tool makes the new folder itself. | `templates: manifest` |
-| 4 | For `robco test`: each scenario file follows [Scenario files](#scenario-files), and each golden image it names is there, in the format of [Golden images](#golden-images) | A `test:` code but `test: none` | The scenario files and the golden images of the template are read by the same rules. Check 7. | `templates: manifest` |
+| 4 | For `robco test`: each scenario file follows [Scenario files](#scenario-files), and each golden image it names is there, in the format of [Golden images](#golden-images) | A `test:` code but `test: none` | In a tool that has `robco test`: the scenario files and the golden images of the template are read by the same rules, and no golden image is a `substitute` file. Check 7. In a tool that has none: nothing. The builder of the package and the checker hold these rules, by [What the files of a template must hold](./SDK_PACKAGE.md#what-the-files-of-a-template-must-hold). | `templates: manifest` |
 | 5 | `robco.lock` reads and is not stale, when it is there | `io: read`, a `lock:` code | No `path` of a template is `robco.lock`, in any case. Check 5. So a new project has no lock. | `templates: manifest` |
 
 What the rule leaves out, on purpose:
@@ -436,7 +447,11 @@ What the rule leaves out, on purpose:
 | A template with no scenario file | `robco test` fails with `test: none` | The code says that there is nothing to run. It refuses no file. |
 | The folder, or a folder above it, changed after `robco new` ended | The code of the check that fails | The rule covers what `robco new` left, not what came later |
 
-State: RobCo-Studio does not yet make every check of the fourth column, as the State line under the table of checks says. Until it does, a `robco new` in a folder whose path is not Unicode text can write a project that `robco build` refuses.
+Step 4, said plainly. A tool makes the check of that row with the reader of scenario files that its own `robco test` uses. A tool without `robco test` has no such reader and no step 4, so the rule of this section holds for it without that row: it makes no promise about a command it does not have. For a later tool that reads the same project, the scenario files rest on two parties. The builder of the `templates` package must keep the scenario rules. The checker holds them when the package is built, and no package is published that the checker refused, by [The package checker](./SDK_PACKAGE.md#the-package-checker). A tool that gains `robco test` must make the check from that release on, at an install and in `robco new`.
+
+The folder that the command leaves is spelled `NAME`, byte for byte, in the listing of the current folder. Check 9 refused every other spelling, an empty folder included, and the command renames its new folder to `NAME`.
+
+State: RobCo-Studio makes every check of the fourth column but the one of step 4. It has no `robco test` yet.
 
 ## The steps of update, build, run and test
 
@@ -522,7 +537,7 @@ A command that ends with 0 leaves nothing that the next command refuses. The tab
 | `robco sdk install templates` | `robco new` | The package passes the one check of `robco new`, for every template it lists and every `NAME` that passes the name rules | [The one check](./SDK_PACKAGE.md#the-one-check) |
 | `robco sdk install pipos` | `robco build` | `sdk.json` reads by the same rules in both. The install read `flags.json` by the lists that a build uses. The cache holds `gcc` at the version the package names. | [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson), [Layout of pipos](./SDK_PACKAGE.md#layout-of-pipos), [robco sdk install](#robco-sdk-install) |
 | `robco sdk install pipos` | `robco run`, `robco test` | The install read `boot.json` by the rules that step 12 uses. The cache holds `qemu` at the version the package names. | [Layout of pipos](./SDK_PACKAGE.md#layout-of-pipos) |
-| `robco new` | `robco update`, `robco build`, `robco run`, `robco test` | The project passes every step before the first one that needs the index or a package. The one case left out is `robco test` in a project whose template has no scenario: `test: none`. | [What robco new leaves](#what-robco-new-leaves) |
+| `robco new` | `robco update`, `robco build`, `robco run`, `robco test` | The project passes every step before the first one that needs the index or a package. For step 4, the scenarios, this holds when the tool has `robco test`. Two cases are left out: `robco test` in a project whose template has no scenario, `test: none`, and a project that a tool without `robco test` wrote. | [What robco new leaves](#what-robco-new-leaves) |
 | `robco update`, or a first `robco build`, `robco run` or `robco test` | A later `robco build`, `robco run` or `robco test` | The lock that the tool wrote reads by [Reading the lock](./STUDIO_PROJECT.md#reading-the-lock). It is not stale on the same host while `[target]` of the manifest stays as it was. | [How the tool writes the lock](./STUDIO_PROJECT.md#how-the-tool-writes-the-lock), [A stale lock](./STUDIO_PROJECT.md#a-stale-lock) |
 | `robco build` | `robco build`, `robco run`, `robco test` | The next command builds again. It removes each output of the older build before it writes its own. | [What a build writes and deletes](#what-a-build-writes-and-deletes) |
 | `robco test --update-golden` | `robco test` | Each image it wrote is at the path its scenario names, in the format that step 4 reads | [Golden images](#golden-images) |
@@ -880,9 +895,23 @@ A scenario passes on nothing a tape can fake but the text of its `expect` steps.
 | Property | Value |
 |---|---|
 | Path | `tests/golden/SCENARIO/NAME.png`, with `SCENARIO` the scenario's name and `NAME` the value of the `screen` step. The path names no board. Every component is spelled as its folder holds it, by [Names in a project](./SDK_PACKAGE.md#names-in-a-project): an image under another spelling, such as `Ready.png`, is a missing image on every system. |
-| Format | PNG, 8 bits per channel, colour type 2, which is RGB with no alpha and no palette. Any other file fails with `test: golden`. |
+| Format | PNG, 8 bits per channel, colour type 2, which is RGB with no alpha and no palette, by the table of the format below. Any other file fails with `test: golden`. |
 | Source | A capture of QEMU, written by `robco test --update-golden` or by the suite's own test harness. Never drawn or edited by hand. |
 | Boards | One image per screen, shared by every board. No image belongs to one board. |
+
+The format, part by part. A reader of a golden image accepts a file that passes every row and refuses any other. The readers are `robco test`, the check of a template in a tool that has `robco test`, and the checker.
+
+| Part | Rule |
+|---|---|
+| Signature and chunks | The 8 bytes of the PNG signature, then chunks. `IHDR` is the first chunk and `IEND` the last, and no byte follows `IEND`. The CRC of every chunk is right. |
+| `IHDR` | 13 bytes. A width and a height from 1 to 2^31 - 1. Bit depth 8. Colour type 2. Compression method 0, filter method 0. Interlace method 0 or 1. |
+| `IDAT` | One or more, with no other chunk between two of them. Together they inflate to exactly the bytes that the width, the height and the interlace method ask for: no fewer and no more. |
+| Rows of pixels | Each row of the inflated data starts with a filter type from 0 to 4 |
+| `PLTE` and `tRNS` | Refused. Colour type 2 allows both: `PLTE` as a suggested palette and `tRNS` as one transparent colour. A golden image has no palette and no alpha, so it holds neither. |
+| Any other chunk whose name starts with a lower case letter | Passed over. Such a chunk is ancillary, and no pixel depends on it. |
+| Any other chunk whose name starts with an upper case letter, a second `IHDR` included | Refused. It is a critical chunk that this format does not know. |
+
+`robco test --update-golden` writes files that pass every row, with interlace method 0.
 
 The screen of a tape is the same on every board. The suite's own tests rest on that today: Pip-OS and Deitrix each keep one image per screen, with no board in its name, and compare the capture of every board with it. So a scenario that runs on several boards compares every board with the same image, and a tape whose screen differs between two boards fails.
 
