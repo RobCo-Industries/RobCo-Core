@@ -603,6 +603,7 @@ Where the keys or the values of an event differ by stage, the last column says s
 | `tui` | `menu sel` | `uos` | The menu screen changed |
 | `hack` | | `uos` | A step of the hacking minigame. Its keys are not fixed yet. |
 | `dev` | `name state` | `uos` | A device changed state |
+| `wdog` | `result timeout_ms` | `uos` | The device watchdog. `result` is `on` or `off` when it starts, with `outputs`, the count of output devices it guards, and `rc`. `result=expired` means the loop stopped kicking it for `timeout_ms`, and the board restarts. |
 | `holo` | | `uos`, `pipos` | `uos`: a holotape event. `pipos`: one line at boot with `count`, the number of holotapes in `/PIPBOY/HOLO`. |
 
 What a stage must emit. This table picks from `Printed by` and assigns nothing: every event of a row has that stage in `Printed by`. A stage emits each event of its row when the case of the event occurs. It may print the other events that `Printed by` gives it, and events that the table above does not list.
