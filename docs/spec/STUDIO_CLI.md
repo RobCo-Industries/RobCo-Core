@@ -152,7 +152,7 @@ The code of each step, per file:
 | A scenario file | A file name that breaks the rule: `test: name`. A `SCENARIO` with no file: `test: none`. Not readable: `io: read`. | `test: syntax` | `test: format` | `test: unknown key` | `timeout_ms`, then `step`, then each step in order. In a step: `test: missing`, `test: step`, `test: type`, `test: value`. | `test: golden` |
 | The index | `index: location`, `index: read` | `index: syntax` | `index: format` | Ignored | `index: entry` | `index: duplicate`. Then, where an entry is used, `index: host` and the `sdk:` codes. |
 | `sdk.json` | Absent from the archive: `package: archive` | `package: manifest` | `package: format`, for `format` and then for `formats` | Ignored | `package: manifest` | What must equal the index entry, `package: manifest`. Then the hashes, `package: hash`. |
-| `flags.json`, `boot.json` | Absent from a `pipos` package: `package: manifest`, at the install | `package: manifest` | `package: format` | Ignored | `package: manifest` | For `boot.json`, a board it does not list: `run: board` |
+| `flags.json`, `boot.json` | Absent from a `pipos` package: `package: manifest`, at the install | `package: manifest` | `package: format` | Ignored. In `boot.json` this covers the top object and a board entry only: a key of `boards` is a board and a key of `modes` is a mode, and step 5 checks both. | `package: manifest`. For `boot.json` that is every name and every argument outside its closed form. | For `boot.json`, a board it does not list: `run: board` |
 | `templates.json` | `templates: manifest` | `templates: manifest` | `templates: format` | `templates: manifest` | `templates: manifest` | `templates: token` |
 
 [The steps of update, build, run and test](#the-steps-of-update-build-run-and-test) says when a command reads each file: `robco.toml` first, then the scenario files, then `robco.lock`, the index when it must resolve or download, `sdk.json` at an install and whenever it uses an installed package, `flags.json` when it builds and `boot.json` before it starts QEMU. `robco new` reads `templates.json`. Each spec has the details of one file: [Errors](./STUDIO_PROJECT.md#errors), [Reading the lock](./STUDIO_PROJECT.md#reading-the-lock), [Scenario files](#scenario-files), [Reading the index](./SDK_PACKAGE.md#reading-the-index), [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson), [Reading flags.json](./SDK_PACKAGE.md#reading-flagsjson), [boot.json](./TESTING.md#bootjson) and [templates.json](./SDK_PACKAGE.md#templatesjson).
@@ -679,13 +679,37 @@ The command takes every step of [The steps of update, build, run and test](#the-
 
 The tool boots the machine from the `pipos` package that the lock names, `PKG`, and the `qemu` tool that the lock names.
 
-1. It reads `PKG/boot.json`, by the rules of [boot.json](./TESTING.md#bootjson). A file that is not JSON, or that breaks a reader rule of that section, fails with `package: manifest` and names the file. A `format` other than `1` fails with `package: format`. A `--board` that the file does not list fails with `run: board`, and the detail lists the boards. `robco test` checks every board of its `--board` list here, in the order given, and fails at the first that the file does not list, before any machine starts. The mode is the board's `default_mode`. The file's own rules make sure the board lists that mode. A mode that a board does not list is `run: board` too.
-2. The program is the board's `qemu` value in `bin/` of the `qemu` tool folder, with `.exe` on Windows. A missing program fails with `tool: program`. `robco test` finds the program of every board of its list here.
-3. It makes a new, empty folder for the run in the system's temporary folder, and writes [the simulator card](#the-simulator-card) there as `sd.img`. A temporary folder whose path is not valid Unicode text fails with `io: write`: QEMU takes the path of the card as text. `robco test` writes the card once, into a folder of its own, and gives the folder of each run a copy of those bytes as `sd.img`.
-4. It builds the command line in the order of [boot.json](./TESTING.md#bootjson): `{stub}` is `PKG/boot/fwstub.bin`, `{image}` is `PKG/boot/PIPOS.IMG` and `{sd}` is the card. It attaches QMP once, no qtest, both serial ports and the card, and no other device. It adds no `-seed` option: [the key of a run](./SDK_PACKAGE.md#the-key-of-a-run) must come from random numbers that nobody fixed. The tool fills every placeholder itself, so a placeholder it cannot fill at this point, such as `{sd}` with no card, is a fault of the tool: `internal`.
+1. It reads `PKG/boot.json`, by the rules of [boot.json](./TESTING.md#bootjson). A file that is not JSON, or that breaks a reader rule of that section, fails with `package: manifest` and names the file. The closed forms of [What a tool accepts in boot.json](./TESTING.md#what-a-tool-accepts-in-bootjson) are reader rules: a board, a program, a mode or an argument outside them fails the same way. The install made this check, and the tool makes it again here, since the cache is a folder that a person can change. A `format` other than `1` fails with `package: format`. A `--board` that the file does not list fails with `run: board`, and the detail lists the boards. `robco test` checks every board of its `--board` list here, in the order given, and fails at the first that the file does not list, before any machine starts. The mode is the board's `default_mode`. The file's own rules make sure the board lists that mode. A mode that a board does not list is `run: board` too.
+2. The program is the board's `qemu` value in `bin/` of the `qemu` tool folder, with `.exe` on Windows. Step 1 held the value to one of two bare names, so it names a file of that folder and nothing else. The tool never looks a program up on the search path of the host. A missing program fails with `tool: program`. `robco test` finds the program of every board of its list here. The tool also checks the two files of the package that QEMU will read, `PKG/boot/fwstub.bin` and `PKG/boot/PIPOS.IMG`: each is a regular file, reached through no link below `PKG`. One that is missing, or is anything else, fails with `package: manifest` and names the path.
+3. It makes a new, empty folder for the run in the system's temporary folder, and writes [the simulator card](#the-simulator-card) there as `sd.img`. The tool creates the folder itself in this command and never takes one that was there. It makes the path of the folder absolute. A temporary folder whose path is not valid Unicode text fails with `io: write`: QEMU takes the path of the card as text. `robco test` writes the card once, into a folder of its own, and gives the folder of each run a copy of those bytes as `sd.img`.
+4. It builds the command line in the order of [boot.json](./TESTING.md#bootjson): `{stub}` is `PKG/boot/fwstub.bin`, `{image}` is `PKG/boot/PIPOS.IMG` and `{sd}` is the card. Each is an absolute path, with every comma doubled as that section says. It attaches QMP once, no qtest, both serial ports and the card, and no other device. It adds no `-seed` option: [the key of a run](./SDK_PACKAGE.md#the-key-of-a-run) must come from random numbers that nobody fixed. The tool fills every placeholder itself, so a placeholder it cannot fill at this point, such as `{sd}` with no card, is a fault of the tool: `internal`.
 5. QMP and both serial ports use TCP on `127.0.0.1`, on every system.
 6. It starts QEMU so that QEMU dies when the tool dies, connects to QMP and to both serial ports, and only then sends QMP `cont`. The time limit of the run starts at `cont`.
 7. While the machine runs, it sends QMP `query-status` every 20 ms. [QEMU keep-alive](./TESTING.md#qemu-keep-alive) says why: without it QEMU 10.1 at times leaves a `raspi0` or `raspi1ap` machine halted until the next QMP command, which a quiet tool never sends.
+
+The command line of QEMU is closed. A package, a project and a scenario all come from outside, so the tool builds the line from its own text and from the checked forms of `boot.json`, and from nothing else. Every part, and where it comes from:
+
+| Part | Comes from |
+|---|---|
+| The program | `bin/` of the locked `qemu` tool folder, and the board's `qemu`: one of two names |
+| `-M` and its value | The tool's own `-M`, and the board's `machine`: the key of the entry, one of four names |
+| `common`, the arguments of the mode, and `sd` | The strings of `boot.json`, each held to its closed form at step 1 |
+| The path in `{stub}` and in `{image}` | Two files of the installed package, checked at step 2 |
+| The path in `{sd}` | `sd.img` in the run's folder, which the tool created and wrote |
+| QMP, the two serial ports and `-S` | The tool's own text, with the ports it took on `127.0.0.1` |
+
+| Rule | Detail |
+|---|---|
+| No shell | The tool passes the program and each argument as one word of an argument list. No shell reads the line, so a space, a quote or a `$` in a path reaches QEMU as it is. |
+| No other argument | The tool passes nothing that the table above does not name |
+| Three host paths | No string of `boot.json` holds a path. The only paths of the host on the line are the three the tool fills in. Each is absolute, valid Unicode text, and has every comma doubled. |
+| Nothing from a project | `robco.toml`, `robco.lock` and a scenario file give QEMU no program, no option and no path. The lock says which package folder and which `qemu` tool folder the tool uses, and no more. |
+| Nothing from the command line but the board | `--board` picks a board entry by its key. The tool passes the `machine` of the entry it found, and never the text of the option. |
+| Nothing from the environment | The tool reads no environment variable for a program, an option or an argument of QEMU. Two values of the environment shape a path, and this spec names both: the cache folder, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder), and the system's temporary folder, which holds the run's folder. |
+| No variable from a file | The tool sets no environment variable of QEMU from a file it read: a package, an index, a project file or a scenario |
+| QMP | No file that the tool reads gives it a QMP command. One value of a file may reach QMP: the golden name of a `screen` step, inside the file name of a capture. That name is 1 to 32 characters from `a` to `z`, `0` to `9`, `_` and `-`, and the file lies in the run's folder. |
+
+State: RobCo-Studio has no `robco run` yet. Its boot reader builds the line as an argument list in this order and doubles the commas. It does not hold the closed forms yet, at the install or before a start.
 
 | Failure | When | Error |
 |---|---|---|
@@ -844,7 +868,7 @@ An `exit` step may only be the last step. A scenario without one passes when its
 
 The tool checks a file in the steps of [Order of checks](#order-of-checks). After `format` and the unknown keys it checks `timeout_ms`, then `step`, then each step in the order of the file. In one step the order is: no action key, `test: missing`. Two action keys, a `timeout_ms` that is not allowed, or an `exit` step that is not the last, `test: step`. A wrong type, `test: type`. A value outside its limits, `test: value`.
 
-A scenario names no board, no package and no tape. It must pass on every board, and `--board` picks the boards it runs on.
+A scenario names no board, no package and no tape. It must pass on every board, and `--board` picks the boards it runs on. A scenario gives QEMU no program, no option and no path: [Starting QEMU](#starting-qemu) builds the command line without it, and every step acts on a machine that already runs.
 
 Left out on purpose: loops, conditions, variables, steps that read the script channel, text typed as characters, GPIO lines, and a scenario that runs two machines.
 
@@ -863,7 +887,7 @@ A key step sends one line on the script channel, the mini UART, as the suite's o
 
 The [script backend](../guide/api/input.md#script-backend) defines these lines and their answers. The tool sends one line at a time. The answer is the next line of the mini UART that is `ok`, or starts with `ok ` or with `err`. Other lines are passed over. Only the line `ok` passes the step. `ok dropped`, any `err` line, or no answer within 10 s fails it. The kernel reads the script channel only while the tape sleeps or reads input, as [What the kernel gives a ROM](./SDK_PACKAGE.md#what-the-kernel-gives-a-rom) says, so a key sent to a tape that does neither fails at that limit.
 
-A `screen` step sends QMP `screendump` once, with a file in the run's folder, reads the PPM that QEMU writes, and compares. It takes one capture and never tries again.
+A `screen` step sends QMP `screendump` once, with a file in the run's folder, reads the PPM that QEMU writes, and compares. The tool makes the name of that file from its own text and, at most, the golden name of the step. It takes one capture and never tries again.
 
 An `exit` step waits for the runner's `done` line, as [When a run is over](./SDK_PACKAGE.md#when-a-run-is-over) defines it: the line with the key of the run. It fails at once when the line has another result or another `rc`. A line of a tape in the same form, with another key or none, is text: it neither passes nor fails the step.
 
@@ -1319,4 +1343,5 @@ One line each, so nobody adds them by accident:
 - Byte counts inside a download, and steps that run at the same time.
 - A JSON line for the script channel, and parsed markers as JSON. A caller parses the `text` of a `serial` line.
 - Sound, the holotape slot, GPIO lines, a second machine.
+- A QEMU option from the command line, from `robco.toml`, from a scenario or from the environment. [Starting QEMU](#starting-qemu) lists every part of the line.
 - A golden image per board, and a `--board` value that stands for every board.
