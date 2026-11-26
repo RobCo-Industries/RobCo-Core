@@ -131,9 +131,21 @@ def test_unknown_name_names_the_kinds(tmp_path):
     assert "templates.json" not in out
 
 
+def test_kind_does_not_stand_in_for_an_unknown_name(tmp_path):
+    doc = good_doc()
+    doc["name"] = "deitrix"
+    out = assert_fails(write(tmp_path, doc=doc, name="deitrix-0.1.0.zip"),
+                       "sdk.json: name is not templates, the kind --kind asks for",
+                       "--kind", "templates")
+    assert "sdk.json: name is not pipos or templates" in out and "templates.json" not in out
+
+
 def test_kind_forced_against_the_name(tmp_path):
     path = write(tmp_path)
-    assert_fails(path, "sdk.json: name is not pipos", "--kind", "pipos")
+    out = assert_fails(path, "sdk.json: name is not pipos, the kind --kind asks for",
+                       "--kind", "pipos")
+    # The templates rules still apply, not the pipos ones.
+    assert out.count("FAIL") == 1 and "abi is missing" not in out, out
     status, out = check(path, "--kind", "templates")
     assert status == 0, out
 

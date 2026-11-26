@@ -5,10 +5,16 @@
         [--skip-short]
 
 It applies the rules of every package, then the rules of the package's
-kind: pipos or templates, chosen by the name in sdk.json or forced with
---kind. It searches every file, sdk.json included, for each --forbid text,
-such as the build folder or the host name, and for each --user name in the
-forms a tool writes it: /home/NAME, /Users/NAME, \\Users\\NAME and NAME@.
+kind: pipos or templates, picked by the name in sdk.json. --kind states the
+kind the caller expects, and a name that differs is one more failure: it
+never makes the checker read a package as another kind. For pipos it reads
+flags.json and boot.json. For templates it reads templates.json and the
+files of every template: robco.toml, each tests/<name>.toml scenario file
+and the golden images they name.
+
+It searches every file, sdk.json included, for each --forbid text, such as
+the build folder or the host name, and for each --user name in the forms a
+tool writes it: /home/NAME, /Users/NAME, \\Users\\NAME and NAME@.
 It refuses a text under 4 characters, unless --skip-short is given: then it
 says in one line that it does not search for that text and goes on. A host
 or user name such as pi is fine and too short to search for. It prints one
@@ -19,7 +25,8 @@ A repository that pins RobCo-Core runs it as
 external/robco-core/tools/sdk_check.py, or imports it and calls
 main([ZIP, ...]). Pip-OS tools/sdk_package.py builds the pipos package.
 
-Stdlib only.
+Stdlib only. It reads TOML with tomllib, so a templates package needs
+Python 3.11 or later, or tomli on Python 3.9 and 3.10.
 """
 
 import argparse
@@ -702,15 +709,15 @@ def abi_ok(v):
         and all(part_ok(p) for p in v.split("."))
 
 
-def check_manifest(doc, fail, forced=None):
+def check_manifest(doc, fail, expected=None):
     """The fields of sdk.json: those of every package, then those of its kind.
-    The kind is `forced`, or the one named by name. Returns (files, kind),
-    each None when it cannot be read."""
+    SDK_PACKAGE.md "The package checker": the kind is picked by name.
+    `expected` is the kind of --kind, and a name that differs fails.
+    Returns (files, kind), each None when it cannot be read."""
     if not is_dict(doc):
         fail("sdk.json: the top value is not an object")
         return None, None
-    key = forced or (doc.get("name") if is_str(doc.get("name")) else None)
-    kind = KINDS.get(key)
+    kind = KINDS.get(doc.get("name")) if is_str(doc.get("name")) else None
     required = COMMON_REQUIRED + (kind.required if kind else ())
     for k in FIELDS:
         if k in required and k not in doc:
@@ -723,8 +730,8 @@ def check_manifest(doc, fail, forced=None):
         fail("sdk.json: format is not 1")
     if kind is None:
         fail(f"sdk.json: name is not {' or '.join(KINDS)}, the kinds this checker knows")
-    elif not is_str(doc.get("name")) or doc["name"] != kind.name:
-        fail(f"sdk.json: name is not {kind.name}")
+    if expected and (kind is None or kind.name != expected):
+        fail(f"sdk.json: name is not {expected}, the kind --kind asks for")
     version = doc.get("version")
     if not is_str(version) or not VERSION_RE.fullmatch(version) \
             or not all(part_ok(p) for p in version.split(".")):
@@ -1651,16 +1658,14 @@ def main(argv=None):
     ap.add_argument("--user", action="append", default=[],
                     help="a user name, searched as a home folder and as name@")
     ap.add_argument("--kind", choices=sorted(KINDS),
-                    help="check as this kind of package, not the one sdk.json names")
+                    help="the kind the package must be: a name in sdk.json that differs fails")
     ap.add_argument("--skip-short", action="store_true",
                     help="leave out a text under 4 characters with a note, not an error")
     args = ap.parse_args(argv)
     try:
         return check(args)
     except Error as e:
-        # The prefix stays the one of Pip-OS tools/sdk_package.py, so its
-        # callers and logs see the same bytes.
-        print(f"sdk_package: {e}", file=sys.stderr)
+        print(f"sdk_check: {e}", file=sys.stderr)
         return 1
 
 

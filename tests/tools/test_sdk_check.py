@@ -177,8 +177,19 @@ def test_runs_as_a_program(package):
     r = subprocess.run([sys.executable, "-I", TOOL, package, "--kind", "templates"],
                        capture_output=True, text=True, timeout=60,
                        env={"PATH": os.environ.get("PATH", "")})
+    # The name picks the kind. --kind only states what the caller expects.
     assert r.returncode == 1, r.stdout
-    assert "FAIL: sdk.json: abi must be absent in a templates package" in r.stdout
+    assert r.stdout == "FAIL: sdk.json: name is not templates, the kind --kind asks for\n"
+
+
+def test_kind_that_matches_the_name_passes(package):
+    status, out, _ = run(package, "--kind", "pipos")
+    assert status == 0, out
+
+
+def test_errors_on_stderr_carry_the_tool_name(package):
+    status, _, err = run(package, "--forbid", "ab")
+    assert status == 1 and err.startswith("sdk_check: forbidden text 'ab'"), err
 
 
 # ---- check: one break per rule ---------------------------------------------------------
