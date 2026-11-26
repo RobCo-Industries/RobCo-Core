@@ -558,11 +558,11 @@ A program that exits with a code other than 0 fails its step. Each line a progra
 
 ### What a build writes and deletes
 
-A build writes under `build/` of the project root and nowhere else. A package and a project both come from outside, so the build proves where each output lands, and it never follows a link when it writes or deletes.
+Step 11, the build itself, writes under `build/` of the project root and nowhere else. The command as a whole also writes the cache at steps 7 and 9 and `robco.lock` at step 10, by [the steps](#the-steps-of-update-build-run-and-test). A package and a project both come from outside, so the build proves where each output lands, and it never follows a link when it writes or deletes.
 
 | Rule | Detail |
 |---|---|
-| The outputs | The object of the startup code, one object per source, `build/NAME.elf`, the raw image that `objcopy` writes, and `build/NAME.HTP`. Where the objects and the raw image lie under `build/` is the tool's choice. |
+| The outputs | The object of the startup code, one object per source, `build/NAME.elf`, the raw image that `objcopy` writes, and `build/NAME.HTP`. Where the objects and the raw image lie under `build/` is the tool's choice, outside `build/test/` and `build/gen/`: `robco test` owns the first, and [A project folder](./STUDIO_PROJECT.md#a-project-folder) keeps the second for generated files. So no command leaves a folder where a later build puts an output. |
 | Every output lies inside `build/` | The tool keeps its own list of the outputs and checks each path by its components before any command runs. It never reads the outputs off a command line. A path outside `build/` is a fault of the tool: `internal`. |
 | `build` is a real folder | When the project root holds a `build` that is a link, or that is no folder, the command fails with `io: write` at step 3 and deletes nothing. So the older tape of another folder is never deleted through a link. |
 | The older tape goes first | Step 3 of [the steps](#the-steps-of-update-build-run-and-test) deletes `build/NAME.HTP`, right after the manifest gave `NAME`. A tape that is a link is removed as a link, and its target stays. |

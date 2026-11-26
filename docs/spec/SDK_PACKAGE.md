@@ -83,7 +83,7 @@ Where each class applies:
 | Every component of a `path` of a template | Plain | [templates.json](#templatesjson) |
 | Every component of a relative `url` and of a `root` in an index | Plain | [The index](#the-index) |
 | A tool version and a firmware `tag`, which name cache folders | Plain | [The index](#the-index), [Firmware pins](#firmware-pins) |
-| Every name under `<cache>` | Plain | [The cache folder](#the-cache-folder) |
+| Every name that a tool creates under `<cache>` | Plain | [The cache folder](#the-cache-folder) |
 | Every component of a path that `robco.toml` writes, and of a file that a source pattern matches | Plain | [Names in a project](#names-in-a-project) |
 | Every component of the name of a tool archive entry, and of a link target in it | Portable | [Tool archives](#tool-archives) |
 
@@ -217,7 +217,7 @@ A person may delete `<cache>` at any time, or the folder of one package or one t
 
 No command removes a package or a tool from the cache in version 1. Where an error says that a folder of the cache must go, the detail names the folder, and a person deletes it.
 
-Every name under `<cache>` is one [plain name](#plain-names): a package name and a host name by their forms, a package version by its form, and a tool version and a firmware tag by the forms of [The index](#the-index) and [Firmware pins](#firmware-pins). A package name, a host name and a package version hold no upper case letter. So of these names only two tool versions, or two firmware tags, can differ only in case. [Reading the index](#reading-the-index) refuses an index that lists two such versions of one tool, and a tool never trusts a folder for its name alone: it compares the record, by [What the cache records](#what-the-cache-records). A tool checks a name again right before it joins it to `<cache>`. A name that fails there is refused in the `install` step, with `package: archive` or `tool: archive`, and nothing is created.
+Every name that a tool creates under `<cache>` is one [plain name](#plain-names). A folder that something else put there may have any name, and it is no item, by the table below. The names a tool creates are plain: a package name and a host name by their forms, a package version by its form, and a tool version and a firmware tag by the forms of [The index](#the-index) and [Firmware pins](#firmware-pins). A package name, a host name and a package version hold no upper case letter. So of these names only two tool versions, or two firmware tags, can differ only in case. [Reading the index](#reading-the-index) refuses an index that lists two such versions of one tool, and a tool never trusts a folder for its name alone: it compares the record, by [What the cache records](#what-the-cache-records). A tool checks a name again right before it joins it to `<cache>`. A name that fails there is refused in the `install` step, with `package: archive` or `tool: archive`, and nothing is created.
 
 What counts as an installed item:
 
@@ -1556,7 +1556,7 @@ Code of the compiler's own library:
 
 | Rule | Detail |
 |---|---|
-| The case | The linker copies routines of `libgcc` into every linked file: a kernel, a ROM and every tape |
+| The case | The linker copies the routines of `libgcc` that a linked file calls into that file: a kernel, a ROM or a tape |
 | Their terms | GPL-3.0-or-later with the GCC Runtime Library Exception 3.1. The exception lets the party that compiles convey the result under terms of its choice, when the compile used GCC with no plugin that is not under the GPL. |
 | What the list says | Nothing. Those routines add no identifier to the `spdx` of the file they are in, and the package carries no text for them. The builder conveys the file under the terms the list names. |
 | What the builder must hold to | It builds with the `gcc` tool the package names and with no compiler plugin |
