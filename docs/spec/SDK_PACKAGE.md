@@ -1500,7 +1500,7 @@ One program checks a package archive against this spec before anyone publishes i
 | Rule | Detail |
 |---|---|
 | Where it lives | In RobCo-Core, as `tools/sdk_check.py`, beside this spec and `tools/rimg.py`. Every repository that builds a package already pins RobCo-Core, and the checker changes in the commit that changes this spec. |
-| State today | It is `tools/sdk_package.py check` in Pip-OS, and RobCo-Reel runs it from its Pip-OS pin. That program is the checker until it moves. |
+| State today | It is `tools/sdk_check.py` in RobCo-Core. Pip-OS and RobCo-Reel still run the older copy, `tools/sdk_package.py check` of Pip-OS, which holds the rules from before this spec. Each moves to the checker of its RobCo-Core pin. |
 | What it checks | Every rule of this spec that can be read from an archive: the archive rules, each table of `sdk.json`, the rows of its kind, the layout with "exactly", the size and SHA-256 of every file, `flags.json` by [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson), `boot.json` by [TESTING.md](./TESTING.md#bootjson), the whole of [The templates package](#the-templates-package) with the bytes of `holotape-c`, [Licences](#licences), and [What a package must never contain](#what-a-package-must-never-contain) |
 | Kinds | `pipos` and `templates`, picked by `name` of `sdk.json`. An archive with another name is refused: the checker has no layout for it. |
 | The file name | The archive is named `<name>-<version>.zip`, with the name and the version of its `sdk.json` |
