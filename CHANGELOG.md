@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `tools/sdk_check.py`, golden images: each row of the inflated data starts with a filter type from 0 to 4, pass by pass when the image is interlaced.
 - `tools/sdk_check.py`, entries: a type that an entry states agrees with its name. A name with `/` whose Unix mode says regular file is refused, and so is an entry made on DOS whose directory attribute disagrees with its name, when its attributes are not all 0.
 - `tools/sdk_check.py`, `substitute`: an icon and a golden image with `substitute` set to `true` are refused, by the closed table of which files may be `substitute` files.
 - `tools/sdk_check.py`, template manifests: after a clean first reading, `robco.toml` is read twice more, with `N` and with `NNNNNNNN` in the place of each `@NAME@`, by the plain rules. `project.name` must be the name put in, so a name written through a TOML escape is refused.

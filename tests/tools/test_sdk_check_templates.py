@@ -896,6 +896,14 @@ GOLDEN_ROWS = [
     ("trailing bytes", png() + b"x", "bytes follow IEND"),
     ("no IEND", png()[:-12], "no IEND chunk"),
     ("zero width", png(w=0, raw=b""), "the width or the height is 0"),
+    ("filter 5", png(raw=b"\0" + bytes(12) + b"\5" + bytes(12) + b"\0" + bytes(12)),
+     "a row starts with the filter type 5, not 0 to 4"),
+    ("filter 255 first", png(raw=b"\xff" + bytes(12) + b"\0" + bytes(24)),
+     "a row starts with the filter type 255"),
+    ("filter 5 last interlaced row", png(w=9, h=9, interlace=1, raw=b"".join(
+        b"\0" + bytes(3 * pw) for pw, ph in ((2, 2), (1, 2), (3, 1), (2, 3), (5, 2), (4, 5),
+                                             (9, 4)) for _ in range(ph))[:-28] + b"\5" + bytes(27)),
+     "a row starts with the filter type 5"),
     ("bad zlib", png()[:33] + chunk(b"IDAT", b"xx") + chunk(b"IEND", b""),
      "the pixel data does not inflate"),
 ]
@@ -915,7 +923,9 @@ def test_golden_image_rules(tmp_path, data, text):
         b"\0" + bytes(3 * pw) for pw, ph in ((2, 2), (1, 2), (3, 1), (2, 3), (5, 2), (4, 5),
                                              (9, 4)) for _ in range(ph))),
     png(extra=[(b"tEXt", b"k\0v")]),
-], ids=["4x3", "1x1", "interlaced", "text chunk"])
+    png(raw=b"".join(bytes([t]) + bytes(12) for t in (1, 4, 2))),
+    png(w=1, h=5, raw=b"".join(bytes([t]) + bytes(3) for t in range(5))),
+], ids=["4x3", "1x1", "interlaced", "text chunk", "filters 1 4 2", "filters 0 to 4"])
 def test_golden_images_that_pass(tmp_path, data):
     files = good_files()
     files["holotape-c/tests/golden/start/ready.png"] = data

@@ -1435,28 +1435,51 @@ def png_problem(data):
     idat = [i for i, k in enumerate(kinds) if k == b"IDAT"]
     if not idat or idat != list(range(idat[0], idat[-1] + 1)):
         return "the IDAT chunks are missing or not consecutive"
+    # The rows of each pass, as (bytes of a row, count). One pass when the
+    # image is not interlaced.
     if interlace == 0:
-        want = h * (1 + 3 * w)
+        passes = [(1 + 3 * w, h)]
     else:
-        want = 0
+        passes = []
         for x0, y0, dx, dy in ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4),
                                (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)):
             pw, ph = (w - x0 + dx - 1) // dx, (h - y0 + dy - 1) // dy
             if pw and ph:
-                want += ph * (1 + 3 * pw)
-    d, got = zlib.decompressobj(), 0
+                passes.append((1 + 3 * pw, ph))
+    want = sum(n * rows for n, rows in passes)
+    # Each row starts with a filter type from 0 to 4. `row` is the offset of
+    # the next row start in the inflated data.
+    d, at, left = zlib.decompressobj(), [0, 0], list(passes)
+
+    def take(out):
+        """Why the next inflated bytes `out` break a row, or None."""
+        got, row = at
+        if got + len(out) > want:
+            return "the pixel data is longer than the size says"
+        while left and row < got + len(out):
+            if out[row - got] > 4:
+                return f"a row starts with the filter type {out[row - got]}, not 0 to 4"
+            row += left[0][0]
+            left[0] = (left[0][0], left[0][1] - 1)
+            if not left[0][1]:
+                left.pop(0)
+        at[:] = [got + len(out), row]
+        return None
+
     try:
         for i in idat:
             buf = chunks[i][1]
             while buf:
-                got += len(d.decompress(buf, 1 << 16))
-                if got > want:
-                    return "the pixel data is longer than the size says"
+                why = take(d.decompress(buf, 1 << 16))
+                if why:
+                    return why
                 buf = d.unconsumed_tail
-        got += len(d.flush())
+        why = take(d.flush())
+        if why:
+            return why
     except zlib.error as e:
         return f"the pixel data does not inflate: {e}"
-    if got != want or not d.eof:
+    if at[0] != want or not d.eof:
         return "the pixel data is shorter than the size says"
     return None
 
