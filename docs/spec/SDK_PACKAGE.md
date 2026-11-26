@@ -13,8 +13,8 @@ Each rule of this spec names who must keep it. There are five parties:
 | The builder | The job that writes a package archive: Pip-OS for `pipos`, RobCo-Reel for `templates` | Write an archive that keeps every rule of this spec |
 | The checker | [The package checker](#the-package-checker), run on an archive before it is published | Refuse an archive that breaks any rule of this spec, the rules that bind only the builder included |
 | A tool that installs | `robco sdk install`, and every command that installs a package or a tool into the cache | Refuse what the rules marked for a tool refuse, with the code the rule names. It extracts nothing from an archive it refuses. |
-| A tool that builds | `robco build`, and the build step of `robco run` and `robco test` | Refuse a `flags.json` that breaks [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson), and run no command from it |
-| A tool that runs | `robco run` and `robco test`, from the step that reads `boot.json` | Refuse a `boot.json` that breaks [What a tool accepts in boot.json](./TESTING.md#what-a-tool-accepts-in-bootjson), and start no QEMU from it |
+| A tool that builds | `robco build`, and the build step of `robco run` and `robco test` | Refuse a `flags.json` that breaks [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson), and run no command from it. Start each program of a build with the environment of [The environment of a program the tool starts](./STUDIO_CLI.md#the-environment-of-a-program-the-tool-starts). |
+| A tool that runs | `robco run` and `robco test`, from the step that reads `boot.json` | Refuse a `boot.json` that breaks [What a tool accepts in boot.json](./TESTING.md#what-a-tool-accepts-in-bootjson), and start no QEMU from it. Start QEMU with the environment of the same section. |
 
 A rule that names no party binds all five. A rule with an error code binds a tool, since only a tool reports codes. The checker is stricter than a tool on purpose: a tool refuses what could harm the host or give a wrong build, and the checker refuses everything that is not this spec.
 
@@ -587,6 +587,8 @@ Without the maps, the person's folder path, the toolchain path and the cache pat
 
 Only the sealed tape, `build/NAME.HTP`, must be byte-equal across host systems and project folders, for the same manifest, lock and sources. Objects, `build/NAME.elf` and the map files may differ. [K2](https://github.com/RobCo-Industries/RobCo-Studio/blob/main/docs/spikes/K2.md) found the tape equal on Linux, macOS and Windows and through two build paths with no extra flag. The Windows ELF differs in its debug sections through the `libgcc.a` of xPack's Windows archive, and no compile flag cures that. So the tool adds no `-fno-ident`, and a test of a build compares tapes only.
 
+The environment of the compiler is part of what makes this hold. GCC acts on variables such as `CPATH`, `LIBRARY_PATH` and `SOURCE_DATE_EPOCH` by itself, so a setting of one person could change the tape or pull a header of the host into it. A tool that builds must start `gcc` and `objcopy` with the closed environment of [The environment of a program the tool starts](./STUDIO_CLI.md#the-environment-of-a-program-the-tool-starts), which passes no variable of the person on. The same manifest, lock and sources then meet the same compiler on every machine. K2 measured the tape before this rule. So it shows that the tape was equal on its machines, and not that a variable cannot change it.
+
 ### What a tool accepts in flags.json
 
 `flags.json` crosses a boundary: a package comes from an index, and its flags become arguments of programs that run on the person's machine. A flag such as `-fplugin=`, `-B`, `-specs=`, `-Wl,-T` or `-Wl,-Map=` makes the compiler or the linker read, write or run a file that the package chose. A list of refused flags would always miss one. So every value has a closed form, and a tool refuses anything else.
@@ -673,7 +675,7 @@ What a tool does:
 | The builder and the checker | Pip-OS writes only values in these forms, and the checker refuses a `pipos` package whose `flags.json` breaks one |
 | File names on a command line | A tool passes a relative file name whose first character is `-` or `@` as `./` and the name. The compiler reads the first as an option and the second as a file of more arguments. |
 | Programs | A tool starts `arm-none-eabi-gcc` and `arm-none-eabi-objcopy` from `bin/` of the locked `gcc` tool folder, each by its full path. No file of a package, an index or a project names a program, and a tool looks none up on the search path of the host. |
-| The environment | A tool reads no environment variable for a flag, a program or a path of a build, but the one of [The cache folder](#the-cache-folder). It sets no environment variable of a program from a file it read: a package, an index or a project file. |
+| The environment | A tool reads no environment variable for a flag, a program or a path of a build, but those of [The cache folder](#the-cache-folder). It sets no environment variable of a program from a file it read: a package, an index or a project file. A program of a build inherits no variable of the person either. A tool builds the environment of `gcc` and of `objcopy` from nothing, as the closed table of the system in [The environment of a program the tool starts](./STUDIO_CLI.md#the-environment-of-a-program-the-tool-starts). |
 
 A change to a list of this section is a change to this spec. A package whose `flags.json` needs a flag outside these lists carries a higher `flags` value in `formats`. A tool that does not know it then passes the package over when it resolves, by rule 4 of [Version and ABI rules](#version-and-abi-rules), and does not fail at the build.
 

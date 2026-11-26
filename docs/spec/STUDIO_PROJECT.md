@@ -323,7 +323,7 @@ flowchart LR
 
 ### What must be equal
 
-Only `build/NAME.HTP` must be byte-equal on every host system and in every project folder, for the same manifest, lock and sources. `build/NAME.elf` and the objects may differ. See [What must be equal](./SDK_PACKAGE.md#what-must-be-equal).
+Only `build/NAME.HTP` must be byte-equal on every host system and in every project folder, for the same manifest, lock and sources. `build/NAME.elf` and the objects may differ. See [What must be equal](./SDK_PACKAGE.md#what-must-be-equal). The environment of the compiler is closed for the same reason, by [The environment of a program the tool starts](./STUDIO_CLI.md#the-environment-of-a-program-the-tool-starts).
 
 ## Errors
 

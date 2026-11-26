@@ -548,6 +548,65 @@ Three limits of the table:
 - A person may change the cache and the project between two commands. Each command checks again what it reads, and hashes no installed file again, by [Hashes](./SDK_PACKAGE.md#hashes).
 - After `robco update` the cache holds the packages and no tool, by [robco update](./STUDIO_PROJECT.md#robco-update). The next `robco build` installs `gcc`, and needs the index for it when the cache lacks it.
 
+## The environment of a program the tool starts
+
+The tool starts three programs: `arm-none-eabi-gcc` and `arm-none-eabi-objcopy` in a build, and QEMU in a run. Each acts on environment variables by itself, whatever its command line says. GCC acts on `GCC_EXEC_PREFIX`, `COMPILER_PATH`, `LIBRARY_PATH`, `CPATH`, `C_INCLUDE_PATH`, `CPLUS_INCLUDE_PATH`, `OBJC_INCLUDE_PATH`, `DEPENDENCIES_OUTPUT`, `SUNPRO_DEPENDENCIES`, `SOURCE_DATE_EPOCH`, `TMPDIR`, `LANG` and the `LC_` family.
+
+With the environment of the person passed on, a `CPATH` puts a header of the host in front of the headers of the package. A `LIBRARY_PATH` gives the link another library. A `DEPENDENCIES_OUTPUT` makes the compiler write a file that the person's shell named. One project would then give two tapes on two machines. A list of refused variables would always miss one. So the tool passes nothing on: it builds the environment of every program it starts from nothing, and the table of each system is closed.
+
+On Linux and macOS:
+
+| Variable | Value | Why |
+|---|---|---|
+| `PATH` | The path of `bin/` of the tool folder that holds the program, and no other folder | A program that looks a helper up by name finds only a file of its own tool folder. GCC looks its assembler and its linker up this way when it does not find them beside itself. |
+| `LC_ALL` | `C` | It overrides `LANG` and every other `LC_` variable. The text a program prints, which becomes `diagnostic` lines, and the way it reads text are then the same for every person. |
+| `LANG` | `C` | The same, for a program that reads `LANG` and not `LC_ALL` |
+| `TMPDIR` | The value in the tool's own environment, when that value is an absolute path. Else unset. | GCC writes its temporary files there. A system that gives each person a temporary folder says so through this variable, and the program then keeps to that folder. Unset, a program takes the default of the system. A relative path would name a folder under whatever folder the program runs in. |
+
+On Windows:
+
+| Variable | Value | Why |
+|---|---|---|
+| `PATH` | The path of `bin/` of the tool folder that holds the program, and no other folder | The same as on Linux and macOS |
+| `LC_ALL` | `C` | The same |
+| `LANG` | `C` | The same |
+| `TEMP` | The value in the tool's own environment, when that value is an absolute path. Else unset. | The temporary folder of a Windows program, for the reasons of `TMPDIR` |
+| `TMP` | Copied the same way | The other name of that folder, which some programs read first |
+| `SystemRoot` | Copied the same way | The folder of Windows itself. Programs fail to start without it: the libraries of the system find their files through it, the socket library among them. QEMU opens its ports on `127.0.0.1` with that library. |
+| `windir` | Copied the same way | The older name of the same folder, which some programs still read |
+
+What holds for both tables:
+
+| Rule | Detail |
+|---|---|
+| Closed | The environment of a started program holds the rows of the table of its system and no other variable. `HOME`, `USER`, `SHELL`, `TZ` and every variable that a person set are not passed on. |
+| A copied value | The tool copies the value as it is. An unset variable, an empty value and a value that is no absolute path give one result: the tool leaves the variable unset and reports no error. |
+| Names on Windows | Windows compares the name of a variable without case. The tool finds the variable of a row under any case, by the mapping of [Names that differ only in case](./SDK_PACKAGE.md#names-that-differ-only-in-case), and sets it under the spelling of the table. |
+| No date | The tool neither copies nor sets `SOURCE_DATE_EPOCH`. Version 1 fixes no date of a build. A later version that needs one sets it itself, to a value that this spec states, and never copies it. A source that uses `__DATE__` or `__TIME__` takes the clock of the build, and its tape then differs from one build to the next. |
+| What a started program starts | `gcc` starts its compiler proper, its assembler and its linker. Each inherits this environment from `gcc`. |
+| A helper of the tool | A process that the tool starts beside a program, such as one that makes QEMU die with the tool, gets the environment of that program |
+| No other way to start | The tool starts no program with the environment it runs in |
+| What the tool reads itself | The tables say what a started program gets. The tool itself reads the variables of [The cache folder](./SDK_PACKAGE.md#the-cache-folder), and those of the system's temporary folder for the folder of a run. It takes no flag, program, option or path of a build or of a run from any other variable, by [What a tool accepts in flags.json](./SDK_PACKAGE.md#what-a-tool-accepts-in-flagsjson) and [Starting QEMU](#starting-qemu). |
+
+Who holds it. A tool that builds must start `gcc` and `objcopy` with this environment, and a tool that runs must start QEMU with it. A tool archive must work in it: a program that needs another variable, such as a search path for its libraries, fails where it runs, with the code of its step. The party that writes the index must list no such archive.
+
+The environment is part of what makes a build give one tape: [What must be equal](./SDK_PACKAGE.md#what-must-be-equal) rests on it.
+
+State: RobCo-Studio does not build this environment yet. Its build passes the environment of the person on to `gcc` and `objcopy`. It has no `robco run`, so it starts no QEMU.
+
+### QEMU and the tables
+
+QEMU gets the table of its system and no row more, on Linux, on macOS and on Windows. The line of [Starting QEMU](#starting-qemu) is what makes the table enough:
+
+| What a QEMU can take from the environment | Variables | In the environment of QEMU | Why no start needs it |
+|---|---|---|---|
+| A display | `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY` | Unset, and the tool must keep them unset | `common` holds `-display none`, so QEMU opens no window. With the variables unset, QEMU has no way to the screen of the person either. |
+| Sound | `XDG_RUNTIME_DIR`, `PULSE_SERVER`, `QEMU_AUDIO_DRV` | Unset | No machine of the four has a sound device, by [What QEMU cannot test](./TESTING.md#what-qemu-cannot-test), and version 1 leaves sound out. So QEMU has no device to open a sound backend of the host for. |
+| The configuration of the person | `HOME`, `XDG_CONFIG_HOME` | Unset | `common` holds `-no-user-config` |
+| Shared libraries | `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` | Unset | A `qemu` archive carries its libraries where its programs find them by themselves, or uses those of the system |
+
+Not verified on a real start. RobCo-Studio has no `robco run` yet, and the suite's own harness starts QEMU with the environment of the person, so neither proves the table. The table is read from the command line and from the build of QEMU that [K1](https://github.com/RobCo-Industries/RobCo-Studio/blob/main/docs/spikes/K1.md) packed. The first real start on each system settles it. A variable that a start turns out to need becomes a row of the table of that system, in a change to this spec, and the tool passes none before that.
+
 ## robco build
 
 `robco build [--index LOCATION] [--json]` builds the tape of the project in the current folder. It takes steps 1 to 11 of [The steps of update, build, run and test](#the-steps-of-update-build-run-and-test). Step 11, the build itself, does these in order and stops at the first failure:
@@ -561,6 +620,8 @@ Three limits of the table:
 | 5 | `objcopy`, step 4 | `build: objcopy` |
 | 6 | Seal and validate, by [Sealing and packing](./IMAGE_FORMAT.md#sealing-and-packing) | `build: seal`, with the `@RC` name of the code, such as `size` |
 | 7 | Write `build/NAME.HTP` and `build/NAME.elf` | `io: write` |
+
+The tool starts each program with the environment of [The environment of a program the tool starts](#the-environment-of-a-program-the-tool-starts): the closed table of the system, built from nothing. No variable of the person reaches `gcc` or `objcopy`.
 
 A program that exits with a code other than 0 fails its step. Each line a program prints becomes a `diagnostic` line with `--json`. [What a holotape build produces](./STUDIO_PROJECT.md#what-a-holotape-build-produces) says what is left after a failure.
 
@@ -684,7 +745,7 @@ The tool boots the machine from the `pipos` package that the lock names, `PKG`, 
 3. It makes a new, empty folder for the run in the system's temporary folder, and writes [the simulator card](#the-simulator-card) there as `sd.img`. The tool creates the folder itself in this command and never takes one that was there. It makes the path of the folder absolute. A temporary folder whose path is not valid Unicode text fails with `io: write`: QEMU takes the path of the card as text. `robco test` writes the card once, into a folder of its own, and gives the folder of each run a copy of those bytes as `sd.img`.
 4. It builds the command line in the order of [boot.json](./TESTING.md#bootjson): `{stub}` is `PKG/boot/fwstub.bin`, `{image}` is `PKG/boot/PIPOS.IMG` and `{sd}` is the card. Each is an absolute path, with every comma doubled as that section says. It attaches QMP once, no qtest, both serial ports and the card, and no other device. It adds no `-seed` option: [the key of a run](./SDK_PACKAGE.md#the-key-of-a-run) must come from random numbers that nobody fixed. The tool fills every placeholder itself, so a placeholder it cannot fill at this point, such as `{sd}` with no card, is a fault of the tool: `internal`.
 5. QMP and both serial ports use TCP on `127.0.0.1`, on every system.
-6. It starts QEMU so that QEMU dies when the tool dies, connects to QMP and to both serial ports, and only then sends QMP `cont`. The time limit of the run starts at `cont`.
+6. It starts QEMU with the environment of [The environment of a program the tool starts](#the-environment-of-a-program-the-tool-starts), and so that QEMU dies when the tool dies. It connects to QMP and to both serial ports, and only then sends QMP `cont`. The time limit of the run starts at `cont`.
 7. While the machine runs, it sends QMP `query-status` every 20 ms. [QEMU keep-alive](./TESTING.md#qemu-keep-alive) says why: without it QEMU 10.1 at times leaves a `raspi0` or `raspi1ap` machine halted until the next QMP command, which a quiet tool never sends.
 
 The command line of QEMU is closed. A package, a project and a scenario all come from outside, so the tool builds the line from its own text and from the checked forms of `boot.json`, and from nothing else. Every part, and where it comes from:
@@ -707,6 +768,7 @@ The command line of QEMU is closed. A package, a project and a scenario all come
 | Nothing from the command line but the board | `--board` picks a board entry by its key. The tool passes the `machine` of the entry it found, and never the text of the option. |
 | Nothing from the environment | The tool reads no environment variable for a program, an option or an argument of QEMU. Two values of the environment shape a path, and this spec names both: the cache folder, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder), and the system's temporary folder, which holds the run's folder. |
 | No variable from a file | The tool sets no environment variable of QEMU from a file it read: a package, an index, a project file or a scenario |
+| No variable from the person | QEMU inherits nothing. The tool builds the environment of QEMU from nothing, as the closed table of the system in [The environment of a program the tool starts](#the-environment-of-a-program-the-tool-starts). [QEMU and the tables](#qemu-and-the-tables) says why QEMU needs no row more, and that no display variable is ever set. |
 | QMP | No file that the tool reads gives it a QMP command. One value of a file may reach QMP: the golden name of a `screen` step, inside the file name of a capture. That name is 1 to 32 characters from `a` to `z`, `0` to `9`, `_` and `-`, and the file lies in the run's folder. |
 
 State: RobCo-Studio has no `robco run` yet. Its boot reader builds the line as an argument list in this order and doubles the commas. It does not hold the closed forms yet, at the install or before a start.
@@ -1344,4 +1406,5 @@ One line each, so nobody adds them by accident:
 - A JSON line for the script channel, and parsed markers as JSON. A caller parses the `text` of a `serial` line.
 - Sound, the holotape slot, GPIO lines, a second machine.
 - A QEMU option from the command line, from `robco.toml`, from a scenario or from the environment. [Starting QEMU](#starting-qemu) lists every part of the line.
+- A variable of the person's environment passed on to the compiler or to QEMU, and a key or an option that adds one. [The environment of a program the tool starts](#the-environment-of-a-program-the-tool-starts) has the closed tables.
 - A golden image per board, and a `--board` value that stands for every board.
