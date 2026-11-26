@@ -5,9 +5,11 @@ JSON lines of each command, the error code table and the order of checks,
 the scenario files, the manifests, the lock and its writer, the package
 files, the index and its resolver, RUNNER.CFG and the runner ROM's marker
 lines with the key of a run. It also holds the boot.json example of
-TESTING.md and the PBM number rule of IMAGE_FORMAT.md to their rules. No
-tool reads these formats yet, so this test is the only reader of the
-examples.
+TESTING.md and the PBM number rule of IMAGE_FORMAT.md to their rules.
+RobCo-Studio reads these formats too, but this test holds the examples to
+the text: each closed table of the specs, such as the flag shapes, the
+feature list, the code table and the plain names, is checked against the
+examples that use it.
 """
 
 import json
@@ -1348,3 +1350,266 @@ def test_every_code_is_used_outside_its_table():
     assert set(codes) - used == set(), sorted(set(codes) - used)
     # And every exit code but 0 has at least one code.
     assert set(codes.values()) == set(range(1, 11))
+
+
+def ticks(text):
+    return re.findall(r"`([^`]+)`", text)
+
+
+def char_range(cell):
+    """The characters of one row such as "`A` to `Z`", or of a list of single characters."""
+    m = re.fullmatch(r"`(.)` to `(.)`", cell)
+    if m:
+        return {chr(c) for c in range(ord(m[1]), ord(m[2]) + 1)}
+    return set(ticks(cell))
+
+
+def plain_chars():
+    """The characters of a plain name, from the table of "Plain names"."""
+    text = section(PACKAGE, "Plain names", "####")
+    rows = re.findall(r"^\| (`.*`) \|$", text, re.M)
+    chars = set().union(*(char_range(r) for r in rows))
+    assert "every character is one of these 66" in text
+    assert len(chars) == 66 and all(len(c) == 1 and c.isascii() for c in chars), sorted(chars)
+    return chars
+
+
+def device_names():
+    """The ASCII device names of the table of "Portable names", in upper case."""
+    text = section(PACKAGE, "Portable names", "####")
+    table = text[text.index("| Device names |"):]
+    names = set()
+    for row in re.findall(r"^\| (`.*) \|$", table, re.M):
+        for first in re.findall(r"`([A-Z]+)0` to `[A-Z]+9`", row):
+            names |= {f"{first}{d}" for d in range(10)}
+        names |= {n for n in ticks(row) if re.fullmatch(r"[A-Z]+", n)}
+    assert {"CON", "NUL", "COM0", "LPT9"} <= names
+    return names
+
+
+def is_plain_name(name, chars, devices):
+    stem = name.split(".")[0].rstrip(" ")
+    return (bool(name) and set(name) <= chars and not name.endswith((".", " "))
+            and stem.upper() not in devices)
+
+
+def is_plain_path(path, chars, devices):
+    return all(is_plain_name(c, chars, devices) for c in path.split("/"))
+
+
+def test_plain_name_examples_follow_the_66_characters():
+    chars, devices = plain_chars(), device_names()
+    text = section(PACKAGE, "Plain names", "####")
+    start = text.index("`lib`, `crt0.S`")
+    good, rest = text[start:].split(" are plain names. ", 1)
+    bad = rest.split(" are not.", 1)[0]
+    for name in ticks(good):
+        assert is_plain_name(name, chars, devices), f"{name} is said to be a plain name"
+    for name in ticks(bad):
+        assert not is_plain_name(name, chars, devices), f"{name} is said to be no plain name"
+
+
+def layout_paths():
+    """Every file path of the pipos layout, the templates layout and the examples."""
+    layout = section(PACKAGE, "Layout of pipos")
+    first, second = layout.split("The headers are the whole of")[:2]
+    paths = set(re.findall(r"^\| `([^`]+)` \|", first, re.M)) - {"include/pipos/*.h"}
+    paths |= {f"include/pipos/{h}" for h in re.findall(r"^\| `([a-z0-9]+\.h)` \|", second, re.M)}
+    templates = section(PACKAGE, "Layout of templates")
+    paths |= {p for p in re.findall(r"^\| `([^`]+)` \|", templates, re.M) if "<" not in p}
+    sdk_jsons = [json.loads(b) for b in blocks(PACKAGE, "json") if '"built_from"' in b]
+    assert {d["name"] for d in sdk_jsons} == {"pipos", "templates"}
+    for doc in sdk_jsons:
+        paths |= {f["path"] for f in doc["files"]}
+        paths |= {p for entry in doc["licences"] for p in entry["paths"] if p}
+    for t in package_json('"substitute"')["templates"]:
+        paths |= {f["path"] for f in t["files"]} | {f"{t['id']}/{f['path']}" for f in t["files"]}
+    flags = package_json('"cflags"')
+    paths |= {flags["crt0"], *flags["libs"], *flags["include_dirs"], *flags["linker_scripts"].values()}
+    return paths
+
+
+def test_every_path_of_the_layouts_and_templates_is_plain():
+    chars, devices = plain_chars(), device_names()
+    paths = layout_paths()
+    assert {"sdk.json", "templates.json", "holotape-c/robco.toml", "lib/crt0.S"} <= paths
+    for path in sorted(paths):
+        assert is_plain_path(path, chars, devices), f"{path} is no plain path"
+
+
+C_NAME = r"[A-Za-z_][A-Za-z0-9_]*"
+FLAG_SHAPES = {
+    "Machine": r"-m[a-z0-9][a-z0-9=+._-]*",
+    "Standard": r"-std=[a-z0-9+:]+",
+    "Debug": r"-g(?:gdb)?[0-3]?|-gdwarf-[2-5]",
+    "Warning": r"-W[a-z0-9][a-z0-9=+-]*|-w|-pedantic|-pedantic-errors",
+    "Define": r"-D%s(?:=[A-Za-z0-9_.+-]*)?" % C_NAME,
+    "Undefine": r"-U%s" % C_NAME,
+    "Library": r"-l[a-z0-9][a-z0-9_+-]*",
+}
+
+
+def flag_tables():
+    """The shapes, the feature list and the linker words of "What a tool accepts in flags.json"."""
+    text = section(PACKAGE, "What a tool accepts in flags.json")
+    shapes = {}
+    for name, rule, allowed in re.findall(r"^\| ([A-Z][a-z]+) \| (.*) \| (`.*) \|$", text, re.M):
+        shapes[name] = (rule, set(re.findall(r"`([a-z_]+)`", allowed)))
+    features = text[text.index("The feature list."):text.index("The list is closed because GCC")]
+    names = [n for row in re.findall(r"^\| [A-Z][a-z ]+ \| (`.*) \|$", features, re.M)
+             for n in ticks(row)]
+    assert len(names) == len(set(names)) == 49, len(names)
+    words = text[text.index("The linker words:"):text.index("The list is closed because GNU ld")]
+    linker = re.findall(r"^\| `(--[a-z-]+)` \|$", words, re.M)
+    assert linker == ["--gc-sections", "--no-warn-rwx-segments"]
+    return shapes, set(names), set(linker)
+
+
+def flag_shapes():
+    """{shape: (regex, fields)}, built from the table and the lists."""
+    shapes, features, linker = flag_tables()
+    assert set(shapes) == set(FLAG_SHAPES) | {"Feature", "Optimisation", "Word", "Linker"}, \
+        sorted(shapes)
+    out = {k: (v, shapes[k][1]) for k, v in FLAG_SHAPES.items()}
+    out["Feature"] = ("-f(?:%s)" % "|".join(map(re.escape, features)), shapes["Feature"][1])
+    for name in ("Optimisation", "Word"):
+        listed = [w for w in ticks(shapes[name][0]) if w.startswith("-")]
+        assert listed, name
+        out[name] = ("|".join(map(re.escape, listed)), shapes[name][1])
+    word = "|".join(map(re.escape, linker))
+    out["Linker"] = (r"-Wl,(?:%s)(?:,(?:%s))*" % (word, word), shapes["Linker"][1])
+    for name, (_, fields) in out.items():
+        want = {"Linker": {"ldflags"}, "Library": {"system_libs"}}.get(name, {"cflags", "ldflags"})
+        assert fields == want, f"shape {name} is allowed in {sorted(fields)}"
+    return out
+
+
+def test_flags_example_uses_only_the_shapes_features_and_linker_words():
+    shapes = flag_shapes()
+    flags = package_json('"cflags"')
+    for field in ("cflags", "ldflags", "system_libs"):
+        for flag in flags[field]:
+            fits = [n for n, (rx, fields) in shapes.items() if field in fields and re.fullmatch(rx, flag)]
+            assert fits, f"{field} flag {flag} fits no shape of its table"
+    # A flag the text names as refused fits no shape.
+    for flag in ("-fplugin=x", "-B", "-specs=x", "-Wl,-T", "-Wl,-Map=x", "-Wl,--output,NAME",
+                 "-fopt-info=x"):
+        assert not any(re.fullmatch(rx, flag) for rx, _ in shapes.values()), flag
+
+
+def test_flags_example_other_fields_have_their_form():
+    chars, devices = plain_chars(), device_names()
+    flags = package_json('"cflags"')
+    text = section(PACKAGE, "What a tool accepts in flags.json")
+    row = next(r for r in text.split("\n") if r.startswith("| `crt0_defines`"))
+    assert set(flags["crt0_defines"]) == {k for k in ticks(row) if re.fullmatch(r"holotape-[a-z]+|rom", k)}
+    row = next(r for r in text.split("\n") if r.startswith("| `linker_scripts`"))
+    assert set(flags["linker_scripts"]) == {"holotape", "rom"} <= set(ticks(row))
+    value = r'[A-Za-z0-9_.+-]*|"[A-Za-z0-9_.+ -]*"'
+    for key, defines in flags["crt0_defines"].items():
+        for d in defines:
+            assert re.fullmatch(r"%s=(?:%s)" % (C_NAME, value), d), f"crt0_defines.{key}: {d}"
+    assert re.fullmatch(C_NAME, flags["abi_define"])
+    for path in [flags["crt0"], *flags["libs"], *flags["include_dirs"],
+                 *flags["linker_scripts"].values()]:
+        assert is_plain_path(path, chars, devices), path
+        assert not any(c.startswith("-") for c in path.split("/")), path
+
+
+def test_version_line_follows_its_table():
+    text = section(CLI, "robco --version", "##")
+    keys = re.findall(r"^\| `([a-z_]+)` \| string \|", text, re.M)
+    assert keys == ["version", "robco_core"]
+    block = next(b for b in blocks(text, "text"))
+    plain, line = block.rstrip("\n").split("\n")
+    m = re.fullmatch(r"robco (\S+) robco-core (\S+)", plain)
+    assert m, plain
+    obj = json.loads(line)
+    assert list(obj) == ["v", "kind"] + keys and obj["v"] == 1 and obj["kind"] == "version"
+    assert (obj["version"], obj["robco_core"]) == (m[1], m[2])
+    assert re.fullmatch(r"[!-~]{1,64}", m[1]) and re.fullmatch(r"[0-9a-f]{40}|unknown", m[2])
+    # No other example writes a version line, and no kind table but this one names it.
+    assert all(o["kind"] != "version" for run in json_line_runs() for _, o in run)
+    assert "`robco --version` writes one more kind, `version`" in section(CLI, "Kinds")
+
+
+def test_every_error_line_of_an_example_has_a_code_of_the_closed_table():
+    codes = error_codes()
+    assert "The table is closed." in section(CLI, "Error codes")
+    found = 0
+    for text in (CLI, PROJECT, PACKAGE):
+        for block in blocks(text, "json"):
+            for line in block.split("\n"):
+                if '"kind":"error"' in line:
+                    obj = json.loads(line)
+                    assert obj["code"] in codes, f"{obj['code']} is no code of the table"
+                    # test: failed gives 7 when QEMU failed, by the line under the table.
+                    want = {codes[obj["code"]]} | ({7} if obj["code"] == "test: failed" else set())
+                    assert obj["exit"] in want, line
+                    found += 1
+    assert found >= 5
+
+
+def test_codes_of_robco_new_are_codes_of_the_closed_table():
+    codes = error_codes()
+    prefixes = {c.split(":")[0] for c in codes}
+    text = CLI[CLI.index("## robco new\n"):CLI.index("## The steps of update, build, run and test")]
+    assert "### What robco new leaves" in text
+    seen = 0
+    for row in re.findall(r"^\|.*\|$", text, re.M):
+        for word in ticks(row):
+            m = re.fullmatch(r"([a-z]+): ?([a-z][a-z ]*[a-z])?", word)
+            if not m or m[1] not in CODE_PREFIXES:
+                continue
+            seen += 1
+            if m[2]:
+                assert word in codes, f"{word} in a table of robco new is no code"
+            else:
+                assert m[1] in prefixes, f"{word} in a table of robco new names no code"
+    assert seen >= 20
+
+
+def glob_match(pattern, path):
+    return re.fullmatch("[^/]*".join(map(re.escape, pattern.split("*"))), path) is not None
+
+
+def test_holotape_c_manifest_passes_the_rules_of_a_template_manifest():
+    entry = package_json('"substitute"')["templates"][0]
+    paths = [f["path"] for f in entry["files"]]
+    subst = {f["path"]: f["substitute"] for f in entry["files"]}
+    text = section(PACKAGE, "What the files of a template must hold", "####")
+    assert "| `project.name` | Its value is exactly `@NAME@` |" in text
+    assert "each `@NAME@` counted as 8 bytes toward the limit of 64" in text
+    toml_text = next(b for b in blocks(PACKAGE, "toml") if "@NAME@" in b)
+    assert subst["robco.toml"] is True
+    doc = tomllib.loads(toml_text)
+    project = doc["project"]
+    assert project["name"] == "@NAME@"
+    title = project["title"].encode()
+    assert all(0x20 <= b <= 0x7E for b in title)
+    assert len(title) + title.count(b"@NAME@") * (8 - len("@NAME@")) <= 64
+    assert project["kind"] == entry["kind"]
+    for table, values in doc.items():
+        for key, value in (values.items() if isinstance(values, dict) else [(table, values)]):
+            if (table, key) not in (("project", "name"), ("project", "title")):
+                assert "@" not in str(value), f"{table}.{key} holds a token"
+    # The icon and the sources are rows of the file table.
+    table = dict(re.findall(r"^\| `([^`]+)` \| (.*) \|$", section(PACKAGE, "The holotape-c template"),
+                            re.M))
+    assert set(table) == set(paths)
+    assert project["icon"] in paths and project["icon"] in table, \
+        f"icon {project['icon']} is no row of the file table"
+    for pattern in doc["build"]["sources"]:
+        matched = [p for p in paths if glob_match(pattern, p)]
+        assert matched, f"source pattern {pattern} matches no path of the template"
+        assert all(p.endswith(".c") for p in matched), matched
+        assert all(p in table for p in matched)
+    # Every path is plain and holds no token, and the scenario follows its rules.
+    chars, devices = plain_chars(), device_names()
+    for p in paths:
+        assert is_plain_path(p, chars, devices) and "@" not in p
+        assert not p.split("/")[0].lower() in ("robco.lock", "build"), p
+    scenario = next(b for b in blocks(PACKAGE, "toml") if "[[step]]" in b)
+    for step in check_scenario(tomllib.loads(scenario)):
+        if "screen" in step:
+            assert f"tests/golden/start/{step['screen']}.png" in paths
