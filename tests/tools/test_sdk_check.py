@@ -1375,14 +1375,132 @@ def test_boot_json_rules(package, change, text):
     assert_fails(with_json(package, "boot.json", change), f"FAIL: boot.json: {text}")
 
 
-@pytest.mark.parametrize("change", [
-    lambda d: d["sd"].append("{sd},{sd}"),
-    lambda d: d["common"].append("{stub}{image}"),
-    lambda d: d.update(later=1),
-    lambda d: d["boards"]["raspi0"].update(note="x"),
-], ids=["sd twice in sd", "two placeholders", "unknown field", "unknown board field"])
-def test_boot_json_that_passes(package, change):
+def test_boot_json_two_placeholders_pass(package):
+    change = lambda d: d["boards"]["raspi0"]["modes"]["svc"].__setitem__(
+        1, "loader,file={stub},addr=0x0,force-raw=on")
     status, out = check(with_json(package, "boot.json", change))
+    assert status == 0, out
+
+
+def at(*path):
+    """A function that sets the value at `path` of a boot.json doc."""
+    def go(value):
+        def change(d):
+            for k in path[:-1]:
+                d = d[k]
+            d[path[-1]] = value
+        return change
+    return go
+
+
+def drop(*path):
+    def change(d):
+        for k in path[:-1]:
+            d = d[k]
+        d.pop(path[-1])
+    return change
+
+
+def extra(*path):
+    def change(d):
+        for k in path:
+            d = d[k]
+        d["later"] = 1
+    return change
+
+
+B0 = ("boards", "raspi0")
+M0 = B0 + ("modes", "svc")
+# Each field of BOOT_TABLE: (path, its name in a FAIL line, a wrong type,
+# a value outside its set, whether it is required, the object that holds it).
+BOOT_FIELDS = [
+    (("format",), "format", "1", 2, True, ()),
+    (("common",), "common", "-display", ["-S"], True, ()),
+    (("sd",), "sd", [1], ["-drive", "if=sd,file={sd}"], True, ()),
+    (("boards",), "boards", [], None, True, ()),
+    (B0 + ("qemu",), "boards.raspi0.qemu", 1, "/bin/sh", True, B0),
+    (B0 + ("machine",), "boards.raspi0.machine", 1, "virt", True, B0),
+    (B0 + ("default_mode",), "boards.raspi0.default_mode", 1, "usr", True, B0),
+    (B0 + ("modes",), "boards.raspi0.modes", [], None, True, B0),
+    (M0, "boards.raspi0.modes.svc", "x", ["-kernel", "{image}"], True, B0 + ("modes",)),
+]
+
+
+@pytest.mark.parametrize("path,name,bad_type,bad_value,required,holder", BOOT_FIELDS,
+                         ids=[f[1] for f in BOOT_FIELDS])
+def test_boot_json_table(package, path, name, bad_type, bad_value, required, holder):
+    status, out = check(package)
+    assert status == 0, out
+    good = entries(package)
+
+    def fresh():
+        rewrite(package, good)
+        return package
+
+    cases = [at(*path)(bad_type)]
+    if bad_value is not None:
+        cases.append(at(*path)(bad_value))
+    if required:
+        cases.append(drop(*path))
+    for change in cases:
+        status, out = check(with_json(fresh(), "boot.json", change))
+        assert status == 1 and f"FAIL: boot.json: {name}" in out, out
+    prefix = ".".join(holder) + "." if holder else ""
+    status, out = check(with_json(fresh(), "boot.json", extra(*holder)))
+    assert status == 1 and f"FAIL: boot.json: {prefix}later is not a key" in out, out
+
+
+BOOT_VALUE_ROWS = [
+    ("qemu aarch64 passes", B0 + ("qemu",), "qemu-system-aarch64", None),
+    ("qemu other program", B0 + ("qemu",), "qemu-system-x86_64",
+     "boards.raspi0.qemu 'qemu-system-x86_64' is not one of"),
+    ("qemu with a path", B0 + ("qemu",), "/usr/bin/qemu-system-arm",
+     "boards.raspi0.qemu '/usr/bin/qemu-system-arm' is not one of"),
+    ("machine not the key", B0 + ("machine",), "raspi2b",
+     "boards.raspi0.machine 'raspi2b' is not the board's key"),
+    ("hyp on raspi0", B0 + ("modes", "hyp"), [], "boards.raspi0.modes.hyp: the board has no hyp"),
+    ("common option twice passes", ("common",), ["-display", "none", "-display", "none"], None),
+    ("common value", ("common",), ["-display", "gtk"],
+     "common[1]: 'gtk' is not a value of -display"),
+    ("common no value", ("common",), ["-monitor"], "common[0]: -monitor has no value"),
+    ("sd other file", ("sd",), ["-drive", "if=sd,format=raw,file=/etc/passwd"],
+     "sd[1]: 'if=sd,format=raw,file=/etc/passwd' is not a value of -drive"),
+    ("mode other option", M0, ["-kernel", "x"], "boards.raspi0.modes.svc[0]: '-kernel'"),
+    ("mode other device", M0, ["-device", "virtio-net"],
+     "boards.raspi0.modes.svc[1]: 'virtio-net' is not a value of -device"),
+    ("mode stub elsewhere", M0, ["-device", "loader,file={stub},addr=0x8000,force-raw=on"],
+     "boards.raspi0.modes.svc[1]: "),
+    ("mode host file", M0, ["-device", "loader,file=/x,addr=0x0,force-raw=on"],
+     "boards.raspi0.modes.svc[1]: "),
+    ("mode odd address", M0, ["-device", "loader,addr=0x7f02,data=0x00000000,data-len=4"],
+     "boards.raspi0.modes.svc[1]: "),
+    ("mode core 4", M0, ["-device", "loader,addr=0x80000,cpu-num=4"],
+     "boards.raspi0.modes.svc[1]: "),
+    ("mode word passes", M0, ["-device", "loader,addr=0x7f00,data=0x00000001,data-len=4"], None),
+    ("board not known", ("boards", "virt"), {}, "boards.virt is not a board of"),
+]
+
+
+@pytest.mark.parametrize("path,value,text", [r[1:] for r in BOOT_VALUE_ROWS],
+                         ids=[r[0] for r in BOOT_VALUE_ROWS])
+def test_boot_json_values(package, path, value, text):
+    status, out = check(with_json(package, "boot.json", at(*path)(value)))
+    if text is None:
+        assert status == 0, out
+    else:
+        assert status == 1 and f"FAIL: boot.json: {text}" in out, out
+
+
+def test_boot_json_from_the_harness_passes(package):
+    """The file make boot-json writes, from the harness's own function."""
+    sys.path.insert(0, os.path.join(ROOT, "tests"))
+    try:
+        from harness import bootjson
+    finally:
+        sys.path.pop(0)
+    body = bootjson.dumps().encode()
+    rewrite(package, replace_file(entries(package), "boot.json", body))
+    status, out = check(package)
     assert status == 0, out
 
 

@@ -615,6 +615,47 @@ def check_flags(data, fail):
 PLACEHOLDERS = ("{stub}", "{image}", "{sd}")
 
 
+# TESTING.md "boot.json", as a table. Each object has its keys, the type of
+# each value and its closed set or form. A key outside a table fails: a
+# package carries the file its writer makes, and a tool runs what it reads.
+BOOT_BOARDS = ("raspi0", "raspi1ap", "raspi2b", "raspi3b")
+BOOT_HYP_BOARDS = ("raspi2b", "raspi3b")
+BOOT_QEMU = ("qemu-system-arm", "qemu-system-aarch64")
+BOOT_MODES = ("svc", "hyp")
+
+# The arguments a list may hold, as {option: the form of its value, or None
+# for an option without one}. Each form is a full match. {stub} stands only
+# in the loader of the stub, {image} only in the loader of the image and {sd}
+# only in the drive of sd. The form of a mode still lets a package write any
+# 32-bit word at any 4-aligned address under 4 GiB and start cores 0 to 3 at
+# 0x80000. It names no host file but the stub and the image.
+BOOT_ARGS = {
+    "common": {"-display": re.compile(r"none"), "-monitor": re.compile(r"none"),
+               "-no-user-config": None},
+    "sd": {"-drive": re.compile(r"if=sd,format=raw,file=\{sd\}")},
+    "mode": {"-device": re.compile(
+        r"loader,file=\{stub\},addr=0x0,force-raw=on"
+        r"|loader,file=\{image\},addr=0x8000,force-raw=on"
+        r"|loader,addr=0x[0-9a-f]{0,7}[048c],data=0x[0-9a-f]{8},data-len=4"
+        r"|loader,addr=0x80000,cpu-num=[0-3]")},
+}
+
+# {key: (type, the closed set or the next table, required)}. "args" is an
+# array of strings held by BOOT_ARGS.
+BOOT_TABLE = {
+    "top": {"format": ("integer", (1,), True),
+            "common": ("args", "common", True),
+            "sd": ("args", "sd", True),
+            "boards": ("object", "boards", True)},
+    "board": {"qemu": ("string", BOOT_QEMU, True),
+              "machine": ("string", BOOT_BOARDS, True),
+              "default_mode": ("string", BOOT_MODES, True),
+              "modes": ("object", "modes", True)},
+    "modes": {"svc": ("args", "mode", True),
+              "hyp": ("args", "mode", False)},
+}
+
+
 def placeholder_problem(text, sd_allowed):
     """Why a string of an argument list breaks the placeholder rules, or None."""
     at = text.find("{")
@@ -628,10 +669,65 @@ def placeholder_problem(text, sd_allowed):
     return None
 
 
+def boot_args_problems(where, v, form, fail):
+    """An argument list of boot.json against its form in BOOT_ARGS."""
+    if not is_list(v) or not all(is_str(x) for x in v):
+        fail(f"boot.json: {where} is not an array of strings")
+        return
+    for x in v:
+        why = placeholder_problem(x, form == "sd")
+        if why:
+            fail(f"boot.json: {where}: {x!r} {why}")
+    options = BOOT_ARGS[form]
+    i = 0
+    while i < len(v):
+        opt = v[i]
+        if opt not in options:
+            fail(f"boot.json: {where}[{i}]: {opt!r} is not an option {where} allows")
+            i += 1
+            continue
+        value = options[opt]
+        if value is not None:
+            if i + 1 >= len(v):
+                fail(f"boot.json: {where}[{i}]: {opt} has no value")
+            elif not value.fullmatch(v[i + 1]):
+                fail(f"boot.json: {where}[{i + 1}]: {v[i + 1]!r} is not a value of {opt} "
+                     f"that {where} allows")
+            i += 1
+        i += 1
+
+
+def check_boot_object(where, obj, table, fail):
+    """One object of boot.json against its table: keys, types, sets."""
+    rules = BOOT_TABLE[table]
+    for k in obj:
+        if k not in rules:
+            fail(f"boot.json: {where}{k} is not a key format 1 defines")
+    for k, (kind, rule, required) in rules.items():
+        if k not in obj:
+            if required:
+                fail(f"boot.json: {where}{k} is missing")
+            continue
+        v = obj[k]
+        if kind == "args":
+            boot_args_problems(where + k, v, rule, fail)
+        elif kind == "object" and not is_dict(v):
+            fail(f"boot.json: {where}{k} is not an object")
+        elif kind == "integer" and (not is_int(v) or v not in rule):
+            fail(f"boot.json: {where}{k} is not 1")
+        elif kind == "string":
+            if not is_str(v):
+                fail(f"boot.json: {where}{k} is not a string")
+            elif "{" in v and k != "default_mode":
+                fail(f"boot.json: {where}{k} holds a {{, and a reader fills nothing in it")
+            elif v not in rule:
+                fail(f"boot.json: {where}{k} {v!r} is not one of {', '.join(rule)}")
+
+
 def check_boot(data, fail):
-    """TESTING.md "boot.json": the fields of its tables and the rules a
-    reader follows, and the one rule of the writer that the file shows:
-    {sd} only in sd. A field the spec does not define is ignored."""
+    """TESTING.md "boot.json": the fields of its tables by BOOT_TABLE and
+    BOOT_ARGS, the rules a reader follows, and the one rule of the writer
+    that the file shows: {sd} only in sd."""
     doc = load_json(data, BOOT_JSON, fail)
     if doc is None:
         return
@@ -641,51 +737,30 @@ def check_boot(data, fail):
     if not is_int(doc.get("format")) or doc["format"] != 1:
         fail("boot.json: format is not 1")
         return
-
-    def args(where, v, sd_allowed):
-        if not is_list(v) or not all(is_str(x) for x in v):
-            fail(f"boot.json: {where} is not an array of strings")
-            return
-        for x in v:
-            why = placeholder_problem(x, sd_allowed)
-            if why:
-                fail(f"boot.json: {where}: {x!r} {why}")
-
-    for field in ("common", "sd"):
-        if field not in doc:
-            fail(f"boot.json: {field} is missing")
-        else:
-            args(field, doc[field], field == "sd")
+    check_boot_object("", doc, "top", fail)
     boards = doc.get("boards")
-    if "boards" not in doc:
-        fail("boot.json: boards is missing")
-        return
     if not is_dict(boards):
-        fail("boot.json: boards is not an object")
         return
     for b, e in boards.items():
-        where = f"boot.json: boards.{b}"
+        where = f"boards.{b}"
+        if b not in BOOT_BOARDS:
+            fail(f"boot.json: {where} is not a board of {', '.join(BOOT_BOARDS)}")
+            continue
         if not is_dict(e):
-            fail(f"{where} is not an object")
+            fail(f"boot.json: {where} is not an object")
             continue
-        for k in ("qemu", "machine", "default_mode"):
-            if k not in e:
-                fail(f"{where}.{k} is missing")
-            elif not is_str(e[k]):
-                fail(f"{where}.{k} is not a string")
-            elif k != "default_mode" and "{" in e[k]:
-                fail(f"{where}.{k} holds a {{, and a reader fills nothing in it")
+        check_boot_object(where + ".", e, "board", fail)
+        if is_str(e.get("machine")) and e["machine"] in BOOT_BOARDS and e["machine"] != b:
+            fail(f"boot.json: {where}.machine {e['machine']!r} is not the board's key")
         modes = e.get("modes")
-        if "modes" not in e:
-            fail(f"{where}.modes is missing")
-            continue
         if not is_dict(modes):
-            fail(f"{where}.modes is not an object")
             continue
-        for m, v in modes.items():
-            args(f"boards.{b}.modes.{m}", v, False)
-        if is_str(e.get("default_mode")) and e["default_mode"] not in modes:
-            fail(f"{where}.default_mode {e['default_mode']!r} names no mode of the board")
+        check_boot_object(where + ".modes.", modes, "modes", fail)
+        if "hyp" in modes and b not in BOOT_HYP_BOARDS:
+            fail(f"boot.json: {where}.modes.hyp: the board has no hyp mode")
+        dm = e.get("default_mode")
+        if is_str(dm) and dm in BOOT_MODES and dm not in modes:
+            fail(f"boot.json: {where}.default_mode {dm!r} names no mode of the board")
 
 
 def pipos_layout(listed, data_of, dirs, fail, doc):
