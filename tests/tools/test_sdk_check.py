@@ -849,6 +849,35 @@ def test_integer_forms(package, value):
     assert_fails(package, "sdk.json: files[0] is not")
 
 
+@pytest.mark.parametrize("text,value", [
+    ("0", 0), ("18446744073709551615", (1 << 64) - 1), ("18446744073709551616", None),
+    ("9" * 5000, None), ("-1", None),
+])
+def test_json_integer_is_bounded_before_conversion(text, value):
+    got = pkg.parse_int(text)
+    assert (got if pkg.is_int(got) else None) == value
+
+
+@pytest.mark.parametrize("version", ["9" * 5000 + ".0.0", "1.0." + "9" * 5000])
+def test_long_version_part_is_one_failure(package, version):
+    items = entries(package)
+    doc = manifest(items)
+    doc["version"] = version
+    rewrite(package, set_manifest(items, doc))
+    status, out = check(package)
+    assert status == 1 and "sdk.json: version is not X.Y.Z" in out, out
+    assert "Traceback" not in out
+
+
+def test_long_format_is_one_failure(package):
+    items = entries(package)
+    body = dict((i.filename, d) for i, d in items)["sdk.json"]
+    body = body.replace(b'"format": 1', b'"format": ' + b"9" * 5000, 1)
+    rewrite(package, [(i, body if i.filename == "sdk.json" else d) for i, d in items])
+    status, out = check(package)
+    assert status == 1 and "sdk.json: format is not 1" in out, out
+
+
 def test_largest_integer_is_an_integer():
     assert pkg.is_int((1 << 64) - 1) and not pkg.is_int(1 << 64) and not pkg.is_int(-1)
 

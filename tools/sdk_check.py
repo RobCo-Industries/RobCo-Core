@@ -118,8 +118,21 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def bounded_int(text, top):
+    """The value of a run of ASCII digits when it is at most `top`, else None.
+    Leading zeros are dropped, then the length is checked before int() runs,
+    so a run of thousands of digits costs no time and raises nothing."""
+    if not text or not all("0" <= c <= "9" for c in text):
+        return None
+    digits = text.lstrip("0") or "0"
+    if len(digits) > len(str(top)):
+        return None
+    n = int(digits)
+    return n if n <= top else None
+
+
 def part_ok(s):
-    return int(s) <= 65535
+    return bounded_int(s, 65535) is not None
 
 
 # JSON types as SDK_PACKAGE.md names them. In Python a JSON true is an int to
@@ -130,14 +143,16 @@ def is_int(v):
 
 
 class SignedNumber:
-    """A JSON number written with a sign, such as -1 or -0: no integer."""
+    """A JSON number written with a sign, such as -1 or -0, or one over
+    2^64 - 1: no integer."""
 
     def __init__(self, text):
         self.text = text
 
 
 def parse_int(text):
-    return SignedNumber(text) if text.startswith("-") else int(text)
+    n = None if text.startswith("-") else bounded_int(text, INT_MAX)
+    return SignedNumber(text) if n is None else n
 
 
 def no_constant(text):
@@ -1110,6 +1125,11 @@ def read_toml(full, data, fail):
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
         fail(f"{full}: not TOML in UTF-8: {e}")
         return None
+    except ValueError as e:
+        # tomllib raises a plain ValueError for an integer of more digits
+        # than int() takes, from Python 3.11.
+        fail(f"{full}: a value the TOML parser cannot convert: {e}")
+        return None
 
 
 def is_toml_int(v):
@@ -1217,7 +1237,8 @@ def check_template_manifest(tid, kind, data, paths, held, fail, filled=None):
             fail(f"{full}: project.version is not a string")
         else:
             m = PROJECT_VERSION_RE.fullmatch(version)
-            if not m or int(m[1]) > 65535 or int(m[2]) > 255 or int(m[3]) > 255:
+            if not m or bounded_int(m[1], 65535) is None or bounded_int(m[2], 255) is None \
+                    or bounded_int(m[3], 255) is None:
                 fail(f"{full}: project.version is not X.Y.Z with X to 65535, Y and Z to 255")
         if "kind" not in project:
             fail(f"{full}: project.kind is missing")

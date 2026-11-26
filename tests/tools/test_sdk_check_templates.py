@@ -719,6 +719,35 @@ def test_pattern_reads_star_as_underscore(pattern, ok):
     assert (pkg.manifest_path_problem(pattern, pattern=True) is None) == ok
 
 
+# A number of thousands of digits gives one failure line, never a
+# traceback. int() refuses more than 4300 digits from Python 3.11.
+BIG = b"9" * 5000
+
+
+@pytest.mark.parametrize("toml,text", [
+    (toml_with(b'"1.0.0"', b'"' + BIG + b'.0.0"'), "project.version is not X.Y.Z"),
+    (toml_with(b'"1.0.0"', b'"1.' + BIG + b'.0"'), "project.version is not X.Y.Z"),
+    (toml_with(b'"1.0.0"', b'"1.0.' + b"0" * 5000 + b'256"'), "project.version is not X.Y.Z"),
+    (toml_with(b'"1.0.0"', b'"' + b"0" * 5000 + b'65535.0.' + b"0" * 5000 + b'255"'), None),
+    (toml_with(b'"1.0.0"', b'"' + b"0" * 5000 + b'.0.0"'), None),
+    (toml_with(b"format = 1", b"format = " + BIG), "other/robco.toml: "),
+    (OTHER_TOML + b"# " + BIG + b"\n", None),
+])
+def test_long_numbers_in_a_template_manifest(tmp_path, toml, text):
+    status, out = check(other(tmp_path, toml))
+    if text is None:
+        assert status == 0, out
+    else:
+        assert status == 1 and out.count("FAIL:") == 1 and text in out, out
+
+
+def test_long_number_in_a_scenario(tmp_path):
+    files = good_files()
+    files["holotape-c/tests/start.toml"] = b"format = 1\ntimeout_ms = " + BIG + b"\n"
+    status, out = check(write(tmp_path, files=files))
+    assert status == 1 and "FAIL: holotape-c/tests/start.toml: " in out, out
+
+
 @pytest.mark.parametrize("icon,ok", [
     (ICON_P4, True), (bytes(128), True), (b"P1\n32 32\n" + b"0" * 1024, True),
     (b"P1\n+32 32\n" + b"0" * 1024, False), (b"P4\n32 31\n" + bytes(124), False),

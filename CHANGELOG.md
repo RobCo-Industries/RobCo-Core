@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `tools/sdk_check.py`, numbers: every integer conversion of text from an archive checks the length first, with leading zeros dropped. A `project.version` part, a JSON integer or a TOML integer of thousands of digits gives one failure line, not a traceback.
 - `tools/sdk_check.py`, golden images: each row of the inflated data starts with a filter type from 0 to 4, pass by pass when the image is interlaced.
 - `tools/sdk_check.py`, entries: a type that an entry states agrees with its name. A name with `/` whose Unix mode says regular file is refused, and so is an entry made on DOS whose directory attribute disagrees with its name, when its attributes are not all 0.
 - `tools/sdk_check.py`, `substitute`: an icon and a golden image with `substitute` set to `true` are refused, by the closed table of which files may be `substitute` files.
