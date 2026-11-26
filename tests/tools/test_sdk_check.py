@@ -1384,3 +1384,46 @@ def test_boot_json_rules(package, change, text):
 def test_boot_json_that_passes(package, change):
     status, out = check(with_json(package, "boot.json", change))
     assert status == 0, out
+
+
+# SDK_PACKAGE.md "The package checker": the closed table of what the checker
+# refuses and a tool installs. Each row, by its first four words, names the
+# test that holds it, as "file::function". A new row without a test fails.
+CLOSED_ROWS = {
+    "A package that is": "test_sdk_check_templates.py::test_unknown_name_names_the_kinds",
+    "A file name other": "test_sdk_check.py::test_file_name_is_not_name_and_version",
+    "A key that comes": "test_sdk_check.py::test_json_forms",
+    "A pipos package whose": "test_sdk_check.py::test_manifest_forms",
+    "A file beyond the": "test_sdk_check.py::test_file_outside_layout",
+    "A key of linker_scripts": "test_sdk_check.py::test_flags_json_rules",
+    "{sd} in an argument": "test_sdk_check.py::test_boot_json_rules",
+    "A licence prefix that": "test_sdk_check.py::test_licence_rules",
+    "A firmware file name,": "test_sdk_check.py::test_firmware_file",
+    "A holotape-c template that":
+        "test_sdk_check_templates.py::test_holotape_c_file_not_byte_for_byte",
+    "A robco.toml or a": "test_sdk_check_templates.py::test_template_manifest_rules",
+    "A scenario file or": "test_sdk_check_templates.py::test_scenario_rules",
+}
+
+
+def closed_table_rows():
+    with open(os.path.join(SPEC, "SDK_PACKAGE.md"), encoding="utf-8") as f:
+        text = f.read()
+    head = "| The checker refuses, and a tool installs | Rule |"
+    assert head in text
+    rows = []
+    for line in text.split(head, 1)[1].splitlines()[2:]:
+        if not line.startswith("|"):
+            break
+        cell = line.split("|")[1].replace("`", "").split()
+        rows.append(" ".join(cell[:4]))
+    return rows
+
+
+def test_every_row_of_the_closed_table_has_a_test():
+    rows = closed_table_rows()
+    assert sorted(rows) == sorted(CLOSED_ROWS)
+    for target in CLOSED_ROWS.values():
+        name, func = target.split("::")
+        with open(os.path.join(ROOT, "tests", "tools", name), encoding="utf-8") as f:
+            assert f"\ndef {func}(" in f.read(), target

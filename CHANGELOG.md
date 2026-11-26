@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Tests: each row of the closed table in "The package checker" names a checker test, so a new row without a test fails.
 - `tools/sdk_check.py`: the comment on `.robco-archive` names its row of "The archive", and a template path has no token search of its own: the plain rule refuses `@` first. No result changes.
 - `tools/sdk_check.py`, numbers: every integer conversion of text from an archive checks the length first, with leading zeros dropped. A `project.version` part, a JSON integer or a TOML integer of thousands of digits gives one failure line, not a traceback.
 - `tools/sdk_check.py`, golden images: each row of the inflated data starts with a filter type from 0 to 4, pass by pass when the image is interlaced.
