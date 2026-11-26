@@ -340,6 +340,7 @@ These rules hold for `sdk.json`, `flags.json`, `templates.json`, the index, and 
 | A string | Text that has a UTF-8 form. A string with an unpaired surrogate, such as `"\ud800"`, makes the file invalid, like bytes that are not UTF-8. |
 | A key that comes twice in one object | A tool takes the last one, as the common JSON parsers read it. The builder must write none. The checker refuses one, in each of the five files. |
 | A boolean | `true` or `false`. The numbers 0 and 1 are no booleans. |
+| Nesting | A JSON file of a package nests objects and arrays at most 32 levels deep, and the top value is level 1. The builder must not write a deeper file. The checker and a tool that installs refuse a deeper file as a file that is not JSON: `package: manifest`, and `templates: manifest` for `templates.json` in `robco new`. They count the depth on the text before they parse it, so no parser reads a deep file. |
 
 ### Which package carries which field
 
