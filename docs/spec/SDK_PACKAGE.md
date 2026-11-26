@@ -37,7 +37,7 @@ A package file is a zip archive named `<name>-<version>.zip`, such as `pipos-1.3
 | Rule | Detail |
 |---|---|
 | Compression | Stored or deflate only |
-| Entries | Regular files and folders only. No symbolic links, no devices. The name of a folder entry ends with one `/`, and the name of a file entry does not. Where an entry states a type in its mode bits, the type agrees with the name: a regular file for a name without `/`, a folder for a name with it. An archive need not hold an entry for a folder. |
+| Entries | Regular files and folders only. No symbolic links, no devices. The name of a folder entry ends with one `/`, and the name of a file entry does not. An entry may state its type: in its mode bits when it was made on Unix, and in the directory attribute when it was made on DOS and its attributes are not all 0. A stated type agrees with the name: a regular file for a name without `/`, a folder for a name with it. An archive need not hold an entry for a folder. |
 | Names | `/` is the separator. A name is relative. Every component is a [plain name](#plain-names). So the bytes of a name are ASCII, whatever the entry's flags say, and a name with any other byte is refused. |
 | Twice | No name comes twice |
 | Case | No two paths that differ only in case, in any component, by [Names that differ only in case](#names-that-differ-only-in-case) |

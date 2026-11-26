@@ -99,7 +99,7 @@ How a tool matches, and in which order it looks at a matched entry. The kind com
 | Step | Rule |
 |---|---|
 | 1. Match | A pattern holds only ASCII. The tool compares its characters other than `*` with the name of each entry of the folder, unit by unit: bytes on Linux and macOS, 16-bit units on Windows. A `*` takes any run of units. So the tool can match every name, also one that is not valid Unicode text. |
-| 2. A matched entry that is a link | The tool follows it, by rule 5. A link that leads outside the root, and a link loop, fail with `manifest: path`, whatever the link leads to and whatever its name. A link to nothing is passed over. A link that stays inside the root counts as what it leads to. |
+| 2. A matched entry that is a link | The tool follows it, by rule 5. A link that leads outside the root, and a link loop, fail with `manifest: path`, whatever the link leads to and whatever its name. A link to nothing is passed over. A link that stays inside the root counts as what it leads to. Rule 5 needs the path as text. So a link whose name is not valid Unicode text is followed without that check and counts as what it leads to: step 3 passes it over, or step 4 fails it. A loop under such a name is `io: read`. |
 | 3. A matched entry that is no regular file | A pattern with `*` passes it over, whatever its name: a folder named `x.c`, a folder whose name is not valid Unicode text, a folder with a device name. A pattern without `*` names one entry, so it fails with `manifest: sources`. |
 | 4. A matched regular file whose name is not valid Unicode text | `manifest: sources`, with the pattern and the name as far as it can be shown. Such a name is no plain name. |
 | 5. Any other matched regular file | Its name is a plain name, by rule 4, or the build fails with `manifest: sources`. Then it ends in `.c`, or the build fails with `manifest: sources`. |
@@ -111,7 +111,7 @@ Rule 4 holds on every system, also where the running system would take the name.
 
 No two paths of the source list may differ only in case, in any component, by [Names that differ only in case](./SDK_PACKAGE.md#names-that-differ-only-in-case). The folders above a source count like the file names: `src/Draw.c` with `src/draw.c`, and `Src/a.c` with `src/b.c`, fail with `manifest: sources`. Only a file system that keeps case apart can hold either pair. A tool that builds makes this check on the whole source list, after every pattern is expanded.
 
-State: RobCo-Studio holds rules 1 to 7 and the case rule of the source list. Two readings differ. It checks a pattern with `a` in the place of each `*`, and not yet with `_`, so it refuses `*ux.c`. And it refuses a matched name that is not valid Unicode text before it reads the kind of the entry, so a folder with such a name fails a build, against step 3.
+State: RobCo-Studio holds rules 1 to 7, the six steps of a match and the case rule of the source list. One reading differs: it checks a pattern with `a` in the place of each `*`, and not yet with `_`, so it refuses `*ux.c`.
 
 ### Format version
 
