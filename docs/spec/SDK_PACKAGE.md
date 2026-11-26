@@ -1402,7 +1402,7 @@ A tool that installs does not run the checker and does not rely on it. It makes 
 
 ## Licences
 
-`licences` says under which terms each file of the package comes. The list must be accurate: a person who ships a tape or a device reads it to learn which notices to carry.
+`licences` says under which terms each file of the package comes. The builder must write an accurate list: a person who ships a tape or a device reads it to learn which notices to carry.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
