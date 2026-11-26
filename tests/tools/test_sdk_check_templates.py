@@ -828,3 +828,56 @@ def test_golden_images_that_pass(tmp_path, data):
     files["holotape-c/tests/golden/start/ready.png"] = data
     status, out = check(write(tmp_path, files=files))
     assert status == 0, out
+
+
+# ---- the package as RobCo-Reel builds it ---------------------------------------------
+
+def reel_json(doc):
+    """json_bytes() of RobCo-Reel tools/templates_package.py."""
+    return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def test_package_as_reel_writes_it_passes(tmp_path):
+    """The archive of RobCo-Reel tools/templates_package.py, made the same way:
+    templates.json and sdk.json by its json_bytes(), the formats in its order,
+    the files from what git tracks under templates/holotape-c/, and the zip
+    writer of Pip-OS tools/sdk_package.py: sdk.json first, then every entry
+    in byte order, stored, dated 1980-01-01, mode 0644. The icon has the
+    comment lines of RobCo-Reel's own icon."""
+    icon = (b"P1\n# SPDX-License-Identifier: MIT\n# A holotape cassette, 32x32.\n32 32\n"
+            + b"".join(b"01" * 16 + b"\n" for _ in range(32)))
+    tracked = {
+        "icon.pbm": icon,
+        "robco.toml": pkg.HOLOTAPE_C_BYTES["robco.toml"],
+        "src/main.c": b"/* SPDX-License-Identifier: MIT */\n#include <pipos/pip.h>\n",
+        "tests/golden/start/ready.png": png(w=640, h=480),
+        "tests/start.toml": pkg.HOLOTAPE_C_BYTES["tests/start.toml"],
+    }
+    index = {"format": 1, "templates": [{
+        "id": "holotape-c", "title": "Holotape in C",
+        "description": "A holotape in C that draws one screen and waits for SELECT.",
+        "kind": "holotape",
+        "files": [{"path": p, "substitute": p == "robco.toml"} for p in sorted(tracked)]}]}
+    data = {"LICENSES/MIT.txt": b"MIT License\n\nCopyright (c) 2026 RobCo Industries\n",
+            "templates.json": reel_json(index)}
+    data.update({f"holotape-c/{p}": b for p, b in tracked.items()})
+    order = sorted(data, key=lambda p: p.encode("utf-8"))
+    manifest = reel_json({
+        "format": 1, "name": "templates", "version": "0.1.0",
+        "built_from": [{"repo": "RobCo-Reel", "commit": COMMIT}],
+        "formats": {"project": 1, "scenario": 1, "templates": 1},
+        "requires": [],
+        "licences": [{"paths": [""], "spdx": "MIT"}],
+        "files": [{"path": p, "size": len(data[p]),
+                   "sha256": hashlib.sha256(data[p]).hexdigest()} for p in order]})
+    out = tmp_path / "templates-0.1.0.zip"
+    with zipfile.ZipFile(out, "w") as z:
+        for name, body in [("sdk.json", manifest)] + [(p, data[p]) for p in order]:
+            info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_STORED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            z.writestr(info, body)
+    status, text = check(out, "--kind", "templates")
+    assert status == 0, text
+    assert text == f"ok: {out}: 8 files, every rule holds\n"
