@@ -488,8 +488,8 @@ A marker may carry more keys than the table below lists, and a stage may print e
 | `entries` | `count default timeout` | Second stage: the menu in use. `timeout` is `none` when the menu waits for a key. |
 | `countdown` | `state`, then `seconds` | Second stage: `state=start` with `seconds` when the menu shows with a timeout above 0, `state=stopped` when a key stops it |
 | `select` | `index name` | Second stage: the selection moved. `index` counts from 1. |
-| `choose` | `index name path via` | Second stage: an entry is to boot. `via` is `key` or `timeout`, and a key sent through the maintenance port's `key` script command counts as `key`. |
-| `maint_req` | `result rc` | Second stage: the [maintenance request](#maintenance-request) check, once per boot in which the boot volume mounted. `result` is `none`, `found` or `clear_failed`. `rc` is `0`, or the file system code of the failed delete. |
+| `choose` | `index name path via` | Second stage: an entry is to boot. `index` counts from 1. `via` is `key` or `timeout`, and a key sent through the maintenance port's `key` script command counts as `key`. The start action of the maintenance screen counts as `key` too. When that action uses the fixed path, `index` is `-1`, which no entry has. See [Start](#start). |
+| `maint_req` | `result rc` | Second stage: the [maintenance request](#maintenance-request) check, once per boot in which the boot volume mounted. `result` is `none`, `found` or `clear_failed`. `rc` is `0`, or the file system code of the look that failed, with `none`, or of the delete that failed, with `clear_failed`. |
 | `maint_open` | `why` | Second stage: the maintenance screen opened. `why` is `key`, `button`, `port`, `flag` or `request`. A received `boot_flags` bit 1 opens the screen with `why=flag`. |
 | `tool` | `name result`, then tool keys | Maintenance image: one tool ended. See [Maintenance image markers](#maintenance-image-markers). |
 
@@ -509,7 +509,7 @@ The text of a marker does not prove who printed it. On Pip-OS every ROM and ever
 
 The first-stage events, from `init` to `fault_hook` in the table, are RETROS-BIOS's. Their keys are a draft.
 
-The second stage also prints `input`, `config`, `bootinfo` and `reboot`. `input` has the keys of the first stage. `config` has `result path`, then `entries ignored dup unknown bad clamped default_found`, or `why`. `why` is `read` with `rc`, `syntax` with `line`, or `empty`, a file with no usable entry. `bootinfo` adds `path cmdline_len scheme cx cy` to the first-stage keys. `reboot` has `source`, `key` or `maint`. `error` adds `name`, the entry name, to a load error, and `what` with `rc` to `code=io`.
+The second stage also prints `input`, `config`, `bootinfo` and `reboot`. `input` has the keys of the first stage. `config` has `result path`, then `entries ignored dup unknown bad clamped default_found`, or `why`. `why` is `read` with `rc`, `syntax` with `line`, or `empty`, a file with no usable entry. `bootinfo` adds `path cmdline_len scheme cx cy` to the first-stage keys. `reboot` has `source`: `key`, `maint` for the maintenance port, `screen` for the maintenance screen, or `tool` for the restart tool of the maintenance image. `error` adds `name`, the entry name, to a load error, and `what` with `rc` to `code=io`.
 
 `key_window` is always followed by `key_window_end`, also with `delay_ms = 0`. `shell_request` comes between them when a key came. `post` comes once per probe, in probe order, on every path, and `post_done` follows the last one.
 
@@ -679,8 +679,8 @@ UOS writes the request this way. Who may ask is UOS's own rule: its command `SET
 MFBootAgent reads the request once per boot. RETROS-BIOS never looks at it. The agent:
 
 1. Mounts the boot volume, by the rule in [Boot volume markers](#boot-volume-markers). When nothing mounts, it halts as the [failure table](#failure-behaviour) states and prints no `maint_req`.
-2. Before the menu shows and before the countdown starts, looks for `/ROBCO/MAINT.REQ` by its plain name. It runs no recovery of work names. With no file, or with a folder of that name, it prints `maint_req result=none rc=0` and goes on as before.
-3. Reads the line, if any, and keeps it for the screen.
+2. Right after the mount, before it reads `BOOT.CFG`, before the menu shows and before the countdown starts, looks for `/ROBCO/MAINT.REQ` by its plain name, with `fs_stat()`. It runs no recovery of work names. With no file, or with a folder of that name, it prints `maint_req result=none rc=0` and goes on as before. When the look fails with any other code, it cannot tell whether a request is there. It then prints `maint_req result=none rc=<code>`, with the code `fs_stat()` returned, and goes on as with no file: it reads nothing, deletes nothing, opens no screen and sets no bit for a request. A request that could not be seen is not honoured, and the marker says why.
+3. Reads the line, if any, and keeps it for the screen. A read that fails, also for a file that is too long to read, shows no line. The file is still a request, and the next step still deletes it.
 4. Deletes the file with `fs_unlink()`. Delete first makes the request one-shot: a fault later cannot make the terminal start in maintenance for ever.
 5. Prints `maint_req result=found rc=0` when the delete worked, or `maint_req result=clear_failed rc=<code>` when it failed.
 6. Sets `boot_flags` bits 1 and 3 for the next image. They say what was asked, not what was started: they stay set whatever entry the person picks. An image other than the maintenance image ignores them. Without a request, bit 1 is still set when the maintenance screen opens or a maintenance image starts, as [Boot info](#boot-info) states. Bit 3 is then clear.
@@ -690,16 +690,32 @@ The agent can delete this one file. It mounts the boot volume with write support
 
 A request and a held BACK button together count as a request: the marker says `why=request`.
 
+### Buttons held when a screen opens at start
+
+A person may still hold a button, or have pressed and released one, when a screen opens by itself at the start. That press was not meant for the screen. So such a screen does not act on it. The rule holds for the agent's maintenance screen when it opens with `why=request` or `why=flag`, and for the menu of the maintenance image, through its whole run. It covers the six GPIO buttons alike, and not BACK alone.
+
+| Event | What the screen does |
+|---|---|
+| A button event that was already in the input queue when the screen opened: a press, a repeat or a release | Drops it |
+| A repeat or the release of a button that was down when the screen opened | Drops it. The release ends the hold. |
+| The first press of that button after its release | Acts on it |
+| A new press of a held button whose release never came, since a full queue can lose one | Acts on it |
+| A button that was not down and not queued | Acts on it |
+| A key from the console or from the maintenance port | Always acts on it. Nobody holds those by accident. |
+
+The screen judges each event as it takes it and drains nothing in one go. A maintenance screen that a person opens, with `why=key`, `why=button` or `why=port`, does not apply the rule: there the press is the request. The normal menu does not apply it either. A BACK held at power-on with no request opens the screen with `why=button`.
+
 ### Failure cases
 
 | Case | Marker | What the person sees |
 |---|---|---|
 | No file, or a folder named `MAINT.REQ` | `maint_req result=none rc=0` | The normal menu and countdown |
+| The look for the file fails with another code, such as an I/O error | `maint_req result=none rc=<code>` | The normal menu and countdown. The request, if there is one, stays on the card for a later start. |
 | No volume mounts | `error code=io`, `idle`. No `maint_req`. | `BOOT HALTED` |
 | An empty file, or a content that is too long or not printable | `maint_req result=found rc=0`, `maint_open why=request` | The maintenance screen, with no request line |
 | The delete fails, for a locked or read-only card or an I/O error | `maint_req result=clear_failed rc=<code>`, `maint_open why=request` | The maintenance screen, with a notice that the request could not be cleared and comes back at each start until the file is removed |
 | The person closes the screen and picks an entry | `choose`, `load`, `jump` as usual | The chosen image starts. Bits 1 and 3 are set in its boot info. |
-| The person starts the maintenance image and the file is missing or bad | `choose`, then `error` with the load code | The load error under the menu, as for any entry |
+| The person starts the maintenance image and the file is missing or bad | `choose`, then `error` with the load code and `name` | The load error under the menu, as for any entry |
 
 The agent never loops on its own. Honouring a request means opening the maintenance screen, where a person decides. With a delete that keeps failing, every start opens the screen again with the notice.
 
@@ -736,10 +752,14 @@ The image needs no login. Physical presence at the terminal, with its card, is t
 
 ### Start
 
-- The boot entry `MAINT` starts it from the menu. The agent sets `boot_flags` bit 1 whenever it starts a maintenance image, from the menu, the maintenance screen or the maintenance port. So this image always receives bit 1. Bit 3 is set only when a request file was found this boot. The agent's maintenance screen can always start it: it uses the path of the `MAINT` entry when `BOOT.CFG` has one, and `/ROBCO/MAINT.SYS` when it has none, the fallback menu included. A damaged `BOOT.CFG` is a case where a person needs this image. A missing or bad file is the usual load failure.
+- The boot entry `MAINT` starts it from the menu. The agent sets `boot_flags` bit 1 whenever it starts a maintenance image, from the menu, the maintenance screen or the maintenance port. So this image always receives bit 1. Bit 3 is set only when a request file was found this boot. The agent's maintenance screen can always start it: it uses the `MAINT` entry when `BOOT.CFG` has one, and `/ROBCO/MAINT.SYS` when it has none, the fallback menu included. A damaged `BOOT.CFG` is a case where a person needs this image. A missing or bad file is the usual load failure.
+- The screen finds the `MAINT` entry by its name, compared without case by the ASCII letters, as every entry name of `BOOT.CFG` is: `maint` and `Maint` match. It takes the first such entry among the entries of the menu. An entry that the config rules dropped, as `bad` or as a `dup`, is in no menu and is not found. The whole entry is used: its name as written, its path and its command line.
+- The screen's start action prints `choose` like a key on the menu, with `via=key`. With a `MAINT` entry, `index` and `name` are those of the entry. With the fixed path the line is exactly `choose index=-1 name=MAINT path=/ROBCO/MAINT.SYS via=key`, and the command line is empty. `-1` is an index that no entry can have, so a reader can tell the fixed path from an entry.
+- From the menu the name plays no part. Any entry whose image has subtype 2 is a maintenance image and gets bit 1.
 - It applies the [trust rule](#trust-rule). With a trusted block it adopts the agent's screen, as `DIAG.SYS` does. Alone, or with a block it does not trust, it starts its own screen.
-- It mounts the boot volume, reads the `[maint]` section of `BOOT.CFG`, then shows its menu and prints `ready`.
-- It is driven by the console keys, the six buttons and the maintenance port, with a menu like `DIAG.SYS`.
+- It mounts the boot volume, reads the `[maint]` section of `BOOT.CFG`, then shows its menu and prints `ready`. A boot volume that does not mount does not halt the image: the menu shows, and each tool that needs the card reports it.
+- It is driven by the console keys, the six buttons and the maintenance port, with a menu like `DIAG.SYS`. It applies the rule of [Buttons held when a screen opens at start](#buttons-held-when-a-screen-opens-at-start) from the moment its menu shows.
+- It may show whether it was started by a request, from bits 1 and 3 of a trusted block. It acts on neither bit.
 
 ### Tools
 
@@ -748,18 +768,41 @@ Version 1 has these tools and no other.
 | Tool | Reads | Writes |
 |---|---|---|
 | Check card | Every folder and every file of the boot volume, each file whole | Nothing. Reports each error with its path, and the free space. |
-| Check images | Every image file in `/ROBCO`, validated with the steps of [IMAGE_FORMAT.md](./IMAGE_FORMAT.md) | Nothing. Shows the result per file. |
-| View file | One text file, shown in a pager. `BOOT.CFG`, `UOS.CFG`, `DEVICES.CFG` and `TERMINAL.CFG` are offered by name. It does not parse them. | Nothing |
-| Set clock | The real-time clock that the library's [RTC driver](../guide/api/buses.md#real-time-clock-and-software-clock-rtch) found | The time on the clock. With no clock, the tool says so. |
+| Check images | Every file of `/ROBCO` whose name ends in `.SYS`, `.BAK` or `.IMG`, in any case, validated with the steps of [IMAGE_FORMAT.md](./IMAGE_FORMAT.md) | Nothing. Shows the result per file. |
+| View file | One text file, shown in a pager. It offers the files of [The files view file offers](#the-files-view-file-offers). It does not parse them. | Nothing |
+| Set clock | The real-time clock that the library's [RTC driver](../guide/api/buses.md#real-time-clock-and-software-clock-rtch) found | The time on the clock, in UTC. With no clock, the tool says so. |
 | Restore users | `/UOS/SYSUAF.DEF` | `/UOS/SYSUAF.DAT`. Off unless `[maint] restore_users = on`. |
 | Restart | Nothing | Nothing. Restarts the terminal through the watchdog. |
 
 Restore users is the way back in when every password is lost. It copies bytes and knows nothing of the format. It:
 
-1. Shows that the setting disables it, and does nothing, when `restore_users` is not `on`.
-2. Checks that `/UOS/SYSUAF.DEF` exists and is not empty. Otherwise it says so and changes nothing.
-3. Asks a question that names both files and takes an explicit yes.
+1. Reads the setting again. When `BOOT.CFG` reads and `restore_users` is not `on`, or when there is no `BOOT.CFG`, it shows that the setting disables it and does nothing: `result=off`. When `BOOT.CFG` is there and cannot be read, or holds a bad line, it cannot tell and does nothing: `result=fail why=config`. It never treats a file it could not read as a setting.
+2. Checks that `/UOS/SYSUAF.DEF` is a regular file, is not empty and holds at most 1 MiB. A missing file is `result=absent`. An empty one, a larger one and one that cannot be looked at are `result=fail`. It says so and changes nothing.
+3. Asks a question that names both files and takes an explicit yes. ENTER, SELECT, `y` and `Y` are yes. Any other key press is no, `result=refused`. A release and a repeat are no answer.
 4. Writes a temporary file, then renames it over `/UOS/SYSUAF.DAT`, with `fs_write_file_atomic()`. A power cut leaves the old or the new file whole. The image runs no recovery itself beyond what `fs_write_file_atomic()` does. After an interrupted restore, UOS's read of `/UOS/SYSUAF.DAT` recovers the file, because UOS reads its system files through the library's `fs_atomic_recover()`.
+
+#### The files view file offers
+
+| Order | Name shown | Path | Offered |
+|---|---|---|---|
+| 1 | `BOOT.CFG` | `/ROBCO/BOOT.CFG` | Always, also when the file is missing |
+| 2 | `UOS.CFG` | `/UOS/UOS.CFG` | Always |
+| 3 | `DEVICES.CFG` | `/UOS/DEVICES.CFG` | Always |
+| 4 and on | `<user>/TERMINAL.CFG` | `/UOS/HOME/<user>/TERMINAL.CFG` | One per user folder that holds the file, in the order the folder lists them |
+
+`TERMINAL.CFG` is a file of each user, so the tool lists the folders of `/UOS/HOME`:
+
+| Rule | Detail |
+|---|---|
+| A user folder | An entry of `/UOS/HOME` that is a folder, whose name does not start with `.`, that has no hidden and no system attribute, and that is no work name of `fs_write_file_atomic()` |
+| The limit | The first 16 user folders. A 17th is not listed, and the screen says that the list is cut. |
+| A user without the file, or with a folder of that name | Not offered |
+| A user whose file cannot be looked at, for any reason but a missing file | Offered, and the tool fails: the tool could not tell |
+| A path longer than the library's path limit | Not offered |
+| No `/UOS/HOME` | The three fixed files, with a note |
+| A `/UOS/HOME` that does not read | The three fixed files and what was read, with the error. The tool fails whatever the person viewed. |
+
+The tool reads at most 16,384 bytes of a file and says when it cut one. It shows a byte outside `0x20` to `0x7E` as a dot.
 
 ### Writes
 
@@ -768,14 +811,52 @@ Restore users is the way back in when every password is lost. It copies bytes an
 
 ### Maintenance image markers
 
-The image prints `boot`, `handoff`, `config`, `ready`, then one `tool` per tool result. `config` comes before `ready`, as in the second stage:
+The image prints `boot`, `handoff`, `config` and `ready` in this order, then one `tool` per tool result. `config` comes before `ready`, as in the second stage. It may print other events between them, such as `screen`, `input`, `selfcheck` and `mount`, with the keys of [Events](#events). Its `handoff` adds `flags`, the received `boot_flags`, when the block is trusted.
 
 | Event | Keys | Meaning |
 |---|---|---|
-| `config` | `result path restore_users bad unknown`, or `why` | Reading `[maint]`. `result` is `ok`, `missing` or `bad`. `restore_users` is `on` or `off`. |
-| `tool` | `name result`, then tool keys | One tool ended. `name` is `check_card`, `check_images`, `view_file`, `set_clock`, `restore_users` or `restart`. `result` is `ok`, `fail`, `absent`, `off` or `refused`. The read-only tools add `writes`, the guard's count. |
+| `config` | `result path`, then `why` for a failure, then `restore_users`, then `bad unknown` | Reading `[maint]`. `result` is `ok`, `missing` or `bad`. `restore_users` is `on` or `off`, and is always there: `off` with `missing` and with `bad`. `why` is `read` with `rc`, or `syntax` with `line`. |
+| `tool` | `name result`, then tool keys | One tool ended. `name` is `check_card`, `check_images`, `view_file`, `set_clock`, `restore_users` or `restart`. `result` is a word of the table below. The read-only tools add `writes`, the guard's count, as their last key. |
 
-`restart` prints its `tool`, then `reboot`.
+The five result words. A reader acts on `name` and `result`, and on `why` where it needs the reason:
+
+| `result` | Meaning | Examples |
+|---|---|---|
+| `ok` | The tool did its work and found nothing wrong | A card with no error. A file shown. The clock set and read back. The user file restored. |
+| `fail` | The tool met an error, or found one. It also means "could not tell". | A read error on the card. A bad image. A write that failed. A count of writes above 0 in a read-only tool. |
+| `absent` | What the tool works on is not there, and nothing says it should be | No card in the slot. No image file in `/ROBCO`. The file to view is missing. No clock chip answers. No `/UOS/SYSUAF.DEF`. |
+| `off` | A setting disables the tool | Restore users without `restore_users = on` |
+| `refused` | The person said no, or left the tool before it did anything | A no to a question. A file chooser that was cancelled. |
+
+One rule separates `absent` from `fail`: only the answer "no such file", or "no such device" for the clock and the card, means not there. Any other error means that the tool could not tell, and that is a failure with its code. It is the rule of `maint_req result=none rc=<code>` in [Reader](#reader).
+
+The `why` words and what goes with them:
+
+| Tool | `why` | `result` | With |
+|---|---|---|---|
+| Any tool that needs the card | `sd` | `absent` with no card, else `fail` | `rc` |
+| Any tool that needs the card | `mount` | `fail` | `rc` |
+| `check_card`, `check_images` | `stopped` | `fail` | The person stopped the walk |
+| `view_file` | `missing` | `absent` | `path` |
+| `view_file` | `isdir`, `read` | `fail` | `path`, and `rc` with `read` |
+| `view_file` | `cancel` | `refused` | |
+| `set_clock` | `i2c`, `probe`, `set`, `readback` | `fail` | `rc`, when a call failed |
+| `set_clock` | `cancel`, `no` | `refused` | |
+| `restore_users` | `setting` | `off` | |
+| `restore_users` | `config` | `fail` | `rc` for a read error, `line` for a bad line |
+| `restore_users` | `missing` | `absent` | |
+| `restore_users` | `empty`, `large`, `stat`, `read`, `write` | `fail` | `rc`, when a call failed |
+| `restore_users` | `no` | `refused` | |
+
+A tool may add keys of its own after these, such as counts and sizes. A reader ignores a key it does not know. Two rules hold for every value and every line:
+
+| Rule | Detail |
+|---|---|
+| A value that is free text, such as a path | Bytes from `0x21` to `0x7E` stay as they are, but `%` and `=`. Every other byte, a space included, is written as `%` and two upper case hex digits, so a space is `%20`. An empty text is `%00`. So a value never holds a space, and a marker still splits at spaces. |
+| A value that is too long | It is cut after a whole character or escape and ends with a lone `%` |
+| A line that would be too long | A key that does not fit is left out whole. The key `keys_cut=1` then ends the tool keys, and no later key follows it but `writes`. |
+
+`restart` prints its `tool`, then `reboot source=tool`.
 
 ### Out of scope
 
