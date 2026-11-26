@@ -76,6 +76,14 @@ RECORD = ".robco-archive"
 MANIFEST_MAX = 4 << 20
 
 HEX40 = re.compile(r"[0-9a-f]{40}")
+PACKAGE_NAME_RE = re.compile(r"[a-z][a-z0-9-]{0,31}")
+REPO_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
+# SDK_PACKAGE.md "URLs and paths in an index": https:// and one or more
+# characters from U+0021 to U+007E.
+HTTPS_RE = re.compile(r"https://[\x21-\x7e]+")
+# The seven format names of SDK_PACKAGE.md "sdk.json".
+KNOWN_FORMATS = ("rimg", "flags", "boot", "runner", "templates", "project", "scenario")
+INT_MAX = (1 << 64) - 1
 HEX64 = re.compile(r"[0-9a-f]{64}")
 PART = r"(0|[1-9][0-9]{0,4})"
 VERSION_RE = re.compile(rf"{PART}\.{PART}\.{PART}")
@@ -96,7 +104,52 @@ def part_ok(s):
 # JSON types as SDK_PACKAGE.md names them. In Python a JSON true is an int to
 # isinstance and 1.0 == 1, so an integer is an int that is not a bool.
 def is_int(v):
-    return isinstance(v, int) and not isinstance(v, bool)
+    """SDK_PACKAGE.md "JSON forms": digits only, from 0 to 2^64 - 1."""
+    return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= INT_MAX
+
+
+class SignedNumber:
+    """A JSON number written with a sign, such as -1 or -0: no integer."""
+
+    def __init__(self, text):
+        self.text = text
+
+
+def parse_int(text):
+    return SignedNumber(text) if text.startswith("-") else int(text)
+
+
+def no_constant(text):
+    raise ValueError(f"{text} is not JSON")
+
+
+def load_json(data, where, fail):
+    """The JSON value of a file, or None after a failure line. It refuses a
+    key that comes twice in one object, by SDK_PACKAGE.md "JSON forms"."""
+    twice = []
+
+    def pairs(items):
+        out = {}
+        for k, v in items:
+            if k in out and k not in twice:
+                twice.append(k)
+            out[k] = v
+        return out
+
+    try:
+        doc = json.loads(data.decode("utf-8"), object_pairs_hook=pairs,
+                         parse_int=parse_int, parse_constant=no_constant)
+    except (UnicodeDecodeError, ValueError) as e:
+        fail(f"{where}: not UTF-8 JSON: {e}")
+        return None
+    bad = surrogate_in(doc)
+    if bad is not None:
+        fail(f"{where}: the string {ascii(bad)} holds an unpaired surrogate, "
+             "which is not UTF-8")
+        return None
+    for k in twice:
+        fail(f"{where}: the key {k!r} comes twice in one object")
+    return doc
 
 
 def is_str(v):
@@ -237,15 +290,15 @@ class Kind:
     """The rules of one package kind, on top of the rules of every package.
 
     required, forbidden: sdk.json fields. formats: the exact formats object.
-    requires_present: requires must be there, not only empty when it is.
-    built_from: the one repository it names, or None for any. licences: a
+    requires_empty: requires, when present, must be empty. built_from:
+    the repositories it names, one entry each. licences: a
     function (entries, listed paths) -> a failure text or None. layout: a
     function (listed, data_of, fail) for the files of the archive."""
 
-    def __init__(self, name, required, forbidden, formats, requires_present,
+    def __init__(self, name, required, forbidden, formats, requires_empty,
                  built_from, licences, layout):
         self.name, self.required, self.forbidden = name, required, forbidden
-        self.formats, self.requires_present = formats, requires_present
+        self.formats, self.requires_empty = formats, requires_empty
         self.built_from, self.licences, self.layout = built_from, licences, layout
 
 
@@ -269,6 +322,57 @@ def pipos_layout(listed, data_of, dirs, fail):
             fail(f"{p}: the pipos layout has no file of this name")
         elif not HEADER_RE.fullmatch(p):
             fail(f"{p}: not a file of the pipos layout")
+
+
+def check_formats(formats, kind, fail):
+    """SDK_PACKAGE.md "sdk.json", formats: exactly the names of the kind,
+    each 1 for this spec."""
+    if not is_dict(formats):
+        fail("sdk.json: formats is not an object")
+        return
+    for k, v in formats.items():
+        if not is_int(v) or v < 1:
+            fail(f"sdk.json: formats is not right: {k} is not an integer from 1")
+        elif k in KNOWN_FORMATS and v != 1:
+            fail(f"sdk.json: formats is not right: {k} is {v}, and this checker knows 1")
+        if k not in KNOWN_FORMATS:
+            fail(f"sdk.json: formats is not right: {k!r} is not a format this checker knows")
+        elif kind and k not in kind.formats:
+            fail(f"sdk.json: formats is not right: {k} is a format a {kind.name} "
+                 "package does not carry")
+    if kind:
+        for k in kind.formats:
+            if k not in formats:
+                fail(f"sdk.json: formats is not right: {k} is missing, and a {kind.name} "
+                     "package carries it")
+
+
+def check_requires(req, name, kind, fail):
+    """SDK_PACKAGE.md "sdk.json", requires: package names and ABIs, never
+    the package itself, no name twice. A templates package has none."""
+    if not is_list(req):
+        fail("sdk.json: requires is not an array")
+        return
+    if kind and kind.requires_empty and req:
+        fail("sdk.json: requires is not empty")
+        return
+    seen = []
+    for i, e in enumerate(req):
+        if not is_dict(e) or not is_str(e.get("name")) \
+                or not PACKAGE_NAME_RE.fullmatch(e["name"]) or not abi_ok(e.get("abi")):
+            fail(f"sdk.json: requires[{i}] is not a package name and an abi MAJOR.MINOR")
+            continue
+        if e["name"] == name:
+            fail(f"sdk.json: requires names {name}, the package itself")
+        elif e["name"] in seen:
+            fail(f"sdk.json: requires names {e['name']} twice")
+        seen.append(e["name"])
+
+
+def abi_ok(v):
+    """MAJOR.MINOR, each from 0 to 65535 with no leading zero."""
+    return is_str(v) and re.fullmatch(rf"{PART}\.{PART}", v) is not None \
+        and all(part_ok(p) for p in v.split("."))
 
 
 def check_manifest(doc, fail, forced=None):
@@ -303,24 +407,19 @@ def check_manifest(doc, fail, forced=None):
         fail("sdk.json: abi is not the first two parts of version")
     bf = doc.get("built_from")
     if not is_list(bf) or not bf or not all(
-            is_dict(e) and is_str(e.get("repo")) and e["repo"]
+            is_dict(e) and is_str(e.get("repo")) and REPO_RE.fullmatch(e["repo"])
             and is_str(e.get("commit")) and HEX40.fullmatch(e["commit"]) for e in bf):
         fail("sdk.json: built_from is not a list of repo and 40-digit commit")
-    elif kind and kind.built_from and [e["repo"] for e in bf] != [kind.built_from]:
-        fail(f"sdk.json: built_from is not {kind.built_from} and its commit")
-    formats = doc.get("formats")
-    if kind is None:
-        if not is_dict(formats):
-            fail("sdk.json: formats is not an object")
-    elif not is_dict(formats) or sorted(formats) != sorted(kind.formats) or not all(
-            is_int(formats[k]) and formats[k] == v for k, v in kind.formats.items()):
-        fail(f"sdk.json: formats is not {json.dumps(kind.formats)}")
-    req = doc.get("requires", None)
-    if kind and (kind.requires_present or "requires" in doc):
-        if not is_list(req) or req:
-            fail("sdk.json: requires is not empty")
-    elif "requires" in doc and not is_list(req):
-        fail("sdk.json: requires is not an array")
+    else:
+        repos = [e["repo"] for e in bf]
+        for r in dict.fromkeys(r for r in repos if repos.count(r) > 1):
+            fail(f"sdk.json: built_from names {r} twice")
+        if kind and sorted(set(repos)) != sorted(kind.built_from):
+            fail(f"sdk.json: built_from is not {' and '.join(kind.built_from)}, "
+                 "one entry each with its commit")
+    check_formats(doc.get("formats"), kind, fail)
+    if "requires" in doc:
+        check_requires(doc["requires"], doc.get("name"), kind, fail)
     if kind and "tools" in kind.required:
         tools = doc.get("tools")
         if not is_list(tools) or [t.get("name") if is_dict(t) else None
@@ -331,6 +430,7 @@ def check_manifest(doc, fail, forced=None):
         fw = doc.get("firmware")
         if not is_dict(fw) or not is_str(fw.get("repo")) or fw["repo"] != FIRMWARE_REPO \
                 or not plain_name_ok(fw.get("tag")) or not is_str(fw.get("base_url")) \
+                or not HTTPS_RE.fullmatch(fw["base_url"]) or fw["base_url"].endswith("/") \
                 or not is_str(fw.get("commit")) or not HEX40.fullmatch(fw["commit"]) \
                 or not is_list(fw.get("files")) \
                 or sorted(f.get("name") if is_dict(f) and is_str(f.get("name")) else ""
@@ -504,15 +604,8 @@ def check_template(i, t, fail):
 def check_templates_index(data, fail):
     """templates.json. Returns {id: {path: substitute}} of the usable
     templates, or None when the file cannot be read."""
-    try:
-        doc = json.loads(data.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as e:
-        fail(f"templates.json: not UTF-8 JSON: {e}")
-        return None
-    bad = surrogate_in(doc)
-    if bad is not None:
-        fail(f"templates.json: the string {ascii(bad)} holds an unpaired surrogate, "
-             "which is not UTF-8")
+    doc = load_json(data, TEMPLATES_INDEX, fail)
+    if doc is None:
         return None
     if not is_dict(doc):
         fail("templates.json: the top value is not an object")
@@ -589,12 +682,12 @@ def templates_layout(listed, data_of, dirs, fail):
 
 
 KINDS = {
-    "pipos": Kind("pipos", required=("abi", "requires", "tools", "firmware"), forbidden=(),
-                  formats=FORMATS, requires_present=True, built_from=None,
+    "pipos": Kind("pipos", required=("abi", "tools", "firmware"), forbidden=(),
+                  formats=FORMATS, requires_empty=False, built_from=("Pip-OS", "RobCo-Core"),
                   licences=pipos_licences, layout=pipos_layout),
     "templates": Kind("templates", required=(), forbidden=("abi", "tools", "firmware"),
-                      formats=TEMPLATES_FORMATS, requires_present=False,
-                      built_from="RobCo-Reel", licences=templates_licences,
+                      formats=TEMPLATES_FORMATS, requires_empty=True,
+                      built_from=("RobCo-Reel",), licences=templates_licences,
                       layout=templates_layout),
 }
 
@@ -706,7 +799,7 @@ def check(args):
             if kind == "file":
                 names.append(n)
             base = key.rsplit("/", 1)[-1]
-            if base in FIRMWARE_FILES:
+            if fold(base) in FIRMWARE_FILES:
                 fail(f"{n}: a Pi firmware file is never part of a package")
         # A file cannot also be the folder of another entry.
         files_of = {k for k in seen if not seen[k].endswith("/") and seen[k] in names}
@@ -739,18 +832,10 @@ def check(args):
         if MANIFEST not in names:
             fail("sdk.json: not at the archive root")
         elif MANIFEST in data_of:
-            try:
-                doc = json.loads(data_of[MANIFEST].decode("utf-8"))
-            except (UnicodeDecodeError, ValueError) as e:
-                fail(f"sdk.json: not UTF-8 JSON: {e}")
-            else:
-                bad = surrogate_in(doc)
-                if bad is not None:
-                    fail(f"sdk.json: the string {ascii(bad)} holds an unpaired surrogate, "
-                         "which is not UTF-8")
-                else:
-                    listed, kind = check_manifest(doc, fail, args.kind)
-                    check_file_name(args.zip, doc, fail)
+            doc = load_json(data_of[MANIFEST], MANIFEST, fail)
+            if doc is not None:
+                listed, kind = check_manifest(doc, fail, args.kind)
+                check_file_name(args.zip, doc, fail)
         if listed is not None:
             for n in names:
                 if n == MANIFEST:

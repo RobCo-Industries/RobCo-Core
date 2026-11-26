@@ -493,7 +493,7 @@ def test_new_header_is_allowed(package):
     ("tools", [{"name": "qemu", "version": "1"}, {"name": "gcc", "version": "1"}],
      "tools is not gcc then qemu"),
     ("built_from", [{"repo": "Pip-OS", "commit": "ABC"}], "built_from is not"),
-    ("requires", [{"name": "x", "abi": "1.0"}], "requires is not empty"),
+    ("requires", {}, "requires is not an array"),
     ("licences", [], "licences is not"),
     ("firmware", {"repo": "raspberrypi/firmware"}, "firmware is not"),
 ])
@@ -584,6 +584,115 @@ def test_licence_prefix_is_a_plain_path(package):
     rewrite(package, set_manifest(items, doc))
     assert_fails(package, "sdk.json: licences: the prefix 'docs/my notes' has the part "
                  "'my notes', which holds a character outside the 66 of a plain name")
+
+
+def edit(package, change):
+    items = entries(package)
+    doc = manifest(items)
+    change(doc)
+    rewrite(package, set_manifest(items, doc))
+    return package
+
+
+# SDK_PACKAGE.md "sdk.json" and "Which package carries which field": the
+# forms of built_from, requires, formats and firmware.base_url, with the
+# edge on each side.
+FORM_ROWS = [
+    ("built_from Pip-OS alone", lambda d: d["built_from"].pop(),
+     "built_from is not Pip-OS and RobCo-Core, one entry each with its commit"),
+    ("built_from with Reel", lambda d: d["built_from"].append({"repo": "RobCo-Reel",
+                                                                "commit": "3" * 40}),
+     "built_from is not Pip-OS and RobCo-Core"),
+    ("built_from repo twice", lambda d: d["built_from"].append({"repo": "Pip-OS",
+                                                                 "commit": "3" * 40}),
+     "built_from names Pip-OS twice"),
+    ("built_from repo with a space", lambda d: d["built_from"][0].update(repo="Pip OS"),
+     "built_from is not a list of repo and 40-digit commit"),
+    ("built_from repo 65", lambda d: d["built_from"][0].update(repo="a" * 65),
+     "built_from is not a list of repo"),
+    ("requires itself", lambda d: d.update(requires=[{"name": "pipos", "abi": "1.4"}]),
+     "requires names pipos, the package itself"),
+    ("requires twice", lambda d: d.update(requires=[{"name": "gfx", "abi": "1.0"},
+                                                    {"name": "gfx", "abi": "1.1"}]),
+     "requires names gfx twice"),
+    ("requires bad name", lambda d: d.update(requires=[{"name": "Gfx", "abi": "1.0"}]),
+     "requires[0] is not a package name and an abi"),
+    ("requires bad abi", lambda d: d.update(requires=[{"name": "gfx", "abi": "1.03"}]),
+     "requires[0] is not a package name and an abi"),
+    ("requires no abi", lambda d: d.update(requires=[{"name": "gfx"}]),
+     "requires[0] is not a package name and an abi"),
+    ("formats lacks rimg", lambda d: d["formats"].pop("rimg"),
+     "formats is not right: rimg is missing, and a pipos package carries it"),
+    ("formats with templates", lambda d: d["formats"].update(templates=1),
+     "formats is not right: templates is a format a pipos package does not carry"),
+    ("formats unknown", lambda d: d["formats"].update(zz=1),
+     "formats is not right: 'zz' is not a format this checker knows"),
+    ("formats rimg 2", lambda d: d["formats"].update(rimg=2),
+     "formats is not right: rimg is 2, and this checker knows 1"),
+    ("formats rimg 0", lambda d: d["formats"].update(rimg=0),
+     "formats is not right: rimg is not an integer from 1"),
+    ("base_url http", lambda d: d["firmware"].update(base_url="http://example.invalid/boot"),
+     "firmware is not"),
+    ("base_url bare", lambda d: d["firmware"].update(base_url="https://"),
+     "firmware is not"),
+    ("base_url slash", lambda d: d["firmware"].update(base_url="https://example.invalid/"),
+     "firmware is not"),
+    ("base_url space", lambda d: d["firmware"].update(base_url="https://a b"),
+     "firmware is not"),
+    ("base_url not ascii", lambda d: d["firmware"].update(base_url="https://caf\u00e9"),
+     "firmware is not"),
+]
+
+
+@pytest.mark.parametrize("change,text", [(c, t) for _, c, t in FORM_ROWS],
+                         ids=[n for n, _, _ in FORM_ROWS])
+def test_manifest_forms(package, change, text):
+    assert_fails(edit(package, change), f"FAIL: sdk.json: {text}")
+
+
+@pytest.mark.parametrize("change", [
+    lambda d: d["built_from"].reverse(),
+    lambda d: d["built_from"][0].update(repo="Pip-OS"),
+    lambda d: d.pop("requires"),
+    lambda d: d.update(requires=[{"name": "gfx", "abi": "1.0"}, {"name": "net", "abi": "0.65535"}]),
+    lambda d: d["firmware"].update(base_url="https://a"),
+    lambda d: d["firmware"]["files"].reverse(),
+], ids=["built_from in any order", "built_from as written", "requires absent",
+        "requires two packages", "base_url short", "firmware files in any order"])
+def test_manifest_forms_that_pass(package, change):
+    status, out = check(edit(package, change))
+    assert status == 0, out
+
+
+@pytest.mark.parametrize("value", [b"-0", b"-1", b"1.0", b"1e0", b"18446744073709551616"])
+def test_integer_forms(package, value):
+    items = entries(package)
+    body = dict((i.filename, d) for i, d in items)["sdk.json"]
+    size = manifest(items)["files"][0]["size"]
+    body = body.replace(b'"size": %d' % size, b'"size": ' + value, 1)
+    rewrite(package, [(i, body if i.filename == "sdk.json" else d) for i, d in items])
+    assert_fails(package, "sdk.json: files[0] is not")
+
+
+def test_largest_integer_is_an_integer():
+    assert pkg.is_int((1 << 64) - 1) and not pkg.is_int(1 << 64) and not pkg.is_int(-1)
+
+
+@pytest.mark.parametrize("body,text", [
+    (b'{"format": 1, "format": 1}', "sdk.json: the key 'format' comes twice in one object"),
+    (b'{"files": [{"path": "a", "path": "b"}]}', "sdk.json: the key 'path' comes twice"),
+    (b'{"format": NaN}', "sdk.json: not UTF-8 JSON"),
+])
+def test_json_forms(package, body, text):
+    rewrite(package, [(i, body if i.filename == "sdk.json" else d)
+                      for i, d in entries(package)])
+    assert_fails(package, text)
+
+
+@pytest.mark.parametrize("name", ["boot/START.ELF", "docs/Fixup.Dat", "BootCode.bin"])
+def test_firmware_file_in_any_case(package, name):
+    rewrite(package, add(entries(package), name, b"x"))
+    assert_fails(package, f"{name}: a Pi firmware file is never part of a package")
 
 
 def test_firmware_file_dropped(package):

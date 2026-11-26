@@ -138,7 +138,7 @@ def test_pipos_field_must_be_absent(tmp_path, field, value):
 def test_formats(tmp_path, formats):
     doc = good_doc()
     doc["formats"] = formats
-    assert_fails(write(tmp_path, doc=doc), "sdk.json: formats is not")
+    assert_fails(write(tmp_path, doc=doc), "sdk.json: formats is not right")
 
 
 def test_requires_not_empty(tmp_path):
@@ -154,7 +154,24 @@ def test_requires_not_empty(tmp_path):
 def test_built_from_is_reel(tmp_path, built_from):
     doc = good_doc()
     doc["built_from"] = built_from
-    assert_fails(write(tmp_path, doc=doc), "sdk.json: built_from is not RobCo-Reel and its commit")
+    assert_fails(write(tmp_path, doc=doc), "sdk.json: built_from is not RobCo-Reel, one entry each with its commit")
+
+
+def test_built_from_reel_twice(tmp_path):
+    doc = good_doc()
+    doc["built_from"].append({"repo": "RobCo-Reel", "commit": "4" * 40})
+    assert_fails(write(tmp_path, doc=doc), "sdk.json: built_from names RobCo-Reel twice")
+
+
+@pytest.mark.parametrize("formats,text", [
+    ({"templates": 1, "project": 1, "scenario": 1, "rimg": 1},
+     "rimg is a format a templates package does not carry"),
+    ({"templates": 1, "project": 1}, "scenario is missing, and a templates package carries it"),
+])
+def test_formats_known_and_missing(tmp_path, formats, text):
+    doc = good_doc()
+    doc["formats"] = formats
+    assert_fails(write(tmp_path, doc=doc), f"sdk.json: formats is not right: {text}")
 
 
 def test_licence_not_mit(tmp_path):
