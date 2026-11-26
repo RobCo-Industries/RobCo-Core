@@ -909,8 +909,6 @@ def template_path_problem(path):
         return why
     if any(c.startswith("-") for c in path.split("/")):
         return "has a component that starts with -"
-    if TOKEN_RE.search(path.encode("utf-8", "replace")):
-        return "holds a token"
     if fold(path.split("/")[0]) in RESERVED:
         return f"starts with {path.split('/')[0]}, a name only the tool writes in a project"
     return None
@@ -1655,8 +1653,8 @@ def check(args):
             if key in seen:
                 fail(f"{n}: the name comes twice")
             seen[key] = n
-            # The spec does not state this yet: RobCo Studio writes RECORD
-            # into the installed folder, so it refuses an entry of that name.
+            # SDK_PACKAGE.md "The archive", the record: an install writes
+            # RECORD at the root of the installed folder.
             if same_but_case(key, RECORD):
                 fail(f"{n}: an entry named {RECORD} would clash with the install record")
             if kind == "file":
