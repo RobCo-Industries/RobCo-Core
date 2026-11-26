@@ -722,6 +722,8 @@ The command takes every step of [The steps of update, build, run and test](#the-
 
 A scenario is a file `tests/NAME.toml` in the project. `NAME` is 1 to 32 characters from `a` to `z`, `0` to `9`, `_` and `-`, and it is the scenario's name. A `.toml` file in `tests/` with another name fails with `test: name`. Folders inside `tests/` are not searched.
 
+A scenario file is spelled as its folder holds it, by [Names in a project](./SDK_PACKAGE.md#names-in-a-project). The tool compares the name with the listing of `tests/` and does not go by whether the file opens. So with a file `tests/Start.toml` and no other, `robco test start` fails with `test: none` and `robco test` fails with `test: name`, on every system.
+
 The file is TOML 1.1 in UTF-8, as the project file is: [TOML 1.1 and a reader built on a 1.0 parser](./STUDIO_PROJECT.md#toml-11-and-a-reader-built-on-a-10-parser) applies. Its keys:
 
 | Key | Type | Required | Default | Limits | Meaning |
@@ -810,7 +812,7 @@ A scenario passes on nothing a tape can fake but the text of its `expect` steps.
 
 | Property | Value |
 |---|---|
-| Path | `tests/golden/SCENARIO/NAME.png`, with `SCENARIO` the scenario's name and `NAME` the value of the `screen` step. The path names no board. |
+| Path | `tests/golden/SCENARIO/NAME.png`, with `SCENARIO` the scenario's name and `NAME` the value of the `screen` step. The path names no board. Every component is spelled as its folder holds it, by [Names in a project](./SDK_PACKAGE.md#names-in-a-project): an image under another spelling, such as `Ready.png`, is a missing image on every system. |
 | Format | PNG, 8 bits per channel, colour type 2, which is RGB with no alpha and no palette. Any other file fails with `test: golden`. |
 | Source | A capture of QEMU, written by `robco test --update-golden` or by the suite's own test harness. Never drawn or edited by hand. |
 | Boards | One image per screen, shared by every board. No image belongs to one board. |

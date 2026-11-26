@@ -38,9 +38,9 @@ A package file is a zip archive named `<name>-<version>.zip`, such as `pipos-1.3
 |---|---|
 | Compression | Stored or deflate only |
 | Entries | Regular files and folders only. No symbolic links, no devices. The name of a folder entry ends with one `/`. An archive need not hold an entry for a folder. |
-| Names | The bytes of each name are UTF-8, whatever the entry's flags say. `/` is the separator. A name is relative. Every component passes the rule of [Portable names](#portable-names). |
+| Names | `/` is the separator. A name is relative. Every component is a [plain name](#plain-names). So the bytes of a name are ASCII, whatever the entry's flags say, and a name with any other byte is refused. |
 | Twice | No name comes twice |
-| Case | No two paths that differ only in case, by [Names that differ only in case](#names-that-differ-only-in-case) |
+| Case | No two paths that differ only in case, in any component, by [Names that differ only in case](#names-that-differ-only-in-case) |
 | File and folder | No file whose path is also a folder of another entry |
 | Manifest | `sdk.json` at the archive root |
 | The record | No entry at the root named `.robco-archive`, in any case. An install writes that file. See [What the cache records](#what-the-cache-records). |
@@ -50,9 +50,63 @@ A tool that installs checks every row before it extracts anything. An archive th
 
 A tool installs a package into its own folder, `<cache>/packages/<name>/<version>/`. The tool never writes into an installed package folder after the install. [What the cache records](#what-the-cache-records) names the one file the install adds.
 
-### Portable names
+### Names
 
-One rule decides whether a text is a plain name on Linux, macOS and Windows alike. It applies on every system, also where the running system would accept the name. So a package, a project or an index that works on one system works on all three, and no file system reads a component as more than a name. The case that made the rule: Windows reads the component `C:payload` as a path on drive `C:`, which leaves the folder a tool extracts into.
+This section is the one definition of a name for the Studio specs: this spec, [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) and [STUDIO_CLI.md](./STUDIO_CLI.md). Every other section links here. None states a rule of its own on the characters of a name, on case or on folding.
+
+A file system may take two different texts for one file. A rule that leaves this out holds on one system and fails on another: a package passes its check on Linux, and on macOS one of its files replaces another, or the extraction fails.
+
+| What a file system does | Example | Where |
+|---|---|---|
+| It folds case | `README` and `Readme` name one file | The default file systems of macOS and Windows |
+| It folds Unicode normalization | `é` written as U+00E9, and as `e` with U+0301, name one file | macOS |
+| It gives a name back in another form than it took | A name with `é` goes in composed and comes back decomposed | HFS+ volumes of macOS. Version control may change the form too. |
+| It drops a dot or a space at the end | `a.` names `a` | Windows |
+| It reads a name as a device or as a drive | `NUL.txt` is the null device. `C:payload` is a path on drive `C:`, which leaves the folder a tool extracts into. | Windows |
+
+Two classes of name answer this. Who writes a name decides its class:
+
+| Class | Characters | Folding it leaves | For |
+|---|---|---|---|
+| A [plain name](#plain-names) | 66 ASCII characters | Case alone. [Names that differ only in case](#names-that-differ-only-in-case) settles it. | Every name that the suite or a project writes: in a package, a template, an index, a lock and a manifest, and every file that a source pattern matches |
+| A [portable name](#portable-names) | Any character but the refused ones | Case and normalization | The names inside a tool archive, which its publisher chose |
+
+A plain name is ASCII for two reasons. No tool then needs the tables of the Unicode Standard to compare two names. And a check made on one system holds on every system.
+
+Where each class applies:
+
+| Text | Class | Section |
+|---|---|---|
+| Every component of the name of a package archive entry, and of each `path` of `sdk.json` `files` | Plain | [The archive](#the-archive) |
+| Every component of a prefix of `licences` | Plain | [Licences](#licences) |
+| Every component of a path field of `flags.json` | Plain | [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson) |
+| Every component of a `path` of a template | Plain | [templates.json](#templatesjson) |
+| Every component of a relative `url` and of a `root` in an index | Plain | [The index](#the-index) |
+| A tool version and a firmware `tag`, which name cache folders | Plain | [The index](#the-index), [Firmware pins](#firmware-pins) |
+| Every name under `<cache>` | Plain | [The cache folder](#the-cache-folder) |
+| Every component of a path that `robco.toml` writes, and of a file that a source pattern matches | Plain | [Names in a project](#names-in-a-project) |
+| Every component of the name of a tool archive entry, and of a link target in it | Portable | [Tool archives](#tool-archives) |
+
+#### Plain names
+
+A plain name is a [portable name](#portable-names) in which every character is one of these 66:
+
+| Characters |
+|---|
+| `A` to `Z` |
+| `a` to `z` |
+| `0` to `9` |
+| `.`, `_`, `-` and `+` |
+
+So a plain name holds no space, no `/`, no `~`, no `@` and nothing outside ASCII. It keeps the other rows of a portable name: it does not end with a dot, and its stem is no device name. `lib`, `crt0.S`, `LicenseRef-FatFs.txt`, `.gitignore` and `1.0+git` are plain names. `my file.c`, `café.c`, `aux.c` and `a.` are not.
+
+A plain path is one or more plain names joined by `/`. It has no empty component, and it does not start or end with `/`.
+
+The four marks are the ones the names of the suite use: the dot of a file ending, `_` and `-` inside a name, and `+` in a version and in a licence identifier. Every file of the `pipos` layout and of the `holotape-c` template has a plain path. So have the sources and the icon of the two projects built so far, the template's and Culvert's.
+
+#### Portable names
+
+A portable name is a text that no file system of Linux, macOS and Windows reads as more than a name. The rule applies on every system, also where the running system would accept the text.
 
 A portable name is a text that passes every row:
 
@@ -61,7 +115,7 @@ A portable name is a text that passes every row:
 | Length | At least one character |
 | Characters | None of `<`, `>`, `:`, `"`, `/`, `\`, `\|`, `?` and `*`. No control character: none from U+0000 to U+001F and none from U+007F to U+009F. |
 | Its end | It does not end with a dot or a space. So `.` and `..` are no portable names. |
-| Device names | Its stem is not a device name of the table below. The stem is the part before the first dot, with the spaces at its end dropped. The stem is compared without case, by the ASCII letters. |
+| Device names | Its stem is not a device name of the table below. The stem is the part before the first dot, with the spaces at its end dropped. The stem is compared without case, by [Names that differ only in case](#names-that-differ-only-in-case). |
 
 | Device names |
 |---|
@@ -71,24 +125,17 @@ A portable name is a text that passes every row:
 
 So `nul`, `Nul.txt`, `aux.c`, `COM1.tar.gz` and `con .h` are refused, and `null`, `console.c` and `com10` pass. The list is the one Microsoft gives for file names.
 
-Where the rule applies:
+A portable name may hold any other character. So two portable names can still name one file where a file system folds case or normalization. Only a tool archive holds such names, and [Tool archives](#tool-archives) says what a tool does then.
 
-| Text | Section |
-|---|---|
-| Every component of the name of a package archive entry, and of each `path` of `sdk.json` `files` | [The archive](#the-archive) |
-| Every component of a relative `url` and of a `root` in an index | [The index](#the-index) |
-| Every component of the name of a tool archive entry and of a link target in it | [Tool archives](#tool-archives) |
-| A tool version and a firmware `tag`, which name cache folders | [The index](#the-index), [Firmware pins](#firmware-pins) |
-| Every component of a path of a template, and of a path field of `flags.json` | [templates.json](#templatesjson), [What a tool accepts in flags.json](#what-a-tool-accepts-in-flagsjson) |
-| Every component of a path of `robco.toml`, and of a file that a source pattern matches | [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#syntax) |
+State: RobCo-Studio and the checker refuse `COM1` to `COM9` and `LPT1` to `LPT9` and not yet the digit `0` and the three superscript digits. They hold the names of a package to the portable name rule and not yet to the 66 characters of a plain name.
 
-A path by the archive rules, an archive path for short, is one or more portable names joined by `/`. It has no empty component, does not start or end with `/`, and holds no `\`.
+#### Names that differ only in case
 
-State: RobCo-Studio and the checker refuse `COM1` to `COM9` and `LPT1` to `LPT9` and not yet the digit `0` and the three superscript digits.
+Two names differ only in case when they are not the same bytes, and become the same bytes once every letter from `A` to `Z` is replaced by its lower case letter. No other character changes. The comparison uses no locale, no normalization and no table of the Unicode Standard. So `README` and `Readme` differ only in case.
 
-### Names that differ only in case
+Where a Studio spec compares a name "in any case", "without case" or "in lower case", it means this comparison.
 
-Two names differ only in case when they are not the same bytes, and their lower case forms are equal or their upper case forms are equal. The forms are the full default case mappings of the Unicode Standard, with no locale and no normalization. They are what `str.lower()` and `str.upper()` give in Python, and `to_lowercase()` and `to_uppercase()` in Rust. So `README` and `Readme` differ only in case, and so do `STRASSE` and `straße`. A name written with composed characters and the same name written with combining marks are two names.
+Only plain names are compared in pairs. They hold no letter but `A` to `Z` and `a` to `z`, so the comparison finds every pair that a file system could fold into one.
 
 In an archive and in `files` the rule covers every component of every path:
 
@@ -100,6 +147,26 @@ In an archive and in `files` the rule covers every component of every path:
 | One folder spelled the same way twice | `lib/a.h` and `lib/b.h` | Fine |
 
 The reason for the rule: the default file systems of macOS and Windows fold case, so one of the two files would replace the other in the cache.
+
+State: RobCo-Studio and the checker compare with the full case mappings of the Unicode Standard. For two plain names that gives the same answer.
+
+#### Names in a project
+
+A package, a template and an index land on disks that their builder never saw, so their names must be safe on every file system at once. A person's files already sit on that person's disk. No file system holds two names that it takes for one, so two files of a project cannot collide where they are. A project still has a name rule, for another reason: the names that a build reads decide the bytes of the tape.
+
+| Name | Rule | Reason |
+|---|---|---|
+| A path that `robco.toml` writes, and a file that a source pattern matches | Every component is a plain name, spelled as its folder holds it. [Syntax](./STUDIO_PROJECT.md#syntax) has the rules and their codes. | A pattern sorts its matches by byte value, and that order is the link order, which decides the bytes of the tape. Only an ASCII name has the same bytes on every system. |
+| Two paths of the source list | They do not differ only in case | A file system that folds case cannot hold both files |
+| `project.name` | The form of [Name rules](./STUDIO_PROJECT.md#name-rules). Every such name is a plain name. | It is the 8.3 stem of the tape on a card |
+| A scenario name and a golden name | The forms of [Scenario files](./STUDIO_CLI.md#scenario-files). Every such name is a plain name, and its file is spelled as its folder holds it. | A test that runs on one system runs on every system |
+| A name that a template substitutes | `@NAME@` becomes `project.name`, and the path of a template file holds no token, by [Tokens](#tokens) | A new project starts with plain names only |
+| The folders above the project root | Valid Unicode text, by [The project folder](./STUDIO_CLI.md#the-project-folder). No rule on characters. | No name of them reaches the tape |
+| Every other file of the project, such as a header, a note or an asset | No rule. The tool never names one. | The compiler opens a header by the text of its `#include` line |
+
+Spelled as its folder holds it means that the name equals, byte for byte, the name that a listing of the folder gives. The tool compares the two itself. It does not go by whether the file opens, since a file system that folds case opens `Draw.c` for `draw.c`.
+
+When a project moves to another system, the names of the first five rows keep their bytes, so the manifest, the source order and the tape stay the same. The files of the last row are the person's care: a header that a source includes in another case than its folder holds compiles where the file system folds case and fails where it does not, and the compiler says so.
 
 ### Limits
 
@@ -150,7 +217,7 @@ A person may delete `<cache>` at any time, or the folder of one package or one t
 
 No command removes a package or a tool from the cache in version 1. Where an error says that a folder of the cache must go, the detail names the folder, and a person deletes it.
 
-Every name under `<cache>` is one [portable name](#portable-names): a package name and a host name by their forms, a package version by its form, and a tool version and a firmware tag by the forms of [The index](#the-index) and [Firmware pins](#firmware-pins). A tool checks a name again right before it joins it to `<cache>`. A name that fails there is refused in the `install` step, with `package: archive` or `tool: archive`, and nothing is created.
+Every name under `<cache>` is one [plain name](#plain-names): a package name and a host name by their forms, a package version by its form, and a tool version and a firmware tag by the forms of [The index](#the-index) and [Firmware pins](#firmware-pins). A package name, a host name and a package version hold no upper case letter. So of these names only two tool versions, or two firmware tags, can differ only in case. [Reading the index](#reading-the-index) refuses an index that lists two such versions of one tool, and a tool never trusts a folder for its name alone: it compares the record, by [What the cache records](#what-the-cache-records). A tool checks a name again right before it joins it to `<cache>`. A name that fails there is refused in the `install` step, with `package: archive` or `tool: archive`, and nothing is created.
 
 What counts as an installed item:
 
@@ -254,11 +321,11 @@ The builder writes exactly the names of the kind, and the checker refuses any ot
 
 | Field | Type | Meaning |
 |---|---|---|
-| `path` | string | The entry name in the archive: an archive path, by [Portable names](#portable-names). Never `sdk.json`, in any case. |
+| `path` | string | The entry name in the archive: a [plain path](#plain-names). Never `sdk.json`, in any case. |
 | `size` | integer | The size in bytes, from 0. A file may be empty. |
 | `sha256` | string | 64 lower case hex digits |
 
-`files` is sorted by `path` in byte order, and the order is required. A reader checks that each `path` is greater than the one before it, compared byte by byte as UTF-8. A list out of order, or one path twice, fails with `package: manifest` and names the path. The order makes two builds of one package write the same `sdk.json`, and lets a reader find a path that comes twice in one pass. No other array of `sdk.json` has a required order but `tools`. No two paths of `files` differ only in case, in any component, by [Names that differ only in case](#names-that-differ-only-in-case). Either case fails with `package: manifest`.
+`files` is sorted by `path` in byte order, and the order is required. A reader checks that each `path` is greater than the one before it, compared byte by byte. A list out of order, or one path twice, fails with `package: manifest` and names the path. The order makes two builds of one package write the same `sdk.json`, and lets a reader find a path that comes twice in one pass. No other array of `sdk.json` has a required order but `tools`. No two paths of `files` differ only in case, in any component, by [Names that differ only in case](#names-that-differ-only-in-case). Either case fails with `package: manifest`.
 
 ### JSON forms
 
@@ -540,7 +607,7 @@ The other fields:
 | `libs`, each string | A package path |
 | `abi_define` | A C name |
 
-A package path is an archive path, by [Portable names](#portable-names), in which no component starts with `-`. So no path reads as an option. A tool joins it to the installed package folder and checks, component by component, that the result lies inside that folder.
+A package path is a [plain path](#plain-names) in which no component starts with `-`. So no path reads as an option. A tool joins it to the installed package folder and checks, component by component, that the result lies inside that folder.
 
 What a tool does:
 
@@ -558,7 +625,7 @@ A change to a list of this section is a change to this spec. A package whose `fl
 
 Every flag that Pip-OS writes today passes: the `cflags` and `ldflags` of the [example](#examples), which are those of `pipos-app.mk`.
 
-State: RobCo-Studio checks `flags.json` at the build and not yet at the install. Its package path check is its manifest path check plus no `:`, no control character and no component that starts with `-`, and not yet the whole portable name rule. The checker does not read `flags.json` yet.
+State: RobCo-Studio checks `flags.json` at the build and not yet at the install. Its package path check is its manifest path check plus no `:`, no control character and no component that starts with `-`, and not yet the plain name rule. The checker does not read `flags.json` yet.
 
 ### Reading flags.json
 
@@ -884,7 +951,7 @@ The Pi firmware files are never part of a package. The `pipos` package carries t
 | Field | Type | Meaning |
 |---|---|---|
 | `repo` | string | Exactly `raspberrypi/firmware` |
-| `tag` | string | The release tag, such as `1.20260915`. It names a cache folder, so it has the form of a tool version in [The index](#the-index): 1 to 64 bytes from `0x21` to `0x7E`, with no `"` and no `\`, and a [portable name](#portable-names). |
+| `tag` | string | The release tag, such as `1.20260915`. It names a cache folder, so it has the form of a tool version in [The index](#the-index): a [plain name](#plain-names) of 1 to 64 characters. |
 | `commit` | string | The full commit of that tag: 40 lower case hex digits |
 | `base_url` | string | The download base, an `https` URL in the form of [The index](#the-index) that does not end with `/`. `<base_url>/<file>` is each file. |
 | `files` | array of objects | Exactly three entries, one for each of `bootcode.bin`, `start.elf` and `fixup.dat`, in any order. Each holds `name` and `sha256`, 64 lower case hex digits. |
@@ -893,7 +960,7 @@ Every field is required. A value outside its form fails with `package: manifest`
 
 State: RobCo-Studio and the checker read `tag` and `base_url` as any string.
 
-No command of version 1 of [STUDIO_CLI.md](./STUDIO_CLI.md) downloads a firmware file: [the simulator card](./STUDIO_CLI.md#the-simulator-card) holds none, and `robco sdk install` fetches none. A later command that writes a card for a real device downloads each file, checks its SHA-256 and keeps it in `<cache>/firmware/<tag>/`. A mismatch deletes the file and fails with `firmware: hash`. The tool never puts a firmware file into a package, an index or a release of its own.
+No command of version 1 of [STUDIO_CLI.md](./STUDIO_CLI.md) downloads a firmware file: [the simulator card](./STUDIO_CLI.md#the-simulator-card) holds none, and `robco sdk install` fetches none. A later command that writes a card for a real device downloads each file, checks its SHA-256 and keeps it in `<cache>/firmware/<tag>/`. A mismatch deletes the file and fails with `firmware: hash`. That command checks the SHA-256 of a file that the folder already holds too, before each use. So two tags that a file system takes for one folder never pass a wrong file. The tool never puts a firmware file into a package, an index or a release of its own.
 
 ## The templates package
 
@@ -963,7 +1030,7 @@ A `path` of a template follows these rules. Each closes one way for a package to
 
 | Rule | Detail |
 |---|---|
-| The path rules of a manifest | Those of [robco.toml](./STUDIO_PROJECT.md#syntax): relative, `/` as the separator, every component a [portable name](#portable-names), no `*` |
+| The path rules of a manifest | Rules 1 to 4 of [robco.toml](./STUDIO_PROJECT.md#syntax): relative, `/` as the separator, every component a [plain name](#plain-names), no `*` |
 | No option | No component starts with `-` |
 | No token | The path holds no token of [Tokens](#tokens) |
 | Reserved names | Its first component is not `robco.lock` and not `build`, compared in lower case. Only the tool writes those in a project, by [A project folder](./STUDIO_PROJECT.md#a-project-folder). So `Build/x` and `ROBCO.LOCK` are refused too. |
@@ -1155,7 +1222,7 @@ The index is one JSON file that lists every package and tool a tool may install.
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `name` | string | Yes | `gcc` or `qemu`. An entry with another name is skipped, as [Reading the index](#reading-the-index) says. |
-| `version` | string | Yes | The version, compared as a string. For `gcc` it is the full xPack release. 1 to 64 bytes from `0x21` to `0x7E`, with no `"` and no `\`. It names a cache folder, so it is also a [portable name](#portable-names): `1.0/2`, `a:b` and `10.1.` are refused. The same form holds in `tools` of `sdk.json` and in `robco.lock`. |
+| `version` | string | Yes | The version, compared as a string. For `gcc` it is the full xPack release. It names a cache folder, so it is a [plain name](#plain-names) of 1 to 64 characters: `1.0/2`, `a:b`, `1.0~rc1` and `10.1.` are refused. The same form holds in `tools` of `sdk.json` and in `robco.lock`. |
 | `archives` | object | Yes | Host name to an archive object. It may be empty. A resolution that takes the tool then fails with `index: host`. |
 
 An archive object:
@@ -1165,18 +1232,18 @@ An archive object:
 | `url` | string | Yes | Where the archive is, in the form of the `url` of a package entry |
 | `size` | integer | Yes | Its size in bytes |
 | `sha256` | string | Yes | Its SHA-256, 64 lower case hex digits |
-| `root` | string | Yes | The folder inside the archive that holds `bin/`. Empty when `bin/` is at the top. Otherwise an archive path, by [Portable names](#portable-names): relative, with `/`, no `..`. |
+| `root` | string | Yes | The folder inside the archive that holds `bin/`. Empty when `bin/` is at the top. Otherwise a [plain path](#plain-names): relative, with `/`, no `..`. The index writer lists no archive whose folder has another kind of name. |
 
 #### URLs and paths in an index
 
 | Form | Rule | Allowed in |
 |---|---|---|
 | An `https` URL | `https://`, then one or more characters, each from U+0021 to U+007E. So it holds no space, no control character and nothing outside ASCII: a URL writes those with a percent escape. `https://` alone is refused. | Every index, and `firmware.base_url` of `sdk.json` |
-| A relative path | An archive path, by [Portable names](#portable-names). It names a file relative to the folder of the index file. | An index read from a local file only. In an index that was downloaded, it fails with `index: entry`: a remote index must not name a file of the person's machine. |
+| A relative path | A [plain path](#plain-names). It names a file relative to the folder of the index file. | An index read from a local file only. In an index that was downloaded, it fails with `index: entry`: a remote index must not name a file of the person's machine. |
 
 A tool checks `root` and every relative path twice: where it reads the index, with `index: entry`, and again where it joins the value to a folder, where it proves that the result stays inside that folder.
 
-State: RobCo-Studio accepts a space and a character above U+007E in an `https` URL, and a tool version that is no portable name fails at the install, with `tool: archive`, and not where the index is read.
+State: RobCo-Studio accepts a space and a character above U+007E in an `https` URL. It takes a tool version of any bytes from `0x21` to `0x7E` but `"` and `\`, and one that is no portable name fails at the install, with `tool: archive`, and not where the index is read. It does not compare two tool versions for case.
 
 A host name has 1 to 32 characters from `a` to `z`, `0` to `9` and `-`, and starts with a letter. This spec defines five: `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64` and `windows-x64`. A tool finds its own host among them.
 
@@ -1210,15 +1277,17 @@ A tool archive is not ours, so it need not keep the rules of [The archive](#the-
 | Rule | Detail | Error |
 |---|---|---|
 | Kinds of entry | Regular files, folders and symbolic links. A hard link, a device, a pipe or any other kind is refused. | `tool: archive` |
-| Names | UTF-8. `/` and `\` both separate components. An absolute name and a name that starts with a drive letter are refused. Empty and `.` components are dropped. Every other component is a [portable name](#portable-names), so `..` is refused. | `tool: archive` |
+| Names | UTF-8. `/` and `\` both separate components. An absolute name and a name that starts with a drive letter are refused. Empty and `.` components are dropped. Every other component is a [portable name](#portable-names), so `..` is refused. A component need not be a plain name: the archive is its publisher's. | `tool: archive` |
 | Link targets | Relative, UTF-8, each component a portable name or `..`. Every link of the extraction must lead to something inside the extraction folder. Every link of the folder that is installed must lead inside that folder. | `tool: archive` |
-| A name twice | A file or a link whose name is taken is refused. On a file system that folds case this also refuses two names that differ only in case. The case rule of a package is not applied as such, since the archive is its publisher's. | `tool: archive` |
+| A name twice | The tool creates every file and every link new, and never replaces one. A file or a link whose name is taken is refused. So two names that the file system takes for one, by case or by normalization, fail the install and overwrite nothing. The tool applies no fold rule of its own. | `tool: archive` |
 | Bytes written | At most 8 GiB, 8,589,934,592 bytes, all entries together. For a tar archive the same bound holds for the stream once it is unzipped. | `tool: archive` |
 | Entries | At most 400,000 | `tool: archive` |
 | A link target in a zip archive, and the records between the data of two entries of a tar archive: headers, long names and pax records | At most 1 MiB, 1,048,576 bytes | `tool: archive` |
 | The host refuses a write | | `io: write` |
 
 The pinned compiler unpacks to about 1 GiB, so the bounds leave room and still stop an archive made to fill a disk.
+
+An archive that holds two names which some file system takes for one installs where the file system keeps them apart and fails where it folds them. The party that writes the index must keep such an archive out. Before it lists an archive for a host, it installs that archive with a tool of this spec on the default file system of that host, and it lists the archive only when the install passes.
 
 A failure removes the download and the temporary folder, and nothing enters the cache. A program that a command needs and `bin/` lacks is not checked here: the command that starts it fails with `tool: program`.
 
@@ -1247,7 +1316,7 @@ The lock records `LOCATION` as given. Studio's CI passes a local fixture index. 
 | A field the tool does not know, at the top, in an entry or in an archive object | Ignored |
 | `packages` or `tools` is missing or is not an array, an entry is not an object, a field of an entry or of an archive object is missing, has the wrong type or breaks the form its table gives, or a `pipos` entry breaks a rule of [Which package carries which field](#which-package-carries-which-field) | `index: entry`, with the place, such as `packages[2].formats` |
 | A `tools` entry whose `name` is a string other than `gcc` and `qemu` | The entry is skipped whole. See below. |
-| Two `packages` entries with the same `name` and `version`, or two `tools` entries that were not skipped with the same `name` and `version` | `index: duplicate` |
+| Two `packages` entries with the same `name` and `version`, or two `tools` entries that were not skipped with the same `name` and with versions that are equal or [differ only in case](#names-that-differ-only-in-case) | `index: duplicate`. Two such versions would name one cache folder on a file system that folds case. |
 
 The checks come in the order of the table: the location, the read, the syntax, `format`, then every entry of `packages` in the order of the array and every entry of `tools` in the order of the array, each field in the order of its table, and the duplicates last. The tool reports the first failure.
 
@@ -1413,7 +1482,7 @@ A prefix:
 
 | Rule | Detail |
 |---|---|
-| Form | The empty string, or an archive path, by [Portable names](#portable-names). It does not end with `/`. |
+| Form | The empty string, or a [plain path](#plain-names). It does not end with `/`. |
 | What it covers | `""` covers every path. A prefix `P` covers the path `P` itself and every path that starts with `P` and `/`. So a prefix is a whole file or whole folders: `lib` covers `lib/libpip.a` and does not cover `libs/x` or `library.h`. |
 | Twice | No prefix comes twice in the whole list |
 | Which entry holds for a file | The one with the longest prefix that covers the file. Since no prefix comes twice, there is exactly one. So a list states a default with `""` and names the files that differ. |

@@ -71,20 +71,20 @@ Every path in the manifest follows these rules. Rules 1 to 4 are about the text 
 | 1. Relative | It is relative to the project root. It does not start with `/` or a drive letter. | `manifest: path` |
 | 2. Separator | It uses `/` on every system. It holds no `\`. | `manifest: path` |
 | 3. Components | It has no empty component, no `.` and no `..` component | `manifest: path` |
-| 4. Portable names | Every component is a [portable name](./SDK_PACKAGE.md#portable-names): no `:`, no control character, no name that ends with a dot or a space, and no device name such as `CON`, `NUL` or `aux.c`, compared without case. In a source pattern, a `*` in the last component is the wildcard and is set aside for this rule. | `manifest: path` |
+| 4. Plain names | Every component is a [plain name](./SDK_PACKAGE.md#plain-names): only `A` to `Z`, `a` to `z`, `0` to `9`, `.`, `_`, `-` and `+`, no dot at the end, and no device name such as `CON`, `NUL` or `aux.c`, compared without case. So a path holds no space and nothing outside ASCII. In a source pattern, a `*` in the last component is the wildcard and is set aside for this rule. | `manifest: path` |
 | 5. Inside the root | It names a file inside the project root. A symbolic link that stays inside the root is followed. One that leads outside, and a link loop, are refused. | `manifest: path` |
-| 6. Case | Every component spells its file or folder as the folder above it holds it, byte for byte. A name that differs only in case names nothing, also on a file system that would open the file anyway. | The error of a missing file: `manifest: icon` for the icon, `manifest: sources` for a source |
+| 6. Spelling | Every component spells its file or folder as the folder above it holds it, byte for byte, by [Names in a project](./SDK_PACKAGE.md#names-in-a-project). A name that differs only in case names nothing, also on a file system that would open the file anyway. | The error of a missing file: `manifest: icon` for the icon, `manifest: sources` for a source |
 | 7. A regular file | It names a regular file, or a link to one | `manifest: icon`, `manifest: sources` |
 
 A path that breaks a rule fails with the code of its row and names the key.
 
-The rules bind what a pattern matches as well as what the manifest writes. A file that a `*` matched becomes a source path like a written one: it is compiled, it names an object under `build/`, and it is an argument of the compiler. So each matched file passes rules 2 to 5 and 7. A matched file whose name breaks one, such as a name with a `\` or a `:` on Linux, fails the build with `manifest: sources` and names the pattern and the file. The code is `sources` and not `path` because the manifest's own text is fine: a file of the folder is at fault, as with a match that is no `.c` file. A build never skips such a file in silence.
+The rules bind what a pattern matches as well as what the manifest writes. A file that a `*` matched becomes a source path like a written one: it is compiled, it names an object under `build/`, and it is an argument of the compiler. So each matched file passes rules 2 to 5 and 7. A matched file whose name breaks one, such as `my file.c`, `café.c` or a name with a `:`, fails the build with `manifest: sources` and names the pattern and the file. The code is `sources` and not `path` because the manifest's own text is fine: a file of the folder is at fault, as with a match that is no `.c` file. A build never skips such a file in silence.
 
-Rule 4 holds on every system, also where the running system would take the name. The reason is the one of rule 6: a manifest that builds on one system then builds on every system. A project with a file `aux.c` cannot be checked out on Windows at all, so the tool says so on Linux and macOS too.
+Rule 4 holds on every system, also where the running system would take the name. The reason is the one of rule 6: a manifest that builds on one system then builds on every system, and gives the same tape there. A project with a file `aux.c` cannot be checked out on Windows at all, so the tool says so on Linux and macOS too. A name outside ASCII can change its bytes when a project moves, which would change the order of the sources and so the tape. [Names in a project](./SDK_PACKAGE.md#names-in-a-project) has the reasons, and says which files of a project the rules leave alone.
 
 No two paths of the source list may differ only in case, by [Names that differ only in case](./SDK_PACKAGE.md#names-that-differ-only-in-case). `src/Draw.c` and `src/draw.c`, which only a file system that keeps case apart can hold together, fail with `manifest: sources`.
 
-State: RobCo-Studio checks rules 1 to 3, 5 and 7, and rule 6 for the file name of a source. Of rule 4 it refuses a NUL in a written path and a `\` in a matched name. It does not yet apply the portable name rule, rule 6 to folders and to the icon, or the case rule of the source list.
+State: RobCo-Studio checks rules 1 to 3, 5 and 7, and rule 6 for the file name of a source. Of rule 4 it refuses a NUL in a written path and a `\` in a matched name. It does not yet apply the plain name rule, rule 6 to folders and to the icon, or the case rule of the source list.
 
 ### Format version
 
@@ -184,7 +184,7 @@ Step 2 of [Build order](./SDK_PACKAGE.md#build-order) compiles the list in this 
 | `["main.c", "game.c", "logic.c", "draw.c"]` | Those four files, in that order |
 | `["src/main.c", "src/*.c"]` | `src/main.c`, then the other `.c` files of `src/`, sorted by path |
 
-So a project states its order by naming its files one by one, and gets the sorted order wherever it writes a pattern. The list never depends on the host system, on the order in which a file system lists a folder, or on a locale.
+So a project states its order by naming its files one by one, and gets the sorted order wherever it writes a pattern. The list never depends on the host system, on the order in which a file system lists a folder, or on a locale. Every path of the list is ASCII, by rule 4 of [Syntax](#syntax), so its bytes and the sorted order are the same on every system.
 
 A path without `*` must spell the file name as the folder holds it, byte for byte, and so must every folder of any path, by rule 6 of [Syntax](#syntax). A name that differs only in case fails with `manifest: sources`, also on a file system that would open the file anyway. A manifest that builds on one system then builds on every system.
 
@@ -230,6 +230,8 @@ These keys are named so no project uses them for something else. A format 1 tool
 - 1 to 8 characters long.
 - Made of `A` to `Z`, `0` to `9`, `_` and `-`.
 - Not a device name of [Portable names](./SDK_PACKAGE.md#portable-names): `CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9` and `LPT0` to `LPT9`.
+
+So every project name is a [plain name](./SDK_PACKAGE.md#plain-names).
 
 This is the stem rule of [Files on the SD card](./IMAGE_FORMAT.md#files-on-the-sd-card), less `~` and less the device names. The tool refuses `~` because FAT short names use it for generated names. It refuses a device name because the name becomes a folder and the files `build/NAME.HTP` and `build/NAME.elf`: on Windows a file named `NUL.HTP` is the null device, so the build would report a tape and write none. Any other name fails with `manifest: name` and the reason. Lower case letters fail too. The tool does not change the case. `robco new` holds its `NAME` to the same rules, with `new: name`.
 
@@ -357,7 +359,7 @@ Each `[[tool]]`:
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `name` | string | Yes | `gcc` or `qemu`, and nothing else. No two entries have the same name. |
-| `version` | string | Yes | The version that the locked `pipos` package names for this tool, such as `15.2.1-1.1`. It has the form of a tool version in [The index](./SDK_PACKAGE.md#the-index): 1 to 64 bytes from `0x21` to `0x7E`, with no `"` and no `\`, and a [portable name](./SDK_PACKAGE.md#portable-names). See [Tools a package names](./SDK_PACKAGE.md#tools-a-package-names). |
+| `version` | string | Yes | The version that the locked `pipos` package names for this tool, such as `15.2.1-1.1`. It has the form of a tool version in [The index](./SDK_PACKAGE.md#the-index): a [plain name](./SDK_PACKAGE.md#plain-names). See [Tools a package names](./SDK_PACKAGE.md#tools-a-package-names). |
 | `[tool.archives]` | table | Yes | One key per host, such as `linux-x64`, and at least one. Each key is a host name in the form of [The index](./SDK_PACKAGE.md#the-index). Each value is the SHA-256 of that host's archive, 64 lower case hex digits. |
 
 The lock lists the archives of every host the index offers, not only the host that wrote it, and that includes a host name this version of the tool does not know. A lock written on macOS then works unchanged on Windows and Linux.

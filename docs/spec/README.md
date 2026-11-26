@@ -11,7 +11,7 @@ These files are the contracts for RobCo-Core and every repo built on it. Code fo
 | [PIPOS_ABI.md](./PIPOS_ABI.md) | Pip-OS entry state, syscalls, display, saves, sandbox, SDK | draft |
 | [TESTING.md](./TESTING.md) | Test layers, QEMU boot methods, `boot.json`, canary suite, SD images, CI, hardware checklists | stable |
 | [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) | The Studio project files `robco.toml` and `robco.lock`, with the path and name rules of a project | draft |
-| [SDK_PACKAGE.md](./SDK_PACKAGE.md) | SDK packages, who each rule binds, the archive with portable names, the case rule and the limits, `sdk.json`, `flags.json` and the closed lists a tool accepts, the cache and what it records, the runner ROM and the key of a run, the firmware pins, the `templates` package and its one check, the SDK index, tool archives, version and hash rules, the package checker, and the licences of each package | draft |
+| [SDK_PACKAGE.md](./SDK_PACKAGE.md) | SDK packages, who each rule binds, the archive, the one definition of a name with plain names, portable names and the case rule, the limits, `sdk.json`, `flags.json` and the closed lists a tool accepts, the cache and what it records, the runner ROM and the key of a run, the firmware pins, the `templates` package and its one check, the SDK index, tool archives, version and hash rules, the package checker, and the licences of each package | draft |
 | [STUDIO_CLI.md](./STUDIO_CLI.md) | The `robco` command: its commands and options, `robco --version`, output streams, JSON lines, exit codes, the closed table of error codes and the order of checks, `robco new`, the one list of steps of `update`, `build`, `run` and `test`, what a build writes and deletes, the simulator card, what ends a run, scenario files and the golden images that every board shares | draft |
 
 Spots marked "pending hardware validation" may change after tests on real boards.
@@ -131,7 +131,7 @@ Each table lists the parts of one document. "Implemented" means the code in this
 |---|---|
 | `robco.toml`, and `robco.lock` as `robco build` reads and writes it | Specified. RobCo-Studio implements it. |
 | `robco update` | Specified |
-| Portable names in the paths of a manifest, the case rule for folders and for the icon, device names refused as a project name, `target.abi` with no leading zero | Specified. RobCo-Studio does not do these yet. |
+| Plain names in the paths of a manifest and in the files a pattern matches, the spelling rule for folders and for the icon, device names refused as a project name, `target.abi` with no leading zero | Specified. RobCo-Studio does not do these yet. |
 
 ### SDK_PACKAGE.md
 
