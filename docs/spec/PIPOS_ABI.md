@@ -435,7 +435,7 @@ Pip-OS times the push of the list knob. An image keeps no timer for it. Every pr
 | `PIP_EV_LONG` | Sent once for a press that lasts the hold time or longer. Pip-OS sends it as soon as it sees that the hold time has passed since the press, so as a rule while the push is still down. Its `time_ms` is the press plus the hold time, or later. |
 | `PIP_EV_RELEASE` | Sent when the push goes up, for every press |
 | `PIP_EV_CLICK` | Sent right after the `PIP_EV_RELEASE` of a press that got no `PIP_EV_LONG`, with the same `time_ms` |
-| Click or long push | The stamps decide. A release less than the hold time after its press makes a click. A release at the hold time or later makes a long push. A press never gets both, and never neither. |
+| Click or long push | The stamps decide. A release less than the hold time after its press makes a click. A release at the hold time or later makes a long push. A press never gets both, and never neither, with one exception. When the kernel never received the release of a press, because the input queue in front of it overflowed, the hold time is unknown. That press ends with its release event alone: no click and no long push. |
 | Order of a click | `PIP_EV_PRESS`, `PIP_EV_RELEASE`, `PIP_EV_CLICK` |
 | Order of a long push | `PIP_EV_PRESS`, `PIP_EV_LONG`, `PIP_EV_RELEASE` |
 | A release Pip-OS takes late | When the stamps of the press and the release are the hold time or more apart and no `PIP_EV_LONG` was sent yet, Pip-OS sends `PIP_EV_LONG` first, then `PIP_EV_RELEASE`. So an image that reads its events late still gets what the user did. |
@@ -1410,7 +1410,7 @@ ABI 2.0 is a clean break. No image and no source works with both majors.
 
 Why no image runs on both: on a Pip-OS of major 2, an image built for 1.x would wait for buttons that no longer exist, with keys that do nothing. A refusal at load is plain.
 
-The image tools of this library still hold major 1 for `ROM1` and `ROBCO78`. See [Magics](./IMAGE_FORMAT.md#magics).
+The image tools of this library hold major 2 for `ROM1` and `ROBCO78`. See [Magics](./IMAGE_FORMAT.md#magics).
 
 ## Changes
 

@@ -134,6 +134,12 @@ def short_file():
     return sealed()[:0x40]
 
 
+def rom_major_1():
+    """A sealed ROM with META, built for ABI major 1."""
+    return sealed(magic=b"ROM1\0\0\0\0", subtype=0, abi=1 << 16, flags=1, size=0x200,
+                  load_addr=0x400000)
+
+
 # (id, image bytes, extra verify args, expected code). One case per error code.
 CASES = [
     ("ok", lambda: sealed(), [], rimg.OK),
@@ -149,10 +155,10 @@ CASES = [
     ("size_meta", lambda: sealed(magic=b"ROM1\0\0\0\0", flags=1, size=0x100), [],
      rimg.E_SIZE),
     ("version_meta_boot", lambda: sealed(flags=1), [], rimg.E_VERSION),
-    ("version_meta_rom", lambda: sealed(magic=b"ROM1\0\0\0\0", subtype=0, abi=1 << 16,
+    ("version_meta_rom", lambda: sealed(magic=b"ROM1\0\0\0\0", subtype=0, abi=2 << 16,
                                         load_addr=0x400000), [], rimg.E_VERSION),
     ("bounds_subtype", lambda: sealed(subtype=1), [], rimg.E_BOUNDS),
-    ("bounds_data_holo", lambda: sealed(magic=b"ROBCO78\0", subtype=2, abi=1 << 16, flags=1,
+    ("bounds_data_holo", lambda: sealed(magic=b"ROBCO78\0", subtype=2, abi=2 << 16, flags=1,
                                         size=0x200, load_addr=0x800000), [], rimg.E_BOUNDS),
     ("bounds_load_addr", lambda: sealed(load_addr=0x9000), [], rimg.E_BOUNDS),
     ("bounds_mem_small", lambda: sealed(mem_size=0x80), [], rimg.E_BOUNDS),
@@ -161,6 +167,8 @@ CASES = [
                                            "--slot-size", "0x200000"], rimg.E_BOUNDS),
     ("abi", lambda: sealed(abi=1 << 16), [], rimg.E_ABI),
     ("abi_arg", lambda: sealed(), ["--abi-major", "3"], rimg.E_ABI),
+    ("abi_rom_major_1", lambda: rom_major_1(), [], rimg.E_ABI),
+    ("abi_rom_major_1_asked", lambda: rom_major_1(), ["--abi-major", "1"], rimg.OK),
     ("crc", corrupt_payload, [], rimg.E_CRC),
 ]
 
@@ -239,7 +247,7 @@ def frame_icon():
 
 def rom_image(flags=1, size=0x200):
     """An unsealed ROM1 image with a zeroed META block, as crt0.S emits it."""
-    data = make_image(magic=b"ROM1\0\0\0\0", load_addr=0x400000, subtype=0, abi=1 << 16,
+    data = make_image(magic=b"ROM1\0\0\0\0", load_addr=0x400000, subtype=0, abi=2 << 16,
                       flags=flags, size=size)
     data[0x60:0x120] = bytes(0xC0)
     return data
@@ -465,7 +473,7 @@ def test_pack_rom_round_trip(tmp_path):
     h = rimg.validate(data, magic="ROM1")
     assert (h["flags"], h["load_addr"], h["file_size"], h["mem_size"]) == \
         (1, 0x400000, len(data), 0x8000)
-    assert (h["abi_version"], h["image_version"], h["subtype"]) == (1 << 16, 0x30003, 0)
+    assert (h["abi_version"], h["image_version"], h["subtype"]) == (2 << 16, 0x30003, 0)
     assert h["name"].rstrip(b"\0") == b"DEITRIX"
     assert data[0xA0:0x120] == frame_icon()
     assert data[0x120:] == b"\x01\x02\x03\x04" * 10
@@ -485,6 +493,25 @@ def test_pack_defaults_follow_the_magic(tmp_path):
     assert (h["flags"], h["abi_version"], h["file_size"]) == (0, (2 << 16) | 5, 0x64)
     assert struct.unpack_from("<I", boot.read_bytes(), 0)[0] == 0xEA000016  # b 0x60
     assert "title=" not in "\n".join(run("info", boot).stdout.splitlines())
+
+
+def test_pack_major_2_by_default(tmp_path):
+    payload = write(tmp_path, b"abcd", "payload.bin")
+    holo, rom = tmp_path / "holo.img", tmp_path / "rom.img"
+    assert run("pack", payload, "-o", holo, "--magic", "ROBCO78", "--subtype", "0",
+               "--load-addr", "0x800000").returncode == 0
+    assert rimg.parse_header(holo.read_bytes())["abi_version"] == 2 << 16
+    r = run("pack", payload, "-o", rom, "--magic", "ROM1", "--subtype", "0",
+            "--load-addr", "0x400000", "--abi-version", "1.6")
+    assert r.returncode == 1 and ": abi:" in r.stderr, r.stderr
+    assert not rom.exists()
+
+
+def test_seal_refuses_major_1(tmp_path):
+    data = rom_image()
+    struct.pack_into("<I", data, 0x40, 1 << 16)  # abi_version
+    r = run("seal", write(tmp_path, data))
+    assert r.returncode == 1 and ": abi:" in r.stderr, r.stderr
 
 
 def test_pack_entry_offset(tmp_path):

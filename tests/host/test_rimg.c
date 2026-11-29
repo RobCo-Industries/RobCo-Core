@@ -118,7 +118,7 @@ TEST(meta_follows_magic)
     build();
     memcpy(hdr()->magic, RIMG_MAGIC_ROM1, 8);
     hdr()->load_addr = 0x400000;
-    hdr()->abi_version = 1 << 16;
+    hdr()->abi_version = 2 << 16;
     hdr()->subtype = RIMG_ROM1_SYSTEM;
     reseal();
     CHECK_EQ(check(NULL), RIMG_E_VERSION);
@@ -168,8 +168,34 @@ TEST(bounds)
     hdr()->flags = RIMG_FLAG_META;
     hdr()->subtype = RIMG_HOLO_DATA;
     hdr()->load_addr = 0x800000;
-    hdr()->abi_version = 1 << 16;
+    hdr()->abi_version = 2 << 16;
     CHECK_EQ(check(NULL), RIMG_E_BOUNDS);
+}
+
+/* A sealed image of `magic` with META, at load_addr, of ABI major `major`. */
+static void build_meta(const char *magic, uint32_t subtype, uint32_t load_addr, uint32_t major)
+{
+    build();
+    memcpy(hdr()->magic, magic, 8);
+    hdr()->flags = RIMG_FLAG_META;
+    hdr()->subtype = subtype;
+    hdr()->load_addr = load_addr;
+    hdr()->abi_version = major << 16;
+    reseal();
+}
+
+/* Major 1 needs abi_major = 1, major 2 is the default. */
+static void check_majors(const char *magic, uint32_t subtype, uint32_t load_addr)
+{
+    rimg_expect_t one = { NULL, 0, 0, 1, 0 };
+
+    build_meta(magic, subtype, load_addr, 1);
+    CHECK_EQ(check(NULL), RIMG_E_ABI);
+    CHECK_EQ(rimg_check_header(img, IMG_SIZE, NULL), RIMG_E_ABI);
+    CHECK_EQ(check(&one), RIMG_OK);
+    build_meta(magic, subtype, load_addr, 2);
+    CHECK_EQ(check(NULL), RIMG_OK);
+    CHECK_EQ(check(&one), RIMG_E_ABI);
 }
 
 TEST(abi)
@@ -179,7 +205,10 @@ TEST(abi)
     build();
     CHECK_EQ(check(&e), RIMG_E_ABI);
     hdr()->abi_version = 1 << 16;
+    reseal();
     CHECK_EQ(check(NULL), RIMG_E_ABI);
+    check_majors(RIMG_MAGIC_ROM1, RIMG_ROM1_SYSTEM, 0x400000);
+    check_majors(RIMG_MAGIC_ROBCO78, RIMG_HOLO_GAME, 0x800000);
 }
 
 TEST(crc)

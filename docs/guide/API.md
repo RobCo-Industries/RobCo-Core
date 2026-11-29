@@ -1078,7 +1078,7 @@ typedef struct rimg_expect {
 |---|---|---|
 | `magic` | 8-byte magic to accept | Any of the three magics |
 | `slot_base`, `slot_size` | Slot the image must fit | The default slot of the subtype (when `slot_size` is 0) |
-| `abi_major` | ABI major to accept | 2 for BOOT, 1 otherwise |
+| `abi_major` | ABI major to accept | 2 for every magic |
 | `file_size` | Size from the FAT directory entry | Skip that comparison |
 
 ```c
