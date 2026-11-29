@@ -29,7 +29,7 @@ static int in_poll;
 
 static const char *const key_names[INPUT_KEY_COUNT] = {
     0, "up", "down", "left", "right", "select", "back",
-    "f1", "f2", "f3", "f4", "dial_push",
+    "f1", "f2", "f3", "f4", "dial_push", "light", "power",
 };
 
 const char *input_key_name(unsigned code)
@@ -222,6 +222,15 @@ int32_t input_dial_total(unsigned dial)
 
     irq_restore(s);
     return total;
+}
+
+int input_switch_pos(unsigned sw)
+{
+    uint32_t s = irq_save();
+    int pos = input_core_switch_pos(&core, sw);
+
+    irq_restore(s);
+    return pos;
 }
 
 void input_set_overflow(int policy)

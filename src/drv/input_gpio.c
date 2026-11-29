@@ -8,8 +8,13 @@
 /*
  * Buttons and dials sampled from a tick callback. Buttons go through the
  * debouncer, dials through the quadrature decoder. The first 100 ms are a
- * guard: if every button reads active for all of it, the lines are taken
- * as not wired and the backend stops.
+ * guard: if every button reads active and every A and B line of every
+ * dial reads 0 for all of it, the lines are taken as not wired and the
+ * backend stops. A wired dial has pull-ups, so at rest its lines read
+ * high: one dial line that reads 1 at one sample passes the guard. Lines
+ * that all read low while every button reads pressed still mean nothing
+ * is wired, as in QEMU, which models no pulls. With no button registered
+ * the guard always passes.
  */
 
 typedef struct {
@@ -136,6 +141,7 @@ static void gpio_sample(void)
     uint32_t levels, state, pressed, released;
     unsigned i;
     int st = status;
+    int dial_high = 0;
 
     if (st != INPUT_GPIO_CHECKING && st != INPUT_GPIO_ACTIVE) {
         return;
@@ -144,8 +150,11 @@ static void gpio_sample(void)
     state = input_debounce_feed(&deb, levels, &pressed, &released);
 
     for (i = 0; i < ndials; i++) {
-        int step = input_quad_feed(&dials[i].quad, gpio_read(dials[i].pin_a) > 0,
-                                   gpio_read(dials[i].pin_b) > 0);
+        int a = gpio_read(dials[i].pin_a) > 0;
+        int b = gpio_read(dials[i].pin_b) > 0;
+        int step = input_quad_feed(&dials[i].quad, a, b);
+
+        dial_high |= a | b;
 
         if (step && st == INPUT_GPIO_ACTIVE) {
             push(INPUT_EV_DIAL, (uint16_t)i, step);
@@ -158,7 +167,7 @@ static void gpio_sample(void)
         return;
     }
 
-    if (((levels ^ active_low) & all) != all || nbuttons == 0) {
+    if (((levels ^ active_low) & all) != all || nbuttons == 0 || dial_high) {
         guard_all_active = 0;
     }
     if (--guard_left != 0) {

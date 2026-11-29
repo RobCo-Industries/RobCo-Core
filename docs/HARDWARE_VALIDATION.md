@@ -250,6 +250,7 @@ QEMU pulls the card with QMP and sets the card inserted bit. A real slot may not
 |---|---|---|---|
 | GPIO buttons | All | `examples/input`, buttons on the pins in [BOARD_SUPPORT.md](./spec/BOARD_SUPPORT.md#pins) | `ev=gpio status=active`, one press and one release per click |
 | Rotary dial | All | `examples/input` | One dial event per detent, positive for clockwise. Swap A and B if the sign is wrong. |
+| Four dials and a push | All | `examples/controls`, encoders and push on the GPIO of [Pip-Boy controls](./spec/BOARD_SUPPORT.md#pip-boy-controls) | Hold the push at power-on: `ev=gpio status=active` and a press of `dial_push`. Then one dial event per detent on each of the four dials, with its own index. |
 
 ## Speaker or piezo
 
