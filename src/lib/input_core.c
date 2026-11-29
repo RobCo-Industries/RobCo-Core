@@ -16,6 +16,9 @@ void input_core_init(input_core_t *c)
     for (i = 0; i < INPUT_DIAL_COUNT; i++) {
         c->dial_total[i] = 0;
     }
+    for (i = 0; i < INPUT_SWITCH_COUNT; i++) {
+        c->switch_pos[i] = INPUT_SWITCH_NONE;
+    }
     c->policy = INPUT_DROP_NEWEST;
 }
 
@@ -30,6 +33,10 @@ int input_core_push(input_core_t *c, const input_event_t *ev, int *pressed)
         /* Unsigned, so the sum wraps without undefined behaviour. */
         c->dial_total[ev->code] += (uint32_t)ev->value;
     }
+    if (ev->type == INPUT_EV_SWITCH && ev->code < INPUT_SWITCH_COUNT &&
+        ev->value >= 0 && ev->value < INPUT_SWITCH_POSITIONS) {
+        c->switch_pos[ev->code] = (int8_t)ev->value;
+    }
     if (c->policy == INPUT_DROP_OLDEST) {
         return input_queue_push_oldest(&c->queue, ev);
     }
@@ -39,6 +46,11 @@ int input_core_push(input_core_t *c, const input_event_t *ev, int *pressed)
 int32_t input_core_dial_total(const input_core_t *c, unsigned dial)
 {
     return dial < INPUT_DIAL_COUNT ? (int32_t)c->dial_total[dial] : 0;
+}
+
+int input_core_switch_pos(const input_core_t *c, unsigned sw)
+{
+    return sw < INPUT_SWITCH_COUNT ? c->switch_pos[sw] : INPUT_SWITCH_NONE;
 }
 
 int input_core_room(const input_core_t *c, unsigned n)

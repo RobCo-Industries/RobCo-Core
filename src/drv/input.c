@@ -224,6 +224,15 @@ int32_t input_dial_total(unsigned dial)
     return total;
 }
 
+int input_switch_pos(unsigned sw)
+{
+    uint32_t s = irq_save();
+    int pos = input_core_switch_pos(&core, sw);
+
+    irq_restore(s);
+    return pos;
+}
+
 void input_set_overflow(int policy)
 {
     uint32_t s;

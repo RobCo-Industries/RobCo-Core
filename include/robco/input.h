@@ -12,6 +12,7 @@
 #define INPUT_EV_KEY        1   /* value: 1 press, 0 release, 2 repeat */
 #define INPUT_EV_DIAL       2   /* code: dial index, value: signed detent steps */
 #define INPUT_EV_CHAR       3   /* code: character or control code from a serial line */
+#define INPUT_EV_SWITCH     4   /* code: switch index, value: position, 0 up */
 
 /* Key values. */
 #define INPUT_RELEASE       0
@@ -41,7 +42,7 @@
 typedef struct {
     uint8_t type;       /* INPUT_EV_* */
     uint8_t source;     /* INPUT_SRC_* */
-    uint16_t code;      /* INPUT_KEY_*, dial index or character */
+    uint16_t code;      /* INPUT_KEY_*, dial index, character or switch index */
     int32_t value;
     uint32_t t_ms;      /* timer_now_ms() when pushed */
 } input_event_t;
@@ -64,6 +65,11 @@ typedef struct {
 
 /* Dials with a running total, input_dial_total(). Covers INPUT_GPIO_MAX_DIALS. */
 #define INPUT_DIAL_COUNT    2
+
+/* Switches with a kept position, input_switch_pos(). */
+#define INPUT_SWITCH_COUNT      1
+#define INPUT_SWITCH_POSITIONS  32      /* a position is 0 to 31 */
+#define INPUT_SWITCH_NONE       (-1)    /* no position known */
 
 /* ---- Pure ring queue, src/lib/input_queue.c ---- */
 
@@ -223,28 +229,35 @@ int input_hold_down(const input_hold_t *h, unsigned code);
 /* ---- Pure input state, src/lib/input_core.c ---- */
 
 /*
- * The queue, the held keys, the dial totals and the overflow policy that
- * src/drv/input.c keeps. The caller provides mutual exclusion.
+ * The queue, the held keys, the dial totals, the switch positions and the
+ * overflow policy that src/drv/input.c keeps. The caller provides mutual
+ * exclusion.
  */
 typedef struct {
     input_queue_t queue;
     input_hold_t hold;
     uint32_t dial_total[INPUT_DIAL_COUNT];  /* wraps; read through input_core_dial_total() */
+    int8_t switch_pos[INPUT_SWITCH_COUNT];  /* INPUT_SWITCH_NONE before a SWITCH event */
     int policy;                             /* INPUT_DROP_* */
 } input_core_t;
 
-/* Empties everything and sets INPUT_DROP_NEWEST. */
+/* Empties everything, forgets the switch positions and sets INPUT_DROP_NEWEST. */
 void input_core_init(input_core_t *c);
 
 /*
- * Updates the held keys and the dial totals, then queues the event under
- * the policy. Sets *pressed (if not 0) to input_hold_update()'s result.
+ * Updates the held keys, the dial totals and the switch positions, then
+ * queues the event under the policy. A SWITCH event stores its position
+ * only for a code below INPUT_SWITCH_COUNT and a value 0 to
+ * INPUT_SWITCH_POSITIONS - 1; other SWITCH events are only queued. Sets *pressed (if not 0) to input_hold_update()'s result.
  * Returns 0, INPUT_ERR_FULL (INPUT_DROP_NEWEST) or INPUT_DROPPED_OLDEST.
  */
 int input_core_push(input_core_t *c, const input_event_t *ev, int *pressed);
 
 /* Running sum of the steps of `dial`, wrapping at 32 bits. 0 for dial >= INPUT_DIAL_COUNT. */
 int32_t input_core_dial_total(const input_core_t *c, unsigned dial);
+
+/* Last position of switch `sw`, or INPUT_SWITCH_NONE: none yet, or sw >= INPUT_SWITCH_COUNT. */
+int input_core_switch_pos(const input_core_t *c, unsigned sw);
 
 /*
  * Non-zero when `n` more events fit without a loss: always under
@@ -256,8 +269,8 @@ int input_core_room(const input_core_t *c, unsigned n);
 /* ---- Queue and key state, src/drv/input.c ---- */
 
 /*
- * Empties the queue and clears counters, key state, dial totals and
- * repeat. Sets the overflow policy back to INPUT_DROP_NEWEST. Main
+ * Empties the queue and clears counters, key state, dial totals, switch
+ * positions and repeat. Sets the overflow policy back to INPUT_DROP_NEWEST. Main
  * context, IRQs masked or not.
  */
 int input_init(void);
@@ -265,7 +278,8 @@ int input_init(void);
 /*
  * Adds an event and stamps t_ms. Any context. For KEY events it also
  * updates the key state and the repeat timer, for DIAL events the dial
- * total, even when the queue drops an event. Returns 0, INPUT_ERR_FULL
+ * total, for SWITCH events the switch position, even when the queue
+ * drops an event. Returns 0, INPUT_ERR_FULL
  * (INPUT_DROP_NEWEST: this event was dropped) or INPUT_DROPPED_OLDEST
  * (INPUT_DROP_OLDEST: this event was queued, the oldest one dropped).
  */
@@ -302,6 +316,14 @@ int input_key_down(unsigned code);
  * differences. 0 for dial >= INPUT_DIAL_COUNT. Any context.
  */
 int32_t input_dial_total(unsigned dial);
+
+/*
+ * Position of switch `sw` from the last valid SWITCH event since
+ * input_init(), counting events the queue dropped. INPUT_SWITCH_NONE
+ * before one, or for sw >= INPUT_SWITCH_COUNT. No backend pushes a
+ * SWITCH event yet. Any context.
+ */
+int input_switch_pos(unsigned sw);
 
 /* INPUT_DROP_NEWEST (default) or INPUT_DROP_OLDEST. Other values are ignored. Any context. */
 void input_set_overflow(int policy);
