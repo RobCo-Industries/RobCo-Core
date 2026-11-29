@@ -80,7 +80,7 @@ The shadow logic, in `src/lib/gpiox_shadow.c`, runs on the host. `gpiox_regs_t` 
 
 ### Not done
 
-- The chip's interrupt output. Poll `gpiox_read_port()` instead.
+- The chip's interrupt output. Poll `gpiox_read_port()` instead. The input backend does this for buttons and a switch: see [Expander buttons and switch](input.md#expander-buttons-and-switch).
 - The 16-bit parts such as the PCA9555 and TCA9535.
 - Polarity inversion: the driver keeps it at zero.
 

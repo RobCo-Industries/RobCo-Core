@@ -18,6 +18,7 @@ This page covers the input event queue with its GPIO, console and script backend
 | GPIO backend | `src/drv/input_gpio.c` | GPIO, tick |
 | Console backend | `src/drv/input_serial.c` | PL011 |
 | Script backend | `src/drv/input_script.c` | Mini UART |
+| Expander backend | `src/drv/input_gpiox.c` | PCA9554 through `gpiox.h` |
 
 ### Events
 
@@ -51,6 +52,7 @@ The script backend pushes a SWITCH event with its `switch` command. A project pu
 | `INPUT_SRC_GPIO` | `0` |
 | `INPUT_SRC_SERIAL` | `1` |
 | `INPUT_SRC_SCRIPT` | `2` |
+| `INPUT_SRC_GPIOX` | `3` |
 
 | Key | Value | | Key | Value |
 |---|---|---|---|---|
@@ -72,6 +74,7 @@ The script backend pushes a SWITCH event with its `switch` command. A project pu
 | `INPUT_ERR_SPACE` | `-5` | A fixed table or the tick callback slots are full |
 | `INPUT_ERR_STATE` | `-6` | Wrong call order, or already started |
 | `INPUT_ERR_NO_UART` | `-7` | The UART the backend reads is not initialised |
+| `INPUT_ERR_NO_CHIP` | `-8` | The expander is not attached or did not answer |
 
 ### Init order
 
@@ -86,6 +89,7 @@ The script backend pushes a SWITCH event with its `switch` command. A project pu
 | 7 | `input_set_repeat(delay_ms, rate_ms)` | Step 3, optional |
 | 8 | `input_serial_start(mode)` | Step 1 |
 | 9 | `input_script_start()` | Step 2 |
+| 10 | `i2c_init()`, `gpiox_attach()`, `input_gpiox_add_switch()`, `input_gpiox_add_button()`, `input_gpiox_start(chip, period_ms, debounce_ms)` | Step 4. Only for the expander backend. |
 
 The GPIO backend, auto-repeat and the console backend in tick mode each take one of the `TICK_MAX_CALLBACKS` (4) tick callback slots. All three together leave one slot for the project.
 
@@ -237,6 +241,64 @@ const char *input_gpio_status_name(int status);
 The stuck-line guard samples for the first 100 ms of ticks (at least one tick) and pushes no event. If every registered button reads active and every A and B line of every registered dial reads 0 at every sample, the lines are taken as not wired, as in QEMU where an undriven input reads 0 and active-low buttons look pressed. The backend then stops for good. A wired dial has pull-ups, so its lines read high at rest: one dial line that reads 1 at one sample passes the guard. So a push held at power-on does not stop the dials. Otherwise the backend turns active and reports a press for each button whose debounced state is pressed. With no dial registered, only the buttons count. With no button registered, the guard always passes.
 
 One limit: an encoder with 2 transitions per detent rests with both lines low at every other detent. If every dial rests that way while every button is held at start, the guard still stops the backend.
+
+### Expander buttons and switch
+
+Buttons and one switch with one line per position, on the input port of one PCA9554. The backend reads the port from `input_poll()` and `input_wait()`, and pushes KEY and SWITCH events with the source `INPUT_SRC_GPIOX`. A line reads 0 while its contact is closed. The backend never writes to the chip: attach it with `gpiox_attach()` first and leave its lines as inputs.
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `INPUT_GPIOX_SWITCH_SAMPLES` | `3` | Equal reads a new switch position needs |
+| `INPUT_GPIOX_LOST_READS` | `5` | Failed reads in a row before the backend is lost |
+| `INPUT_GPIOX_RETRY_MS` | `1000` | Time between two reads while lost |
+| `INPUT_GPIOX_PERIOD_MAX_MS` | `1000` | Longest period |
+
+```c
+int input_gpiox_add_button(unsigned pin, unsigned code);
+```
+
+Registers a button that ties `pin` to ground. Returns `0`, `INPUT_ERR_ARG` for a pin of 8 or more, a pin a button or the switch already uses, `INPUT_KEY_NONE` or a code of `INPUT_KEY_COUNT` or more, or `INPUT_ERR_STATE` after a start that returned `0`.
+
+```c
+int input_gpiox_add_switch(unsigned first_pin, unsigned positions);
+```
+
+Registers switch 0 on the lines `first_pin` to `first_pin + positions - 1`. The line of the selected position reads 0. Returns `0`, `INPUT_ERR_ARG` for fewer than 2 positions, a last line of 8 or more or a line a button uses, `INPUT_ERR_SPACE` for a second switch, or `INPUT_ERR_STATE` after a start that returned `0`.
+
+```c
+int input_gpiox_start(unsigned chip, uint32_t period_ms, unsigned debounce_ms);
+```
+
+Reads the port of `chip` once, at once, then registers a poller that reads it every `period_ms`. Returns `0`, `INPUT_ERR_ARG` for a chip of `GPIOX_MAX_CHIPS` or more or a period of 0 or above 1000, `INPUT_ERR_NO_CHIP` when the first read fails, `INPUT_ERR_SPACE` when no poller slot is free, or `INPUT_ERR_STATE` after a start that returned `0`. Main context.
+
+After `INPUT_ERR_NO_CHIP` the status is `absent`, nothing is registered and the backend never reads by itself. Call it again to try again. After `INPUT_ERR_SPACE` the status stays `off`.
+
+```c
+int input_gpiox_status(void);
+const char *input_gpiox_status_name(int status);
+unsigned input_gpiox_lost_count(void);
+```
+
+| Status | Name | Meaning |
+|---|---|---|
+| `INPUT_GPIOX_OFF` | `off` | Not started |
+| `INPUT_GPIOX_ACTIVE` | `active` | Events flow |
+| `INPUT_GPIOX_LOST` | `lost` | The chip stopped answering. The backend tries again. |
+| `INPUT_GPIOX_ABSENT` | `absent` | The chip did not answer at the start |
+
+`input_gpiox_status_name()` returns `"unknown"` for any other value. `input_gpiox_lost_count()` counts the times the backend went lost since the start.
+
+The rules:
+
+- The read at the start is the first sample. A switch with exactly one line low gives its position at once, as one SWITCH event, so `input_switch_pos(0)` holds it when the start returns.
+- Buttons go through the debouncer. The debounce count is `debounce_ms` divided by `period_ms`, rounded up, 1 to 255. Presses come before releases.
+- A button that reads pressed at the start is not armed. It counts as released until its line reads 1 once. So a button held at power-on gives no press, and a line shorted to ground is a dead button.
+- A new switch position needs 3 equal reads. No line, several lines or the kept position give no event.
+- A failed read counts as a switch sample with no line, so a run of equal reads never spans it. It changes no button. One good read sets the count of failed reads back to 0.
+- After 5 failed reads in a row the backend goes lost. The status becomes `lost` first, the lost count goes up, then each pressed button gets an `INPUT_RELEASE`. That release keeps `input_key_down()` right. It is not a release by the user: a consumer that acts on a release compares `input_gpiox_lost_count()` at the press and at the release.
+- While lost the backend reads once a second and keeps the switch position. The first good read makes it active again. Every button starts released, and a button that reads pressed then is not armed. The switch needs its 3 equal reads, with no shortcut.
+
+The cost: one port read every period from the main loop. A read is two I2C transfers. On a dead bus each transfer waits for its deadline, so a read can block the main loop for about 20 ms. The backend reads only inside `input_poll()` and `input_wait()`, so a main loop that stalls longer than a press misses it.
 
 ### Console backend
 
@@ -459,7 +521,7 @@ The line reader and tokenizer behind the script backend. Blanks are spaces and t
 |---|---|
 | `input_push()`, `input_pending()`, `input_flush()`, `input_stats()`, `input_key_down()`, `input_dial_total()`, `input_switch_pos()`, `input_set_overflow()`, `input_dropped()`, `input_room()` | Any |
 | `input_poll()`, `input_wait()` | Main only. They run the main-loop backends. |
-| `input_init()`, `input_set_repeat()`, `input_gpio_*()` setup, `input_serial_start()`, `input_script_start()`, `input_script_set_handler()`, `input_add_poller()` | Main only |
+| `input_init()`, `input_set_repeat()`, `input_gpio_*()` setup, `input_gpiox_*()`, `input_serial_start()`, `input_script_start()`, `input_script_set_handler()`, `input_add_poller()` | Main only |
 | GPIO sampling, repeat, console in tick mode | IRQ, from tick callbacks |
 
 ### Sharp edges
@@ -476,6 +538,8 @@ The line reader and tokenizer behind the script backend. Blanks are spaces and t
 | The console backend takes every byte. | After `input_serial_start()`, `uart_getc()` and `uart_poll()` in other code compete for bytes. |
 | Serial input needs a busy loop. | In main mode the backends read only inside `input_poll()`. A main loop that stalls longer than the UART FIFO lasts loses bytes on a board. The PL011 FIFO holds 16 bytes and the mini UART FIFO 8. A full queue under `INPUT_DROP_NEWEST` stalls reading the same way: the console backend leaves bytes in the FIFO instead of dropping them. |
 | `wait` blocks the script, not the system. | Lines after `wait` stay in the mini UART FIFO and the host until the time passes. On a board the mini UART receive FIFO holds 8 bytes, so a host must not send more during a `wait`. See [Mini UART](#mini-uart-uart_minih). |
+| A loss of the expander releases its buttons. | The release the backend pushes when the chip stops answering is not a release by the user. Compare `input_gpiox_lost_count()` at the press and at the release. |
+| A held expander button repeats. | With `input_set_repeat()` on, an expander button repeats like any other key. |
 | Timestamps use the system timer. | `t_ms` is `timer_now_ms()`, not `tick_ms()`, so it is valid from IRQ context and before the tick starts. |
 
 ### Example
@@ -557,6 +621,7 @@ QEMU proves the logic with levels driven from outside, not real contacts, pulls 
 | Item | Equipment | What to look for |
 |---|---|---|
 | Buttons and dial | Buttons and encoder, serial adapter | `examples/input` reports `gpio status=active`, one press and release per click, one DIAL event per detent with the right sign. |
+| Expander buttons and switch | PCA9554 at `0x20`, a five-way switch and two buttons to ground | `examples/controls` reports `ev=xpad ... status=active` and the position at power-on, one SWITCH event per new position, one press and release per click, and `xpad=lost` then `active` when the chip is pulled and put back. |
 | Mini UART script channel | Serial adapter on GPIO14 and 15 set to ALT5 | `ready` and `ok` answers at 115200 baud with `core_freq` fixed. |
 
 ## Mini UART (`uart_mini.h`)
