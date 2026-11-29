@@ -369,7 +369,7 @@ def boot_args(image, board, mode="auto", sd=None, stub=None):
 
 @contextlib.contextmanager
 def boot(image, board, *, mode="auto", sd=None, serial2=False, extra_args=None,
-         timeout=10.0, elf=None, keepalive=None, qtest=False, gpio_high=()):
+         timeout=10.0, elf=None, keepalive=None, qtest=False, gpio_high=(), pre_start=None):
     """Boot `image` on `board` and yield a Vm. QEMU is always killed on exit.
 
     elf is the image's ELF, used to name functions in the state dump.
@@ -382,6 +382,11 @@ def boot(image, board, *, mode="auto", sd=None, serial2=False, extra_args=None,
     gpio_high lists Pi GPIO pins driven high before the guest starts,
     through qtest (needs qtest=True). QEMU has no pulls, so an undriven
     pin reads 0 (canary V19). harness/pigpio.py drives them afterwards.
+    pre_start, when given, is called once as pre_start(qemu) after the
+    gpio_high writes and before the guest starts. Use it to set a device
+    input, such as an expander line, so the first read of the guest sees
+    it (canary V24). Driving a line needs qtest=True. An exception from
+    it ends the boot and closes QEMU.
     """
     if board not in BOARDS:
         raise ValueError(f"unknown board {board!r}, expected one of {sorted(BOARDS)}")
@@ -406,6 +411,8 @@ def boot(image, board, *, mode="auto", sd=None, serial2=False, extra_args=None,
         vm = Vm(q, socks, elf if elf is not None else dump.find_elf(image))
         for pin in gpio_high:
             q.writel(*pigpio.level_writes(board, pin, 1))
+        if pre_start is not None:
+            pre_start(q)
         q.execute("cont")
         if keepalive_default() if keepalive is None else keepalive:
             q.start_keepalive(KEEPALIVE_INTERVAL)
