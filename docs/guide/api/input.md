@@ -12,6 +12,7 @@ This page covers the input event queue with its GPIO, console and script backend
 | Queue, key, dial and switch state | `src/lib/input_core.c` | No |
 | Debouncer | `src/lib/input_debounce.c` | No |
 | Quadrature decoder | `src/lib/input_quad.c` | No |
+| One-of-N decoder | `src/lib/input_sel.c` | No |
 | ANSI/VT parser | `src/lib/input_ansi.c` | No |
 | Queue, key state, repeat | `src/drv/input.c` | IRQ mask, system timer, tick |
 | GPIO backend | `src/drv/input_gpio.c` | GPIO, tick |
@@ -399,6 +400,23 @@ The rules for missed states:
 So one missed state costs nothing while the dial keeps its direction. A missed state can also hide a turn back, and no rule can tell those two paths apart from the samples. With 4 per detent that costs one step at most, with 2 per detent two, and with 1 per detent four, since every transition is a step. With 2 or 4 per detent the rounding at a rest state means a missed state never shifts the phase.
 
 The dial must rest at a detent at init. If it does not, its state at init still becomes the rest state, and nothing heals that: each detent still gives one step, but at the wrong point of the turn, so the total is off by one at most, in one direction of turn. A dial turned back past its start reads right again. The host test `quad_start_off_a_detent` shows this.
+
+```c
+void input_sel_init(input_sel_t *s, unsigned positions, unsigned stable_samples);
+int input_sel_feed(input_sel_t *s, uint32_t active_mask);
+```
+
+A decoder for a switch with one line per position, such as a rotary switch. `input_sel_init()` clamps `positions` to 2 to `INPUT_SWITCH_POSITIONS` (32) and `stable_samples` to 1 to 255. Then no position is kept: `s->pos` is `INPUT_SWITCH_NONE`. `input_sel_feed()` takes one sample. Bit n of `active_mask` is 1 while the line of position n is active, and the caller turns levels into this mask. Bits at and above `positions` are ignored. The call returns the new position when the kept position `s->pos` changed at this sample, else `INPUT_SWITCH_NONE`.
+
+| Sample | Result |
+|---|---|
+| The first one, with exactly one line active | That position is kept at once and returned. A device reads its switch at power-on and starts there. |
+| The first one, with no line or several lines active | No position yet. Later samples follow the rows below. |
+| One line active, the kept position | Nothing. Any run toward another position ends. |
+| One line active, another position | It counts toward that position. A run that reaches `stable_samples` in a row keeps the position and returns it. |
+| No line or several lines active | The last position stays and any run ends. A knob between two stops and a broken wire both read this way. |
+
+Any sample that does not read the same new position breaks the run. So with `stable_samples` 3, the samples P, P, none, P, P keep nothing, and one more P keeps P. The decoder has no global state, timer or register access.
 
 ```c
 void input_ansi_init(input_ansi_t *p, uint32_t esc_timeout_ms);

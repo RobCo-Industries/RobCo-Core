@@ -157,6 +157,35 @@ void input_quad_init(input_quad_t *q, unsigned per_detent, int reverse, int a, i
  */
 int input_quad_feed(input_quad_t *q, int a, int b);
 
+/* ---- Pure one-of-N decoder, src/lib/input_sel.c ---- */
+
+/* A switch with one line per position, bit n for position n. */
+typedef struct {
+    uint8_t positions;  /* lines, 2 to INPUT_SWITCH_POSITIONS */
+    uint8_t stable;     /* samples in a row a new position must hold */
+    uint8_t count;      /* samples the candidate has held */
+    uint8_t first;      /* 1 until the first sample */
+    int8_t pos;         /* the position kept, INPUT_SWITCH_NONE before one */
+    int8_t cand;        /* the position being counted, INPUT_SWITCH_NONE for none */
+} input_sel_t;
+
+/*
+ * `positions` 2 to INPUT_SWITCH_POSITIONS, `stable_samples` 1 to 255,
+ * both clamped. No position is kept until the first sample.
+ */
+void input_sel_init(input_sel_t *s, unsigned positions, unsigned stable_samples);
+
+/*
+ * Feeds one sample: bit n of `active_mask` is 1 while the line of
+ * position n is active. Bits at and above `positions` are ignored.
+ * The first sample with exactly one line active sets the position at
+ * once. After that, a new position must read alone for `stable` samples
+ * in a row; any other sample breaks the run. No line or several lines
+ * active keep the last position. Returns the new position when s->pos
+ * changed at this sample, else INPUT_SWITCH_NONE.
+ */
+int input_sel_feed(input_sel_t *s, uint32_t active_mask);
+
 /* ---- Pure ANSI/VT input parser, src/lib/input_ansi.c ---- */
 
 #define INPUT_ANSI_OUT_MAX  2   /* events one call can produce */
