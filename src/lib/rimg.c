@@ -13,7 +13,9 @@ enum { KIND_BOOT, KIND_ROM1, KIND_HOLO, KIND_COUNT };
 static const char *const magics[KIND_COUNT] = {
     RIMG_MAGIC_BOOT, RIMG_MAGIC_ROM1, RIMG_MAGIC_ROBCO78,
 };
-static const uint32_t abi_majors[KIND_COUNT] = { 2, 1, 1 };
+/* The first is the boot info version. The two others are the Pip-OS ABI
+ * major of PIPOS_ABI.md. */
+static const uint32_t abi_majors[KIND_COUNT] = { 2, 2, 2 };
 /* ROMs and holotapes carry the META block, stages do not. */
 static const uint8_t has_meta[KIND_COUNT] = { 0, 1, 1 };
 
