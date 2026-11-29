@@ -9,7 +9,7 @@
  */
 
 /* Event types. */
-#define INPUT_EV_KEY        1   /* value: 1 press, 0 release, 2 repeat */
+#define INPUT_EV_KEY        1   /* value: 1 press, 0 release, 2 repeat, 3 lost */
 #define INPUT_EV_DIAL       2   /* code: dial index, value: signed detent steps */
 #define INPUT_EV_CHAR       3   /* code: character or control code from a serial line */
 #define INPUT_EV_SWITCH     4   /* code: switch index, value: position, 0 up */
@@ -18,6 +18,7 @@
 #define INPUT_RELEASE       0
 #define INPUT_PRESS         1
 #define INPUT_REPEAT        2
+#define INPUT_LOST          3   /* no longer held: its source was lost, no person let go */
 
 /* Sources. */
 #define INPUT_SRC_GPIO      0
@@ -532,10 +533,9 @@ int input_gpiox_add_switch(unsigned first_pin, unsigned positions);
  *
  * INPUT_GPIOX_LOST_READS failed reads in a row make the backend lost:
  * the status becomes INPUT_GPIOX_LOST, the lost count goes up, then each
- * pressed button gets an INPUT_RELEASE so input_key_down() stays right.
- * That release is not a release by the user: a consumer that acts on a
- * release compares input_gpiox_lost_count() at the press and at the
- * release. While lost the backend reads every INPUT_GPIOX_RETRY_MS and
+ * pressed button gets an INPUT_LOST event. The input core takes it as a
+ * release, so input_key_down() stays right, but no person let go: a
+ * consumer that acts on a release acts on INPUT_RELEASE only. While lost the backend reads every INPUT_GPIOX_RETRY_MS and
  * keeps the switch position. The first good read makes it active again.
  * Each read on a dead bus can block for about 20 ms.
  */
@@ -547,7 +547,8 @@ int input_gpiox_status(void);
 /* "off", "active", "lost", "absent", or "unknown" for another value. */
 const char *input_gpiox_status_name(int status);
 
-/* Times the backend went lost since the last successful start. */
+/* Times the backend went lost since the last successful start. A consumer
+ * tells a lost key by the INPUT_LOST value, not by this count. */
 unsigned input_gpiox_lost_count(void);
 
 /* ---- Pure script line reader, src/lib/input_line.c ---- */

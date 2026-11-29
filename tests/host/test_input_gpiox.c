@@ -380,10 +380,51 @@ TEST(five_failed_reads)
     CHECK_EQ(input_gpiox_status(), INPUT_GPIOX_LOST);
     CHECK_EQ(input_gpiox_lost_count(), 1u);
     CHECK_EQ(nlog, 3u);
-    check_ev(2, INPUT_EV_KEY, INPUT_KEY_LIGHT, INPUT_RELEASE);
+    check_ev(2, INPUT_EV_KEY, INPUT_KEY_LIGHT, INPUT_LOST);
     CHECK_EQ(ev_status[2], INPUT_GPIOX_LOST);
     CHECK_EQ(input_hold_down(&qcore.hold, INPUT_KEY_LIGHT), 0);
     CHECK_EQ(input_core_switch_pos(&qcore, 0), 1);
+}
+
+/* Events wait ahead of the press when the backend goes lost. The
+ * consumer still reads the press, then INPUT_LOST, not a release. */
+TEST(lost_behind_queued_events)
+{
+    input_event_t e, old;
+    unsigned i;
+    int got_press = 0, got_lost = 0;
+
+    reset();
+    set_pos(1);
+    start_ok();
+    nlog = 0;
+    input_core_init(&qcore);
+    old.type = INPUT_EV_CHAR;
+    old.source = INPUT_SRC_SERIAL;
+    old.value = 0;
+    old.t_ms = 0;
+    for (i = 0; i < 5; i++) {
+        old.code = (uint16_t)('a' + i);
+        input_core_push(&qcore, &old, 0);
+    }
+    pin_low(POWER_PIN);
+    steps(2);
+    port_rc = GPIOX_ERR_BUS;
+    steps(INPUT_GPIOX_LOST_READS);
+    CHECK_EQ(input_gpiox_status(), INPUT_GPIOX_LOST);
+    CHECK_EQ(input_queue_count(&qcore.queue), 7u);
+    for (i = 0; i < 5; i++) {
+        CHECK_EQ(input_queue_pop(&qcore.queue, &e), 1);
+        CHECK_EQ(e.type, INPUT_EV_CHAR);
+    }
+    CHECK_EQ(input_queue_pop(&qcore.queue, &e), 1);
+    got_press = e.type == INPUT_EV_KEY && e.code == INPUT_KEY_POWER && e.value == INPUT_PRESS;
+    CHECK(got_press);
+    CHECK_EQ(input_queue_pop(&qcore.queue, &e), 1);
+    got_lost = e.type == INPUT_EV_KEY && e.code == INPUT_KEY_POWER && e.value == INPUT_LOST;
+    CHECK(got_lost);
+    CHECK_EQ(input_queue_pop(&qcore.queue, &e), 0);
+    CHECK_EQ(input_hold_down(&qcore.hold, INPUT_KEY_POWER), 0);
 }
 
 TEST(while_lost)

@@ -364,7 +364,7 @@ def test_controls_xpad_lost_and_back(board, example_image):
         assert (st["xpad"], st["lost"], st["switch0"]) == ("lost", "1", "0"), st
         # The event line may still be on its way when "state" answers.
         wait_xpad(vm, n, lambda e: len(e) >= 1)
-        assert nothing_new(vm, n) == [("key", "light", 0, 0)], vm.serial
+        assert nothing_new(vm, n) == [("key", "light", 3, 0)], vm.serial
         n = len(xpad_events(vm))
 
         io.select(SWITCH_LINES, 3)

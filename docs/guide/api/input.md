@@ -34,10 +34,12 @@ typedef struct {
 
 | Type | Value | `code` | `value` |
 |---|---|---|---|
-| `INPUT_EV_KEY` | `1` | `INPUT_KEY_*` | `INPUT_PRESS` (1), `INPUT_RELEASE` (0), `INPUT_REPEAT` (2) |
+| `INPUT_EV_KEY` | `1` | `INPUT_KEY_*` | `INPUT_PRESS` (1), `INPUT_RELEASE` (0), `INPUT_REPEAT` (2), `INPUT_LOST` (3) |
 | `INPUT_EV_DIAL` | `2` | Dial index, in the order of `input_gpio_add_dial()` | Signed detent steps, positive is clockwise |
 | `INPUT_EV_CHAR` | `3` | A printable character, Tab or another control code | `0` |
 | `INPUT_EV_SWITCH` | `4` | Switch index | Position, `0` up |
+
+`INPUT_LOST` means the key is no longer held because its source was lost. No person let it go. The input core treats it as a release: the key goes up and its repeat stops. Only the expander backend pushes it. The serial and script backends never do.
 
 The script backend pushes a SWITCH event with its `switch` command. A project pushes one with `input_push()`.
 
@@ -132,7 +134,7 @@ void input_stats(uint32_t *pushed, uint32_t *dropped);
 int input_key_down(unsigned code);
 ```
 
-Non-zero while any source holds `code`. A release clears only the hold of its own source, so a key pressed on the console and on a button stays down until both release it. The state follows the KEY events pushed, even those the queue dropped. Sources above 3 are not tracked.
+Non-zero while any source holds `code`. A release or an `INPUT_LOST` event clears only the hold of its own source, so a key pressed on the console and on a button stays down until both release it. The state follows the KEY events pushed, even those the queue dropped. Sources above 3 are not tracked.
 
 ```c
 int input_set_repeat(uint32_t delay_ms, uint32_t rate_ms);
@@ -286,7 +288,7 @@ unsigned input_gpiox_lost_count(void);
 | `INPUT_GPIOX_LOST` | `lost` | The chip stopped answering. The backend tries again. |
 | `INPUT_GPIOX_ABSENT` | `absent` | The chip did not answer at the start |
 
-`input_gpiox_status_name()` returns `"unknown"` for any other value. `input_gpiox_lost_count()` counts the times the backend went lost since the start.
+`input_gpiox_status_name()` returns `"unknown"` for any other value. `input_gpiox_lost_count()` counts the times the backend went lost since the start. A consumer tells a lost key by the `INPUT_LOST` value of its event.
 
 The rules:
 
@@ -295,7 +297,7 @@ The rules:
 - A button that reads pressed at the start is not armed. It counts as released until its line reads 1 once. So a button held at power-on gives no press, and a line shorted to ground is a dead button.
 - A new switch position needs 3 equal reads. No line, several lines or the kept position give no event.
 - A failed read counts as a switch sample with no line, so a run of equal reads never spans it. It changes no button. One good read sets the count of failed reads back to 0.
-- After 5 failed reads in a row the backend goes lost. The status becomes `lost` first, the lost count goes up, then each pressed button gets an `INPUT_RELEASE`. That release keeps `input_key_down()` right. It is not a release by the user: a consumer that acts on a release compares `input_gpiox_lost_count()` at the press and at the release.
+- After 5 failed reads in a row the backend goes lost. The status becomes `lost` first, the lost count goes up, then each pressed button gets an `INPUT_LOST` event. The input core takes it as a release, so `input_key_down()` stays right and the repeat stops. No person let go: a consumer that acts on a release acts on `INPUT_RELEASE` only.
 - While lost the backend reads once a second and keeps the switch position. The first good read makes it active again. Every button starts released, and a button that reads pressed then is not armed. The switch needs its 3 equal reads, with no shortcut.
 
 The cost: one port read every period from the main loop. A read is two I2C transfers. On a dead bus each transfer waits for its deadline, so a read can block the main loop for about 20 ms. The backend reads only inside `input_poll()` and `input_wait()`, so a main loop that stalls longer than a press misses it.
@@ -503,7 +505,7 @@ int input_hold_update(input_hold_t *h, const input_event_t *ev);
 int input_hold_down(const input_hold_t *h, unsigned code);
 ```
 
-The held-key state behind `input_key_down()` and auto-repeat. It keeps one bit per key code below 32 for each of the sources 0 to 3 (`INPUT_HOLD_SOURCES`). `input_hold_init()` clears the held keys and the repeat key. `input_hold_update()` applies a KEY event and ignores other events, codes above 31 and sources above 3. A press marks the key held by its source, makes it the repeat key and returns `1`, so the caller restarts the repeat delay. A release clears only that source's hold and returns `0`. If another source still holds the repeat key, the repeat goes on from that source. A release from a source that did not hold the key changes nothing. `input_hold_down()` returns non-zero while any source holds `code`. No locking: `src/drv/input.c` masks IRQs around it.
+The held-key state behind `input_key_down()` and auto-repeat. It keeps one bit per key code below 32 for each of the sources 0 to 3 (`INPUT_HOLD_SOURCES`). `input_hold_init()` clears the held keys and the repeat key. `input_hold_update()` applies a KEY event and ignores other events, codes above 31 and sources above 3. A press marks the key held by its source, makes it the repeat key and returns `1`, so the caller restarts the repeat delay. A release or `INPUT_LOST` clears only that source's hold and returns `0`. If another source still holds the repeat key, the repeat goes on from that source. A release from a source that did not hold the key changes nothing. `input_hold_down()` returns non-zero while any source holds `code`. No locking: `src/drv/input.c` masks IRQs around it.
 
 ```c
 void input_line_init(input_line_t *l);
@@ -538,7 +540,7 @@ The line reader and tokenizer behind the script backend. Blanks are spaces and t
 | The console backend takes every byte. | After `input_serial_start()`, `uart_getc()` and `uart_poll()` in other code compete for bytes. |
 | Serial input needs a busy loop. | In main mode the backends read only inside `input_poll()`. A main loop that stalls longer than the UART FIFO lasts loses bytes on a board. The PL011 FIFO holds 16 bytes and the mini UART FIFO 8. A full queue under `INPUT_DROP_NEWEST` stalls reading the same way: the console backend leaves bytes in the FIFO instead of dropping them. |
 | `wait` blocks the script, not the system. | Lines after `wait` stay in the mini UART FIFO and the host until the time passes. On a board the mini UART receive FIFO holds 8 bytes, so a host must not send more during a `wait`. See [Mini UART](#mini-uart-uart_minih). |
-| A loss of the expander releases its buttons. | The release the backend pushes when the chip stops answering is not a release by the user. Compare `input_gpiox_lost_count()` at the press and at the release. |
+| A loss of the expander ends its held buttons. | The backend pushes `INPUT_LOST`, not `INPUT_RELEASE`, for each held button when the chip stops answering. Act on `INPUT_RELEASE` only. |
 | A held expander button repeats. | With `input_set_repeat()` on, an expander button repeats like any other key. |
 | Timestamps use the system timer. | `t_ms` is `timer_now_ms()`, not `tick_ms()`, so it is valid from IRQ context and before the tick starts. |
 

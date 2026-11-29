@@ -17,7 +17,7 @@
  * A failed read feeds the switch decoder a sample with no line and leaves
  * the buttons alone. INPUT_GPIOX_LOST_READS failed reads in a row make the
  * backend lost: the status changes, the lost count goes up, then each
- * pressed button gets a release. While lost it reads every
+ * pressed button gets INPUT_LOST. While lost it reads every
  * INPUT_GPIOX_RETRY_MS. The first good read makes it active again with
  * every button released and not armed, and the switch needs its full run
  * of equal reads.
@@ -159,7 +159,7 @@ static void go_lost(void)
 
     status = INPUT_GPIOX_LOST;
     lost_count++;
-    push_edges(held, INPUT_RELEASE);
+    push_edges(held, INPUT_LOST);
     input_debounce_init(&deb, deb.stable, deb.active_low);
     armed = 0;
 }
