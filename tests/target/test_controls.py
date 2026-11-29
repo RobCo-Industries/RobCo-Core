@@ -2,6 +2,10 @@
 
 The guest samples on its 100 Hz tick with a 20 ms debounce, as
 examples/input does. Each turn is judged as in test_input_gpio.py.
+The expander tests attach QEMU's pca9554 model at 0x20 and drive its
+lines with harness/pigpiox.py: the mode switch on lines 0 to 4, the
+flashlight on 5 and power on 6. The guest reads the port every 20 ms
+with a 40 ms debounce.
 """
 
 import re
@@ -10,6 +14,7 @@ import time
 from harness import hosttiming
 from harness.boot import boot
 from harness.pigpio import PiGpio, slip
+from harness.pigpiox import PiGpiox, device_args
 # timed() reads the guest's "ticks" command through ticks().
 from test_input_gpio import EVENT_WAIT_S, JITTER_TRIES, judged, settle, ticks, timed  # noqa: F401
 
@@ -129,6 +134,12 @@ def test_controls_four_dials_turn_alone(board, example_image):
         no_exception(vm)
 
 
+def switch0(vm):
+    """The first field of the guest's "state" answer: (status, "switch0=<n>")."""
+    reply = vm.script("state")
+    return reply.status, [line.split()[0] for line in reply.lines]
+
+
 def script_events(vm):
     return [(m["type"], m["code"], int(m["value"]))
             for m in markers(vm, "event") if m["src"] == "script"]
@@ -146,14 +157,14 @@ def test_controls_script_switch(board, example_image):
     """switch <i> <pos> pushes a SWITCH event and keeps the position; dial <i> <n> turns any dial."""
     with boot(example_image("controls"), board, serial2=True) as vm:
         start(vm, "disabled_stuck")
-        assert vm.script("state") == ("ok", ["switch0=-1"]), vm.serial2
+        assert switch0(vm) == ("ok", ["switch0=-1"]), vm.serial2
         assert vm.script("switch 0 2").status == "ok", vm.serial2
         assert wait_script(vm, 1) == [("switch", "0", 2)], vm.serial
-        assert vm.script("state") == ("ok", ["switch0=2"]), vm.serial2
+        assert switch0(vm) == ("ok", ["switch0=2"]), vm.serial2
         assert vm.script("switch 0 2").status == "ok", vm.serial2
         assert wait_script(vm, 2) == [("switch", "0", 2)] * 2, vm.serial
         assert vm.script("switch 0 31").status == "ok", vm.serial2
-        assert vm.script("state") == ("ok", ["switch0=31"]), vm.serial2
+        assert switch0(vm) == ("ok", ["switch0=31"]), vm.serial2
         bad = [("switch", "err bad switch"), ("switch 1 0", "err bad switch"),
                ("switch x 0", "err bad switch"), ("switch 0", "err bad position"),
                ("switch 0 32", "err bad position"), ("switch 0 -1", "err bad position"),
@@ -161,9 +172,216 @@ def test_controls_script_switch(board, example_image):
                ("switch 0 1 2", "err bad position")]
         for line, answer in bad:
             assert vm.script(line) == (answer, []), (line, vm.serial2)
-        assert vm.script("state") == ("ok", ["switch0=31"]), vm.serial2
+        assert switch0(vm) == ("ok", ["switch0=31"]), vm.serial2
         assert wait_script(vm, 3) == [("switch", "0", 2)] * 2 + [("switch", "0", 31)], vm.serial
         assert vm.script("dial 2 +1").status == "ok", vm.serial2
         assert vm.script("dial 3 -2").status == "ok", vm.serial2
         assert totals(vm) == [0, 0, 1, -2], vm.serial2
+        no_exception(vm)
+
+
+SWITCH_LINES = [0, 1, 2, 3, 4]
+XNAMES = {"light": 5, "power": 6}
+NOTHING_S = 0.3
+STATUS_S = 5.0
+
+
+def xpad_events(vm):
+    """Events from the expander: (type, code, value, down), down None for a switch."""
+    return [(m["type"], m["code"], int(m["value"]),
+             int(m["down"]) if "down" in m else None)
+            for m in markers(vm, "event") if m["src"] == "gpiox"]
+
+
+def wait_xpad(vm, n, done):
+    """Waits up to EVENT_WAIT_S until done(expander events since index n) holds."""
+    deadline = time.monotonic() + EVENT_WAIT_S
+    while not done(xpad_events(vm)[n:]) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    return xpad_events(vm)[n:]
+
+
+def nothing_new(vm, n):
+    """Waits NOTHING_S and returns the expander events since index n."""
+    time.sleep(NOTHING_S)
+    return xpad_events(vm)[n:]
+
+
+def state(vm):
+    """The guest's "state" answer as a dict of its fields."""
+    reply = vm.script("state")
+    assert reply.status == "ok" and len(reply.lines) == 1, reply
+    return dict(field.split("=", 1) for field in reply.lines[0].split())
+
+
+def wait_status(vm, status):
+    """Polls "state" until xpad=<status>, at most STATUS_S. Returns (fields, seconds)."""
+    t0 = time.monotonic()
+    while True:
+        st = state(vm)
+        if st["xpad"] == status or time.monotonic() - t0 > STATUS_S:
+            return st, time.monotonic() - t0
+        time.sleep(0.02)
+
+
+def boot_xpad(example_image, board, pos=None, low=(), xpad=True):
+    """Boots the example with the nine GPIO lines high and, with xpad, the expander.
+
+    pos puts the switch at a position and low pulls lines low before the
+    guest starts.
+    """
+    def hook(q):
+        io = PiGpiox(q)
+        if pos is not None:
+            io.select(SWITCH_LINES, pos)
+        for pin in low:
+            io.set(pin, 0)
+
+    extra = {"extra_args": device_args(), "pre_start": hook} if xpad else {}
+    return boot(example_image("controls"), board, serial2=True, qtest=True,
+                gpio_high=ALL_DIAL_PINS + [PUSH], **extra)
+
+
+def xpad_ready(vm, pos=None):
+    """Waits for ev=ready on both ports and returns the ev=xpad marker and the line helper.
+
+    With pos, also waits for the switch event of the start, which the
+    guest prints after ev=ready.
+    """
+    start(vm, "active")
+    xpad = markers(vm, "xpad")
+    assert len(xpad) == 1, vm.serial
+    if pos is not None:
+        assert wait_xpad(vm, 0, lambda e: len(e) >= 1) == [("switch", "0", pos, None)], \
+            vm.serial
+    return xpad[0], PiGpiox(vm, names=XNAMES)
+
+
+def xpad_fields(m):
+    return [m[k] for k in ("i2c", "attach", "start", "status", "switch")]
+
+
+def tap_key(vm, io, name):
+    """Press, wait for the press, release, wait for the release. Returns the events."""
+    n = len(xpad_events(vm))
+    io.press(name)
+    wait_xpad(vm, n, lambda e: ("key", name, 1, 1) in e)
+    io.release(name)
+    return wait_xpad(vm, n, lambda e: ("key", name, 0, 0) in e)
+
+
+def test_controls_xpad_position_at_start(board, example_image):
+    """The switch position set before power-on is known when the backend starts."""
+    with boot_xpad(example_image, board, pos=3) as vm:
+        xpad, _ = xpad_ready(vm)
+        assert xpad_fields(xpad) == ["0", "0", "0", "active", "3"], vm.serial
+        assert nothing_new(vm, 0) == [("switch", "0", 3, None)], vm.serial
+        no_exception(vm)
+
+
+def test_controls_xpad_switch_moves(board, example_image):
+    """A new position gives one event; no line, two lines and the same position give none."""
+    with boot_xpad(example_image, board, pos=0) as vm:
+        _, io = xpad_ready(vm, 0)
+        n = len(xpad_events(vm))
+        io.select(SWITCH_LINES, 2)
+        assert wait_xpad(vm, n, lambda e: len(e) >= 1) == [("switch", "0", 2, None)], vm.serial
+        assert nothing_new(vm, n + 1) == [], vm.serial
+        assert state(vm)["switch0"] == "2"
+        io.select(SWITCH_LINES, None)
+        assert nothing_new(vm, n + 1) == [], vm.serial
+        assert state(vm)["switch0"] == "2"
+        io.set(1, 0)
+        io.set(3, 0)
+        assert nothing_new(vm, n + 1) == [], vm.serial
+        io.select(SWITCH_LINES, 2)
+        assert nothing_new(vm, n + 1) == [], vm.serial
+        io.select(SWITCH_LINES, 4)
+        assert wait_xpad(vm, n + 1, lambda e: len(e) >= 1) == [("switch", "0", 4, None)], \
+            vm.serial
+        assert nothing_new(vm, n + 2) == [], vm.serial
+        no_exception(vm)
+
+
+def test_controls_xpad_buttons(board, example_image):
+    """The flashlight and power buttons give a press and a release each."""
+    with boot_xpad(example_image, board, pos=0) as vm:
+        _, io = xpad_ready(vm, 0)
+        for name in ("light", "power"):
+            n = len(xpad_events(vm))
+            tap_key(vm, io, name)
+            assert nothing_new(vm, n) == [("key", name, 1, 1), ("key", name, 0, 0)], vm.serial
+        no_exception(vm)
+
+
+def test_controls_xpad_button_low_at_start(board, example_image):
+    """A button held at power-on gives no press until its line has read open once."""
+    with boot_xpad(example_image, board, pos=0, low=[XNAMES["power"]]) as vm:
+        _, io = xpad_ready(vm, 0)
+        n = len(xpad_events(vm))
+        assert nothing_new(vm, n) == [], vm.serial
+        io.release("power")
+        time.sleep(0.2)
+        assert xpad_events(vm)[n:] == [], vm.serial
+        tap_key(vm, io, "power")
+        assert nothing_new(vm, n) == [("key", "power", 1, 1), ("key", "power", 0, 0)], \
+            vm.serial
+        no_exception(vm)
+
+
+def test_controls_xpad_absent(board, example_image):
+    """No expander: the start fails cleanly and the dials still work."""
+    with boot_xpad(example_image, board, xpad=False) as vm:
+        xpad, io = xpad_ready(vm)
+        assert xpad_fields(xpad) == ["0", "-32", "-8", "absent", "-1"], vm.serial
+        st = state(vm)
+        assert (st["xpad"], st["lost"]) == ("absent", "0"), st
+        gpio = PiGpio(vm, vm.qmp.machine)
+        got, ev = turn(vm, gpio, 0, 1)
+        assert (got, ev) == ([1, 0, 0, 0], [("dial", "0", 1)]), vm.serial
+        assert xpad_events(vm) == [], vm.serial
+        no_exception(vm)
+
+
+def test_controls_xpad_lost_and_back(board, example_image):
+    """The chip stops answering, then answers again.
+
+    QEMU's model cannot go silent, so the guest detaches the chip with
+    "xdetach": every read then fails with GPIOX_ERR_DETACHED where a dead
+    chip gives GPIOX_ERR_BUS. The backend treats every failed read alike,
+    and the host test covers the bus error. "xattach" attaches it again.
+    """
+    with boot_xpad(example_image, board, pos=0) as vm:
+        _, io = xpad_ready(vm, 0)
+        n = len(xpad_events(vm))
+        io.press("light")
+        wait_xpad(vm, n, lambda e: ("key", "light", 1, 1) in e)
+        n = len(xpad_events(vm))
+
+        assert vm.script("xdetach") == ("ok", ["rc=0"]), vm.serial2
+        st, lost_s = wait_status(vm, "lost")
+        print(f"xpad=lost after {lost_s:.3f} s")
+        assert (st["xpad"], st["lost"], st["switch0"]) == ("lost", "1", "0"), st
+        # The event line may still be on its way when "state" answers.
+        wait_xpad(vm, n, lambda e: len(e) >= 1)
+        assert nothing_new(vm, n) == [("key", "light", 0, 0)], vm.serial
+        n = len(xpad_events(vm))
+
+        io.select(SWITCH_LINES, 3)
+        io.press("light")
+        assert nothing_new(vm, n) == [], vm.serial
+
+        assert vm.script("xattach") == ("ok", ["rc=0"]), vm.serial2
+        st, back_s = wait_status(vm, "active")
+        print(f"xpad=active after {back_s:.3f} s")
+        assert st["xpad"] == "active", st
+        wait_xpad(vm, n, lambda e: len(e) >= 1)
+        assert nothing_new(vm, n) == [("switch", "0", 3, None)], vm.serial
+        n = len(xpad_events(vm))
+
+        io.release("light")
+        time.sleep(0.2)
+        tap_key(vm, io, "light")
+        assert nothing_new(vm, n) == [("key", "light", 1, 1), ("key", "light", 0, 0)], \
+            vm.serial
         no_exception(vm)

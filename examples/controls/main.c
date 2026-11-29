@@ -1,6 +1,8 @@
 #include <stdint.h>
 
 #include <robco/gpio.h>
+#include <robco/gpiox.h>
+#include <robco/i2c.h>
 #include <robco/input.h>
 #include <robco/irq.h>
 #include <robco/klibc.h>
@@ -29,6 +31,7 @@ static const char *source_name(unsigned src)
     case INPUT_SRC_GPIO:   return "gpio";
     case INPUT_SRC_SERIAL: return "serial";
     case INPUT_SRC_SCRIPT: return "script";
+    case INPUT_SRC_GPIOX:  return "gpiox";
     default:               return "unknown";
     }
 }
@@ -91,7 +94,10 @@ static void tick_timing(void)
  * "dial0=<n> dial1=<n> dial2=<n> dial3=<n> dropped=<n>". "ticks" answers
  * "count=<n> missed=<n> maxgap=<us> jitter=<us>": tick_count(),
  * tick_missed() and the tick timing above since the last "ticks".
- * "state" answers "switch0=<n>", -1 while no position is known.
+ * "state" answers "switch0=<n> xpad=<status> lost=<n>": the switch
+ * position, -1 while none is known, the expander backend's status and
+ * its lost count. "xdetach" and "xattach" detach and attach the
+ * expander, so a test can make every read fail; each answers "rc=<n>".
  * Unknown commands answer err.
  */
 static int script_command(int argc, char *argv[], input_script_reply_t *reply, void *ctx)
@@ -108,7 +114,18 @@ static int script_command(int argc, char *argv[], input_script_reply_t *reply, v
         return 0;
     }
     if (k_strcmp(argv[0], "state") == 0) {
-        k_snprintf(line, sizeof(line), "switch0=%d", input_switch_pos(0));
+        k_snprintf(line, sizeof(line), "switch0=%d xpad=%s lost=%u", input_switch_pos(0),
+                   input_gpiox_status_name(input_gpiox_status()), input_gpiox_lost_count());
+        reply->write(line);
+        return 0;
+    }
+    if (k_strcmp(argv[0], "xdetach") == 0) {
+        k_snprintf(line, sizeof(line), "rc=%d", gpiox_detach(0));
+        reply->write(line);
+        return 0;
+    }
+    if (k_strcmp(argv[0], "xattach") == 0) {
+        k_snprintf(line, sizeof(line), "rc=%d", gpiox_attach(0, CONTROLS_XPAD_ADDR));
         reply->write(line);
         return 0;
     }
@@ -127,7 +144,7 @@ static int script_command(int argc, char *argv[], input_script_reply_t *reply, v
 void robco_main(void)
 {
     input_event_t ev;
-    int mini, gpio, script;
+    int mini, gpio, script, i2c, attach, xstart;
     int dial[4];
 
     uart_init(115200);
@@ -146,6 +163,13 @@ void robco_main(void)
     dial[2] = input_gpio_add_dial(CONTROLS_PIN_TUNE_A, CONTROLS_PIN_TUNE_B, INPUT_GPIO_NO_PIN, 4);
     dial[3] = input_gpio_add_dial(CONTROLS_PIN_VOL_A, CONTROLS_PIN_VOL_B, INPUT_GPIO_NO_PIN, 4);
     gpio = input_gpio_start(TICK_HZ, DEBOUNCE_MS);
+    /* The expander: every call is made, also when the attach failed. */
+    i2c = i2c_init(100000);
+    attach = gpiox_attach(0, CONTROLS_XPAD_ADDR);
+    input_gpiox_add_switch(CONTROLS_XPIN_MODE, CONTROLS_MODE_POSITIONS);
+    input_gpiox_add_button(CONTROLS_XPIN_LIGHT, INPUT_KEY_LIGHT);
+    input_gpiox_add_button(CONTROLS_XPIN_POWER, INPUT_KEY_POWER);
+    xstart = input_gpiox_start(0, 20, 40);
     script = input_script_start();
     input_script_set_handler(script_command, 0);
     k_printf("@RC stage=controls ev=init mini=%d dial0=%d dial1=%d dial2=%d dial3=%d gpio=%d "
@@ -157,6 +181,9 @@ void robco_main(void)
     }
     k_printf("@RC stage=controls ev=gpio status=%s\n",
              input_gpio_status_name(input_gpio_status()));
+    k_printf("@RC stage=controls ev=xpad i2c=%d attach=%d start=%d status=%s switch=%d\n",
+             i2c, attach, xstart, input_gpiox_status_name(input_gpiox_status()),
+             input_switch_pos(0));
     k_printf("@RC stage=controls ev=ready\n");
     uart_mini_puts("ready\n");
 

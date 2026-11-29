@@ -153,7 +153,9 @@ temporary directory outside the repository and builds it there.
   qtest, and needs the `ticks` command of `examples/input`.
   `test_controls.py` drives the four dials and the push of
   `examples/controls` the same way, with that example's `ticks` command,
-  and drives its switch and dials through the script channel.
+  and drives its switch and dials through the script channel. It also
+  attaches a `pca9554` model at `0x20` and drives the mode switch and
+  the two buttons on its lines through `harness/pigpiox.py`.
   `test_rtc.py` attaches QEMU's `ds1338` model at I2C address `0x68`.
   `test_gpiox.py` attaches two `pca9554` models at `0x20` and `0x21`.
   `test_spi.py` attaches a `w25q32` SPI flash. `demo` and `chain1` also

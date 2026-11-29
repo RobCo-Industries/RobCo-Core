@@ -32,4 +32,15 @@
 #define CONTROLS_PIN_VOL_A      22      /* dial 3 */
 #define CONTROLS_PIN_VOL_B      26
 
+/*
+ * The PCA9554 rows of the same table: the expander's I2C address, the
+ * first of the five mode switch lines and the two buttons. Each line
+ * reads 0 while its contact is closed.
+ */
+#define CONTROLS_XPAD_ADDR      0x20
+#define CONTROLS_XPIN_MODE      0       /* lines 0 to 4 */
+#define CONTROLS_MODE_POSITIONS 5
+#define CONTROLS_XPIN_LIGHT     5
+#define CONTROLS_XPIN_POWER     6
+
 #endif
