@@ -1,12 +1,20 @@
 # Pip-OS ABI
 
-This is the contract between Pip-OS and the code it runs: the Deitrix ROM and holotapes. The ABI version is 1.6, `abi_version = 0x00010006` in the image header.
+This is the contract between Pip-OS and the code it runs: the Deitrix ROM and holotapes. The ABI version is 2.0, `abi_version = 0x00020000` in the image header.
 
-Version rule: a new call or a new button number raises the minor version, because an image may rely on it. A change to a stable row raises the major version. The loader checks only the major, so an image built for 1.6 also runs on a 1.0 to 1.5 Pip-OS. There, a call added in 1.1 returns `-PIP_ENOSYS` on 1.0. An image built for 1.2 never receives button 6 on a 1.0 or 1.1 Pip-OS, and bit 6 of `read_buttons` stays 0. An image reads the version it runs on in `pipos_startup_t.abi_version`. Version 1.1 adds `sample_queue`. Version 1.2 adds button 6, Back. Version 1.3 adds `hw_flags` to `sys_info`. A Pip-OS before 1.3 writes 0 there, so an image that reads `hw_flags` first checks that `abi_version` in `sys_info` or in `pipos_startup_t` is at least `0x00010003`. Version 1.4 adds removable holotapes: `PIP_HW_TAPE`, the `flags` field of `pip_holo_info_t`, the `PIP_EV_TAPE` event and the `holo_eject_event` mask. See [Holotapes](#holotapes). Version 1.5 adds `sample_rate` and the `PIP_HW_AUDIO_MID` flag. See [Sample rate](#sample-rate) and [Rest level](#rest-level). Version 1.6 adds the sound kinds and their levels, with the calls `sound_kind`, `sound_level` and `sound_store`. It also changes what `volume` does for a holotape. The `volume` row is draft, so a minor version may change it. See [Sound kinds and levels](#sound-kinds-and-levels).
+Pip-OS does not implement 2.0 yet. It implements every version up to 1.6 and reports ABI 1.6. The [change table](#changes) says what it does until then.
+
+Version rule: a new call, a new button number or a new dial number raises the minor version, because an image may rely on it. A change to a stable row raises the major version. The loader checks only the major. So an image runs on every Pip-OS of its own major and on no other. A Pip-OS of major 2 refuses an image built for 1.x, and a Pip-OS of major 1 refuses an image built for 2.x. The refusal is step 5 of the [validation](./IMAGE_FORMAT.md#validation), `RIMG_E_ABI`. See [Major 1 and major 2](#major-1-and-major-2). An image reads the version it runs on in `pipos_startup_t.abi_version`.
+
+Version 2.0 changes the input contract, because the control layout of the device changed. One dial and seven buttons leave. A mode selector with five positions, three endless knobs, a volume wheel, a flashlight button and a power button take their place. `read_buttons`, `read_dial` and the button numbers were stable rows, so the change is a major version. Version 2.0 adds the call `read_mode`, the events `PIP_EV_MODE` and `PIP_EV_SYSTEM`, the flag `PIP_HW_CONTROLS` and the error code `PIP_ECANCELED`. Pip-OS handles the volume wheel, the flashlight button and the power button itself, and a new position of the mode selector ends a holotape. See [Input](#input) and [System controls](#system-controls). Outside those rows, version 2.0 holds every call, field, flag and event of 1.0 to 1.6 as it was.
+
+The history of major 1: within it, an image built for 1.6 also runs on a 1.0 to 1.5 Pip-OS. There, a call added in 1.1 returns `-PIP_ENOSYS` on 1.0. Version 1.1 adds `sample_queue`. Version 1.2 adds button 6, Back, which 2.0 removes. Version 1.3 adds `hw_flags` to `sys_info`. A Pip-OS before 1.3 writes 0 there, so an image that reads `hw_flags` first checks that `abi_version` in `sys_info` or in `pipos_startup_t` is at least `0x00010003`. Version 1.4 adds removable holotapes: `PIP_HW_TAPE`, the `flags` field of `pip_holo_info_t`, the `PIP_EV_TAPE` event and the `holo_eject_event` mask. See [Holotapes](#holotapes). Version 1.5 adds `sample_rate` and the `PIP_HW_AUDIO_MID` flag. See [Sample rate](#sample-rate) and [Rest level](#rest-level). Version 1.6 adds the sound kinds and their levels, with the calls `sound_kind`, `sound_level` and `sound_store`. It also changes what `volume` does for a holotape. The `volume` row is draft, so a minor version may change it. See [Sound kinds and levels](#sound-kinds-and-levels).
+
+This document keeps that history where it says "since ABI 1.x", "from ABI 1.x" or "before 1.x". No Pip-OS of major 2 is older than 2.0. So an image built for 2.0 never meets a Pip-OS without those parts: every call of this document exists there, and a test such as `abi_version >= 0x00010005` is always true.
 
 An image ignores an event type and a flag bit it does not know. A field the spec marks as reserved may carry a value in a later minor version.
 
-Rows marked "draft" in a status column may change before 1.0 is frozen. Rows marked "stable" will not change within major version 1.
+Rows marked "draft" in a status column may change in a minor version. Rows marked "stable" will not change within major version 2. What 2.0 adds or changes is draft: the rows `0x10`, `0x11` and `0x14`, every rule of [Input](#input) and [System controls](#system-controls), `PIP_HW_CONTROLS` and `PIP_ECANCELED`. Two things prove them. Pip-OS implements 2.0 and its conformance ROM passes its input checks. Then a test on a real board, wired as [Pip-Boy controls](./BOARD_SUPPORT.md#pip-boy-controls) says, shows each control doing what this document says, and [HARDWARE_VALIDATION.md](../HARDWARE_VALIDATION.md) records it. After that the rows become stable.
 
 ## Entry state
 
@@ -91,7 +99,10 @@ Pip-OS writes the struct and the exit trampoline at the bottom of the image's st
 #define PIP_ENOEXEC   40   /* holotape failed validation */
 #define PIP_ENODEV    41   /* hardware not present or removed */
 #define PIP_ETIMEDOUT 42   /* wait timed out */
+#define PIP_ECANCELED 43   /* the mode selector ended the holotape, since ABI 2.0 */
 ```
+
+`PIP_ECANCELED` is new in ABI 2.0 and draft. Only `holo_launch` and `holo_last_status` return it. See [The mode selector and holotapes](#the-mode-selector-and-holotapes).
 
 ## Syscall table
 
@@ -114,10 +125,11 @@ Numbers 0x01 to 0x04, 0x10, 0x11, 0x20, 0x21, 0x30, 0x40, 0x41, 0x50 and 0x51 ke
 | `0x0D` | `text_metrics` | `const char *text, uint32 scale` | `(width << 16) \| height` | draft |
 | `0x0E` | `present` | none | 0, or `-PIP_ENODEV`. Copies the back buffer to the display. | draft |
 | `0x0F` | `set_font` | `uint32 font_id` | 0, or `-PIP_EINVAL` | draft |
-| `0x10` | `read_buttons` | none | Bit mask of pressed buttons | stable |
-| `0x11` | `read_dial` | none | Dial position, 0 to 359 | stable |
+| `0x10` | `read_buttons` | none | Bit mask of the buttons that are down. Bit 0 is the list push, `PIP_BTN_PUSH`. Bits 1 to 31 are 0. Never an error. | draft |
+| `0x11` | `read_dial` | `uint32 dial`, a `PIP_DIAL_*` value, 0 to 2 | Position of that dial, 0 to 359, or `-PIP_EINVAL` for a dial above 2 | draft |
 | `0x12` | `poll_event` | `pip_event_t *out` | 1 if an event was read, 0 if none | draft |
 | `0x13` | `wait_event` | `pip_event_t *out, uint32 timeout_ms` | 1, or `-PIP_ETIMEDOUT` | draft |
+| `0x14` | `read_mode` | none | Position of the mode selector, a `PIP_MODE_*` value, 0 to 4, or `-PIP_ENODEV` while Pip-OS knows no position. Since ABI 2.0. | draft |
 | `0x20` | `tone` | `uint32 freq_hz, uint32 duration_ms` | 0 | stable |
 | `0x21` | `sample` | `const uint8 *data, uint32 length` | 0. 8-bit unsigned, at the rate set by `sample_rate`, 8000 Hz unless set. | stable |
 | `0x22` | `audio_stop` | none | 0 | draft |
@@ -151,13 +163,13 @@ Numbers 0x01 to 0x04, 0x10, 0x11, 0x20, 0x21, 0x30, 0x40, 0x41, 0x50 and 0x51 ke
 | `0x56` | `file_close` | `int32 handle` | 0 | draft |
 | `0x57` | `dir_list` | `const char *path, pip_dirent_t *out, uint32 max, uint32 start` | Entries written | draft |
 | `0x60` | `holo_enumerate` | `pip_holo_info_t *out, uint32 max` | Entries written | draft |
-| `0x61` | `holo_launch` | `const char *name, const char *args` | Holotape exit status, 0 to 255. `-PIP_ENODEV` when the slot card was pulled while the tape ran. ROM only. | draft |
+| `0x61` | `holo_launch` | `const char *name, const char *args` | Holotape exit status, 0 to 255. `-PIP_ENODEV` when the slot card was pulled while the tape ran. From ABI 2.0, `-PIP_ECANCELED` when the mode selector ended the tape. ROM only. | draft |
 | `0x62` | `holo_last_status` | none | Result of the last `holo_launch`, or `-PIP_ENOENT` | draft |
 | `0x63` | `holo_eject_event` | none | Mask of `PIP_HOLO_EV_*` bits since the caller's last call, 0 for nothing. Clears the mask. 1 meant insert or remove before 1.4, and Pip-OS always returned 0. | draft |
 
 The existing Pip-OS calls `read_save` and `write_save` took a byte offset. They now take a save name, so their argument lists are draft.
 
-Buttons for `read_buttons`: bit 0 up, 1 down, 2 left, 3 right, 4 select, 5 dial press, 6 back. Button 6 was added in ABI 1.2. Sensors for `read_sensor`: 0 RTC, 1 battery, 2 geiger, 3 GPS, 4 accelerometer, 5 temperature, 6 heart rate. These values come from Pip-OS and are stable.
+Buttons for `read_buttons`: bit 0 is the list push, `PIP_BTN_PUSH`. ABI 2.0 has no other button. Up to 1.6 the bits were 0 up, 1 down, 2 left, 3 right, 4 select, 5 dial press and 6 back, see [Input up to 1.6](#input-up-to-16). Sensors for `read_sensor`: 0 RTC, 1 battery, 2 geiger, 3 GPS, 4 accelerometer, 5 temperature, 6 heart rate. The sensor values come from Pip-OS and are stable.
 
 Holotapes cannot call `holo_launch`, `power` or `set_time`. They get `-PIP_EPERM`. From ABI 1.6 they get it from `sound_store` too, from a `sound_level` that sets a level, and from `sound_kind` for two of the four kinds. See [The three calls](#the-three-calls).
 
@@ -249,11 +261,140 @@ A row of `blit_1bpp` is `(w + 7) / 8` bytes. A row of `blit_rgb` is `4 * w` byte
 
 ## Input
 
-`read_buttons` returns the buttons that are down now, as a mask of bits 0 to 6. The buttons are up, down, left, right, select, dial press and back. Back sends press, release and repeat events like the others. It stays right after a queue overflow.
+ABI 2.0 follows the control layout of the device. It has seven controls. An image handles three of them. Pip-OS handles the four others itself and tells the image what it did.
 
-`read_dial` returns the dial position in degrees, 0 to 359. One detent of the dial is 15 degrees. The position comes from a running total of detents since boot, so it does not depend on the event queue. It counts turns whose events were dropped and turns made while no image runs. An image start or end does not reset it.
+| Control | Part | Handled by | What an image gets |
+|---|---|---|---|
+| Mode selector | A switch with five positions | Pip-OS, which keeps the position | `read_mode` and `PIP_EV_MODE` |
+| List knob | An endless knob with a push | The image | `read_dial` and `PIP_EV_DIAL` with `PIP_DIAL_LIST`. For the push, `read_buttons` and `PIP_EV_BUTTON` with `PIP_BTN_PUSH`. |
+| Submenu wheel | An endless wheel | The image | `read_dial` and `PIP_EV_DIAL` with `PIP_DIAL_SUB` |
+| Radio tuner | An endless knob | The image | `read_dial` and `PIP_EV_DIAL` with `PIP_DIAL_TUNE` |
+| Volume wheel | An endless wheel | Pip-OS, which moves the master level | `PIP_EV_SYSTEM` with `PIP_SYSEV_MASTER` |
+| Flashlight button | A button | Pip-OS, which turns the screen white and back | `PIP_EV_SYSTEM` with `PIP_SYSEV_SCREEN` |
+| Power button | A button | Pip-OS, which turns the screen off and on, and halts after a long hold | `PIP_EV_SYSTEM` with `PIP_SYSEV_SCREEN`. Nothing for the halt. |
 
-Events come from a queue of 32. When the queue is full, the oldest event is dropped. The queue is emptied when an image starts and when it ends. Every input call takes new input first, so an image that only polls still sees events. `poll_event` checks its `out` pointer before it looks at the queue, so a bad pointer returns `-PIP_EFAULT` even when no event waits.
+[BOARD_SUPPORT.md](./BOARD_SUPPORT.md#pip-boy-controls) has the pin of each control. [System controls](#system-controls) has the rules of the four controls that Pip-OS handles.
+
+Pip-OS does not implement this section and the next one yet. It implements the input of 1.6, see [Input up to 1.6](#input-up-to-16).
+
+```c
+/* Buttons: the bit of read_buttons and the code of PIP_EV_BUTTON */
+#define PIP_BTN_PUSH         0     /* the push of the list knob */
+#define PIP_BTN_COUNT        1
+
+/* Dials: the argument of read_dial and the code of PIP_EV_DIAL */
+#define PIP_DIAL_LIST        0     /* the list knob */
+#define PIP_DIAL_SUB         1     /* the submenu wheel */
+#define PIP_DIAL_TUNE        2     /* the radio tuner */
+#define PIP_DIAL_COUNT       3
+#define PIP_DIAL_MAX         359   /* read_dial: 0 to 359 degrees */
+#define PIP_DIAL_DETENT_DEG  15    /* one detent */
+
+/* Positions of the mode selector: read_mode and the value of PIP_EV_MODE */
+#define PIP_MODE_STAT        0
+#define PIP_MODE_INV         1
+#define PIP_MODE_DATA        2
+#define PIP_MODE_MAP         3
+#define PIP_MODE_RADIO       4
+#define PIP_MODE_COUNT       5
+
+/* Event types */
+#define PIP_EV_BUTTON        1
+#define PIP_EV_DIAL          2
+#define PIP_EV_TAPE          3     /* holotape slot change, since ABI 1.4 */
+#define PIP_EV_MODE          4     /* new position of the mode selector, since ABI 2.0 */
+#define PIP_EV_SYSTEM        5     /* something Pip-OS did for a control, since ABI 2.0 */
+
+/* Values of PIP_EV_BUTTON */
+#define PIP_EV_RELEASE       0
+#define PIP_EV_PRESS         1
+#define PIP_EV_LONG          2     /* since ABI 2.0. Up to 1.6 the value 2 was the repeat. */
+#define PIP_EV_CLICK         3     /* since ABI 2.0 */
+
+/* Codes of PIP_EV_SYSTEM */
+#define PIP_SYSEV_SCREEN     0     /* value: the new screen state */
+#define PIP_SYSEV_MASTER     1     /* value: the new master level, 0 to 100 */
+
+/* Screen states: the value of a PIP_SYSEV_SCREEN event */
+#define PIP_SCREEN_OFF       0
+#define PIP_SCREEN_ON        1
+#define PIP_SCREEN_LIGHT     2
+
+/* Times and steps. PIPOS.CFG can replace the first three, so an image never assumes them. */
+#define PIP_LONG_PUSH_MS     600   /* built-in hold time of PIP_EV_LONG */
+#define PIP_POWER_HOLD_MS    3000  /* built-in hold time of the power button's halt */
+#define PIP_VOLUME_STEP      5     /* built-in change of the master per detent of the volume wheel */
+#define PIP_MODE_EXIT_MS     1000  /* Pip-OS ends a holotape that still runs this long after a new position */
+#define PIP_EVENT_QUEUE      32    /* events the queue holds */
+```
+
+Pip-OS also takes every control from its serial console and its script channel, for development and tests. Which key or command stands for which control is Pip-OS's own matter and not part of this contract. Such an input acts as the control it stands for, by every rule of this document.
+
+### Buttons
+
+`read_buttons` returns the buttons that are down now, as a bit mask. It takes no argument and never returns an error.
+
+| Bit | Name | Button |
+|---|---|---|
+| 0 | `PIP_BTN_PUSH` | The push of the list knob |
+| 1 to 31 | | No button. Always 0. |
+
+The mask comes from the held state of the push, not from the event queue. So it stays right after a queue overflow.
+
+The flashlight button and the power button are not buttons of this call. They never show in the mask, and they never send a `PIP_EV_BUTTON` event.
+
+### Dials
+
+`read_dial` takes the number of a dial and returns its position in degrees.
+
+| `dial` | Name | Knob | Return |
+|---|---|---|---|
+| 0 | `PIP_DIAL_LIST` | The list knob | Position, 0 to 359 |
+| 1 | `PIP_DIAL_SUB` | The submenu wheel | Position, 0 to 359 |
+| 2 | `PIP_DIAL_TUNE` | The radio tuner | Position, 0 to 359 |
+| 3 or more | | No such dial | `-PIP_EINVAL` |
+
+One detent is 15 degrees, so a position is a multiple of 15 and a full turn is 24 detents. A clockwise detent adds 15, and 345 is followed by 0. Each dial has its own position, and each starts at 0 at boot.
+
+A position comes from a running total of that dial's detents since boot, so it does not depend on the event queue. It counts turns whose events were dropped and turns made while no image runs. An image start or end does not reset it.
+
+The volume wheel is not a dial of this call. `read_dial(3)` returns `-PIP_EINVAL`, and no value of `dial` reads the wheel. An image reads the master level instead, see [The volume wheel](#the-volume-wheel).
+
+Positive detents are clockwise. An image reads them this way, so that every image turns the same way:
+
+| Dial | What a clockwise detent does |
+|---|---|
+| `PIP_DIAL_LIST` | Moves to the next row of a list, or makes a value larger |
+| `PIP_DIAL_SUB` | Moves to the next sub-page |
+| `PIP_DIAL_TUNE` | Moves to a higher frequency |
+
+### Mode selector
+
+The mode selector is a switch with five positions. The device names them STAT, INV, DATA, MAP and RADIO. A ROM uses the position as its tab. What an image shows in a position is its own choice.
+
+Pip-OS keeps one position. It takes a new one only once the selector has settled in it. [BOARD_SUPPORT.md](./BOARD_SUPPORT.md#pip-boy-controls) says how it reads the lines. `read_mode` returns the position Pip-OS keeps. It takes no argument.
+
+| Case | `read_mode` returns | `PIP_EV_MODE` |
+|---|---|---|
+| The selector rests in a position | That position: `PIP_MODE_STAT` 0, `PIP_MODE_INV` 1, `PIP_MODE_DATA` 2, `PIP_MODE_MAP` 3 or `PIP_MODE_RADIO` 4 | One event when Pip-OS takes the position, if it differs from the one it kept |
+| The selector is between two positions | The position Pip-OS kept | None |
+| The selector reports no position where it rests: a broken line, a broken common wire or two lines at once | The position Pip-OS kept | None |
+| Pip-OS took no position since boot, with `PIP_HW_CONTROLS` set: the selector has reported none so far | `-PIP_ENODEV` | None. The first position Pip-OS takes later sends one event. |
+| No expander, `PIP_HW_CONTROLS` clear, and no position set from the serial console or the script channel | `-PIP_ENODEV` | None |
+| The expander stops answering while Pip-OS runs | The position Pip-OS kept | None |
+| The serial console or the script channel sets a position | That position, as if the selector had reported it. It stays until the selector or another such input gives a new one. | One event, if it differs from the one Pip-OS kept |
+
+- `-PIP_ENODEV` is the only error of `read_mode`. It comes only while Pip-OS has taken no position since boot. Once Pip-OS has taken one, `read_mode` returns a position until power-off.
+- Pip-OS reads the selector before it starts the ROM. When the selector rests in a position at power-on, the first `read_mode` of the ROM returns it.
+- The position belongs to the device. An image start or end does not change it.
+- `PIP_EV_MODE` has `code` 0 and the new position as `value`, 0 to 4. The queue can drop it, and the queue is emptied at an image start and end. So the event is a hint and `read_mode` is the truth.
+- A fast sweep over several positions sends an event only for the positions the selector settled in, often the last one alone. An image that gets `PIP_EV_MODE` may call `read_mode` and use that value.
+- A ROM that gets `-PIP_ENODEV` picks a position itself, such as the last one it saved. With `PIP_HW_CONTROLS` clear the device has no selector. With the bit set, the selector gave no position yet, and the ROM may say so.
+- A new position also ends a holotape, see [The mode selector and holotapes](#the-mode-selector-and-holotapes).
+
+### Events
+
+Events come from a queue of 32, `PIP_EVENT_QUEUE`. When the queue is full, the oldest event is dropped. The queue is emptied when an image starts and when it ends. Every input call takes new input first, so an image that only polls still sees events. `read_mode` is an input call too. `poll_event` checks its `out` pointer before it looks at the queue, so a bad pointer returns `-PIP_EFAULT` even when no event waits.
 
 ```c
 typedef struct __attribute__((packed)) pip_event {
@@ -264,25 +405,222 @@ typedef struct __attribute__((packed)) pip_event {
 } pip_event_t;          /* 16 bytes */
 ```
 
+The struct is the one of 1.6. ABI 2.0 changes what `code` and `value` hold.
+
 | `type` | Name | `code` | `value` |
 |---|---|---|---|
-| 1 | `PIP_EV_BUTTON` | Button number 0 to 6, the bit position from `read_buttons` | 1 press, 0 release, 2 repeat while held |
-| 2 | `PIP_EV_DIAL` | 0 | Signed detents. Positive is clockwise. |
+| 1 | `PIP_EV_BUTTON` | `PIP_BTN_PUSH`, 0. No other button exists. | `PIP_EV_RELEASE` 0, `PIP_EV_PRESS` 1, `PIP_EV_LONG` 2 or `PIP_EV_CLICK` 3. See [The list push](#the-list-push). |
+| 2 | `PIP_EV_DIAL` | The dial: `PIP_DIAL_LIST` 0, `PIP_DIAL_SUB` 1 or `PIP_DIAL_TUNE` 2 | Signed detents, never 0. Positive is clockwise. One event may carry several detents. |
 | 3 | `PIP_EV_TAPE` | 0 | `PIP_HOLO_EV_*` bits for one change of the holotape slot, a read error on a mounted card included. Since ABI 1.4. See [Holotapes](#holotapes). |
+| 4 | `PIP_EV_MODE` | 0 | The new position of the mode selector, 0 to 4. Since ABI 2.0. See [Mode selector](#mode-selector). |
+| 5 | `PIP_EV_SYSTEM` | `PIP_SYSEV_SCREEN`, 0 | The new screen state: `PIP_SCREEN_OFF` 0, `PIP_SCREEN_ON` 1 or `PIP_SCREEN_LIGHT` 2. Since ABI 2.0. See [Screen states](#screen-states). |
+| 5 | `PIP_EV_SYSTEM` | `PIP_SYSEV_MASTER`, 1 | The new master level, 0 to 100. Since ABI 2.0. See [The volume wheel](#the-volume-wheel). |
 
-```c
-#define PIP_EV_BUTTON  1
-#define PIP_EV_DIAL    2
-#define PIP_EV_TAPE    3   /* holotape slot change, since ABI 1.4 */
-```
+An image ignores an event whose `type` it does not know. It also ignores a `PIP_EV_SYSTEM` event whose `code` it does not know. A later minor version may add either.
 
-An image ignores an event whose `type` it does not know.
+A turn of the volume wheel never sends `PIP_EV_DIAL`. The flashlight button and the power button never send `PIP_EV_BUTTON`.
 
-`time_ms` is the `ticks_ms` time when Pip-OS registered the event. GPIO buttons and the dial are sampled every 10 ms, so their stamp comes within about 10 ms of the change, after the 20 ms button debounce. Input from the serial console or the script channel is stamped when Pip-OS reads it, which can be later than the key press. It is never later than the `ticks_ms` value an image reads after it gets the event. Stamps follow `ticks_ms`, so they wrap when it wraps. Between wraps, stamps of successive events never go backwards. Compare stamps the way the `ticks_ms` row of the syscall table says to compare `ticks_ms` values.
-
-A held button repeats. The first event with `value` 2 comes 500 ms after the press, then one every 100 ms until the release. Only the last button pressed repeats. Repeats follow a fixed schedule from the press. After a stall the schedule restarts from the current time instead of sending a burst. Repeat events count toward the 32.
+`time_ms` is the `ticks_ms` time when Pip-OS registered the event. The list push and the four encoders are sampled every 10 ms, so the stamp of a press, a release or a turn comes within about 10 ms of the change, after the 20 ms debounce of the push. The mode selector and the two buttons are read through the expander, every 20 ms while Pip-OS does its [control work](#control-work), so their stamp can come later. Input from the serial console or the script channel is stamped when Pip-OS reads it, which can be later than the key press. It is never later than the `ticks_ms` value an image reads after it gets the event. Stamps follow `ticks_ms`, so they wrap when it wraps. Between wraps, stamps of successive events never go backwards. Compare stamps the way the `ticks_ms` row of the syscall table says to compare `ticks_ms` values.
 
 `wait_event` blocks until an event arrives or `timeout_ms` passes. A timeout of 0 does not block. `0xFFFFFFFF` waits forever. Any other value above `0x7FFFFFFF` returns `-PIP_ERANGE`. It checks `timeout_ms`, then `out`, before it waits. It returns `-PIP_ETIMEDOUT` only when the queue is empty at the deadline, and then writes nothing. An event that arrives just after the deadline is returned.
+
+### The list push
+
+Pip-OS times the push of the list knob. An image keeps no timer for it. Every press ends as one of two things: a click or a long push.
+
+| Rule | Detail |
+|---|---|
+| `PIP_EV_PRESS` | Sent when the push goes down, after the 20 ms debounce |
+| The hold time | 600 ms, `PIP_LONG_PUSH_MS`, unless `PIPOS.CFG` sets `[input] long_push_ms`. See [Control settings](#control-settings). |
+| `PIP_EV_LONG` | Sent once for a press that lasts the hold time or longer. Pip-OS sends it as soon as it sees that the hold time has passed since the press, so as a rule while the push is still down. Its `time_ms` is the press plus the hold time, or later. |
+| `PIP_EV_RELEASE` | Sent when the push goes up, for every press |
+| `PIP_EV_CLICK` | Sent right after the `PIP_EV_RELEASE` of a press that got no `PIP_EV_LONG`, with the same `time_ms` |
+| Click or long push | The stamps decide. A release less than the hold time after its press makes a click. A release at the hold time or later makes a long push. A press never gets both, and never neither. |
+| Order of a click | `PIP_EV_PRESS`, `PIP_EV_RELEASE`, `PIP_EV_CLICK` |
+| Order of a long push | `PIP_EV_PRESS`, `PIP_EV_LONG`, `PIP_EV_RELEASE` |
+| A release Pip-OS takes late | When the stamps of the press and the release are the hold time or more apart and no `PIP_EV_LONG` was sent yet, Pip-OS sends `PIP_EV_LONG` first, then `PIP_EV_RELEASE`. So an image that reads its events late still gets what the user did. |
+| No repeat | A held push sends nothing between `PIP_EV_PRESS` and `PIP_EV_LONG`, and nothing between `PIP_EV_LONG` and `PIP_EV_RELEASE`. No button repeats in ABI 2.0. |
+| A push that is down when an image starts or ends | It belongs to no image. Pip-OS sends no further event for it: no `PIP_EV_LONG`, no `PIP_EV_RELEASE` and no `PIP_EV_CLICK`. `read_buttons` still shows bit 0 until the release. The next press starts fresh. |
+| A full queue | The queue drops its oldest event, whichever it is. Each of the four values stands alone, so a dropped one changes the meaning of no other. |
+
+An image selects on `PIP_EV_CLICK` and goes back on `PIP_EV_LONG`. It needs no state from one event to the next, so a lost event cannot turn a back into a select. `PIP_EV_PRESS` and `PIP_EV_RELEASE` are for an image that shows the push or times it in its own way, such as a game.
+
+A push that is down across an image start or end sends nothing, so that a press which ended a holotape cannot select in the ROM behind it.
+
+### What an image reads at start
+
+The event queue is emptied when an image starts and when it ends. So no event tells an image the state it starts in. A ROM that waited inside `holo_launch` got none of the events of that time: they went to the holotape.
+
+| When | What the image reads |
+|---|---|
+| A ROM, at start | `sys_info` for `PIP_HW_CONTROLS`. `read_mode` for the position. `sound_level(PIP_LEVEL_MASTER, PIP_LEVEL_ASK)` for the master. |
+| A ROM, after each `holo_launch` returns, whatever it returned | `read_mode` and the master again, since the selector and the volume wheel may have moved while the tape ran. Also `holo_eject_event`, as [What a ROM does](#what-a-rom-does) says. |
+| A holotape, at start | `read_mode`, if it uses the position |
+| Any image, on `PIP_EV_MODE` | `read_mode`, if it wants the position the selector rests in now and not each one it passed |
+
+No call reads the screen state, see [What 2.0 leaves open](#what-20-leaves-open).
+
+### Input up to 1.6
+
+Pip-OS implements this input today. ABI 2.0 replaces it, and no Pip-OS runs both.
+
+| Item | Up to 1.6 | From 2.0 |
+|---|---|---|
+| `read_buttons` | A mask of bits 0 to 6: 0 up, 1 down, 2 left, 3 right, 4 select, 5 dial press, 6 back. Bit 6 since 1.2. A stable row. | Bit 0, `PIP_BTN_PUSH`, alone. A draft row. |
+| `read_dial` | No argument. The position of the one dial, 0 to 359. A stable row. | `uint32 dial`. Three dials. A draft row. |
+| `PIP_EV_BUTTON`, `code` | The button number, 0 to 6 | `PIP_BTN_PUSH`, 0 |
+| `PIP_EV_BUTTON`, `value` | 1 press, 0 release, 2 repeat. The first repeat came 500 ms after the press, then one every 100 ms, for the last button pressed only. | 0 release, 1 press, 2 long push, 3 click. No repeat. |
+| `PIP_EV_DIAL`, `code` | 0 | The dial, 0 to 2 |
+| Number `0x14` | Returns `-PIP_ENOSYS` | `read_mode` |
+| `PIP_EV_MODE`, `PIP_EV_SYSTEM` | Never sent | Sent |
+| `hw_flags` bit 5 | Reserved, 0 | `PIP_HW_CONTROLS` |
+| The master level | Set by the calls `volume` and `sound_level` only | Also moved by the volume wheel |
+| The screen | Turned off and on by `power` only | Also by the power button and the flashlight button, with a third state, light |
+| `holo_launch` | Never returns `-PIP_ECANCELED` | Returns it when the mode selector ended the tape |
+| Names of the SDK | `PIP_BTN_UP`, `PIP_BTN_DOWN`, `PIP_BTN_LEFT`, `PIP_BTN_RIGHT`, `PIP_BTN_SELECT`, `PIP_BTN_DIAL`, `PIP_BTN_BACK`, their `_BIT` forms and `PIP_EV_REPEAT` | None of them. The headers of 2.0 do not define them, so a source that uses one fails to compile. |
+
+## System controls
+
+Four controls work the same whatever runs: a ROM, a holotape or no image. Pip-OS handles them itself. So no image can turn them off, and a holotape that holds the device cannot keep its user from the volume, the light, the power button or the way out.
+
+| Control | What Pip-OS does | What the running image gets |
+|---|---|---|
+| Volume wheel, each detent | Moves the master level by the volume step, 5 unless set, up for a clockwise detent and down for the other way. It keeps the master in 0 to 100. See [The volume wheel](#the-volume-wheel). | `PIP_EV_SYSTEM` with `PIP_SYSEV_MASTER` and the new master |
+| Flashlight button, at its press | Changes the screen state: to `PIP_SCREEN_ON` from `PIP_SCREEN_LIGHT`, and to `PIP_SCREEN_LIGHT` from the two other states. See [Screen states](#screen-states). | `PIP_EV_SYSTEM` with `PIP_SYSEV_SCREEN` and the new state |
+| Flashlight button, held or released | Nothing | Nothing |
+| Power button, released before the power hold time | A power click. At the release it changes the screen state: to `PIP_SCREEN_ON` from `PIP_SCREEN_OFF`, and to `PIP_SCREEN_OFF` from the two other states. | `PIP_EV_SYSTEM` with `PIP_SYSEV_SCREEN` and the new state |
+| Power button, down for the power hold time | Halts, as `power` with `op` 1 does, as soon as Pip-OS sees that the time has passed, with the button still down. The power hold time is 3000 ms unless set. | Nothing. The image does not run again. |
+| Mode selector, a new position | Keeps the position. Ends a holotape that still runs 1000 ms later. See [The mode selector and holotapes](#the-mode-selector-and-holotapes). | `PIP_EV_MODE` with the new position |
+
+These rules hold for all four:
+
+- None of them sends `PIP_EV_BUTTON` or `PIP_EV_DIAL`, and none shows in `read_buttons` or `read_dial`.
+- Pip-OS sends each event to the image that runs: the holotape while one runs, else the ROM. With no image running, Pip-OS acts the same and sends no event.
+- Pip-OS never writes the card for them. What must last past power-off, a ROM stores.
+- No button repeats. The flashlight button acts once for each press.
+- Pip-OS debounces the two buttons over two reads of the expander, 40 ms.
+- Pip-OS ignores a flashlight or power button that reads pressed when Pip-OS starts, until it has read released once. So a line shorted to ground is a dead button, not a halt at every boot.
+- The power hold counts from the read that first shows the button down. When it halts, the release does nothing more.
+- A halt by the power button gives the image no time to save. So a ROM stores what must last when it changes, not at power-off.
+- With `[input] power_hold_ms = 0` the power button never halts, and every press of it is a power click at its release, however long it lasted.
+
+### Screen states
+
+The screen has one state with three values. It is `PIP_SCREEN_ON` at boot.
+
+| State | Value | What the display shows |
+|---|---|---|
+| `PIP_SCREEN_OFF` | 0 | Black |
+| `PIP_SCREEN_ON` | 1 | What the image presents, or the console when the image has not called `present` yet |
+| `PIP_SCREEN_LIGHT` | 2 | White, `0x00FFFFFF`, on the whole display, the border around the surface included. This is the flashlight. |
+
+Four things change the state. Each row is the state before, and each cell the state after.
+
+| State before | Flashlight press | Power click | `power` with `op` 2 | `power` with `op` 3 |
+|---|---|---|---|---|
+| `PIP_SCREEN_ON` | `PIP_SCREEN_LIGHT` | `PIP_SCREEN_OFF` | `PIP_SCREEN_OFF` | `PIP_SCREEN_ON`, no change |
+| `PIP_SCREEN_LIGHT` | `PIP_SCREEN_ON` | `PIP_SCREEN_OFF` | `PIP_SCREEN_OFF` | `PIP_SCREEN_ON` |
+| `PIP_SCREEN_OFF` | `PIP_SCREEN_LIGHT` | `PIP_SCREEN_ON` | `PIP_SCREEN_OFF`, no change | `PIP_SCREEN_ON` |
+
+- In every state, drawing and `present` keep working on the back buffer and return what they return in `PIP_SCREEN_ON`. `PIP_SCREEN_OFF` and `PIP_SCREEN_LIGHT` only hide the result.
+- A change to `PIP_SCREEN_ON` shows the back buffer as it is now, or the console when the image has not called `present` yet.
+- The state belongs to the device. An image start or end does not change it. A holotape launched in `PIP_SCREEN_OFF` runs unseen.
+- `PIP_SCREEN_OFF` is not a lock. Every control keeps working, every event still arrives and sound keeps playing. An image that wants a standby makes it itself when it gets `PIP_SCREEN_OFF`: it can stop its sound, store its state and drop the other events until `PIP_SCREEN_ON` comes.
+- `PIP_SCREEN_LIGHT` has no time limit. It ends by the flashlight button, by a power click or by `power`.
+- Pip-OS sends one `PIP_SYSEV_SCREEN` event for each change that a button makes, with the new state as `value`. A button always changes the state, so each flashlight press and each power click sends one.
+- A `power` call sends no event, whether it changes the state or not. The caller knows what it asked for.
+- A holotape cannot call `power` and gets `-PIP_EPERM`, as before. It gets the `PIP_SYSEV_SCREEN` events while it runs.
+- There is no brightness. The screen is off, on or white.
+
+### The mode selector and holotapes
+
+A holotape holds the whole device while it runs. From ABI 2.0 the mode selector is the way out of it that does not depend on the holotape's code.
+
+| Rule | Detail |
+|---|---|
+| What starts the time | A new position that Pip-OS takes while a holotape runs, in step 3 of [Launching](#launching). The first position Pip-OS takes since boot counts too. |
+| The time | 1000 ms, `PIP_MODE_EXIT_MS`, counted from the `time_ms` of that position's `PIP_EV_MODE`. It is not a setting. |
+| What the holotape gets | The `PIP_EV_MODE` event, like a ROM. It can save and call `exit` within the time. |
+| A holotape that ends within the time | `holo_launch` returns what it returns for any holotape that ends by itself: the exit status, 0 to 255 |
+| A holotape that still runs when the time has passed | Pip-OS ends it at its next syscall of any kind after the time has passed, before that call runs. A call in progress when the time passes, such as a `sleep_ms`, runs to its end first. A holotape that makes no syscall runs on. |
+| The line | Pip-OS prints `ev=holo_kill reason=mode pc=<pc>`, where `pc` is the holotape's program counter at the syscall where Pip-OS ended it, in the same format as for a fault |
+| What `holo_launch` returns | `-PIP_ECANCELED`, -43. `holo_last_status` returns it too. |
+| After the end | Step 4 of [Launching](#launching) runs as for any ended holotape. The ROM's queue is empty, so the ROM calls `read_mode`. The time ends with the holotape: the next holotape starts with none. |
+| A second new position within the time | It sends its own `PIP_EV_MODE`. It does not start the time again and does not stop it, even when it is the position the selector had at first. |
+| A new position before the holotape runs | A position Pip-OS takes before step 3, the load of step 1 included, starts no time |
+| A slot card pulled as well | When the card of a slot tape has left and the time has passed at the same syscall, the eject wins: `holo_launch` returns `-PIP_ENODEV` and the line says `reason=eject` |
+| A ROM | The mode selector never ends a ROM |
+| No way to turn it off | No call and no key of `PIPOS.CFG` turns this rule off |
+
+A ROM treats `-PIP_ECANCELED` as an ordinary end: its user turned the selector, so it shows the tab of the new position. A holotape that keeps a game state saves it when it gets `PIP_EV_MODE` and then calls `exit`.
+
+Pip-OS takes a new position only while it does its [control work](#control-work). A holotape that makes none of those calls is not ended by the selector.
+
+### Control work
+
+Pip-OS reads the mode selector, the flashlight button and the power button through a port expander. It reads the expander from its main loop, once every 20 ms, and not from an interrupt. While an image runs, it does this control work at least inside these calls: `sleep_ms`, `poll_event`, `wait_event`, `read_buttons`, `read_dial`, `read_mode`, `file_read`, `holo_enumerate` and `holo_eject_event`. While no image runs, it does it in its own main loop.
+
+| Control | While the image makes none of those calls |
+|---|---|
+| Mode selector | Pip-OS takes no new position. It takes the position the selector rests in at the next control work. |
+| Flashlight button, power button | Pip-OS misses a press that begins and ends in that time. A power button held through that time starts its hold at the next control work. |
+| List push and the three dials | Pip-OS loses nothing. The timer tick samples them, so `read_buttons` and `read_dial` stay right. Their events wait in the queue, which holds 32. |
+| Volume wheel | Pip-OS loses no detent. The timer tick samples the wheel. Pip-OS moves the master at the next control work. |
+
+A `wait_event` or a `sleep_ms` in progress does control work the whole time it waits.
+
+### The control expander
+
+`PIP_HW_CONTROLS` in the `hw_flags` of [`sys_info`](#system-information) says whether the expander answered at boot.
+
+| Case | `PIP_HW_CONTROLS` | Mode selector | Flashlight and power buttons | List push, dials and volume wheel |
+|---|---|---|---|---|
+| The expander answered at boot | Set | Read | Read | Work |
+| The expander did not answer at boot | Clear until the next power-on. Pip-OS does not look for it again. | `read_mode` returns `-PIP_ENODEV` until the serial console or the script channel sets a position | No button. The screen state changes only by `power`, or from the serial console or the script channel. | Work. They sit on the board's own pins, and Pip-OS cannot detect them. |
+| The expander stops answering later | Stays set. The bit never changes while Pip-OS runs. | Pip-OS keeps the position it had | Nothing happens while it is away. Pip-OS drops a press in progress, with no screen change and no halt. | Work |
+| The expander answers again | Set | Read again. A new position sends `PIP_EV_MODE`. | Read again. Pip-OS ignores a button that reads pressed then, until it has read released once. | Work |
+
+The bit says nothing about the four encoders and the list push. A board without them reads no turn and no press, and no flag tells.
+
+### Control settings
+
+`PIPOS.CFG` takes three keys in a section `[input]`. Pip-OS reads them once at boot.
+
+| Key | Values | Built-in value | What it sets |
+|---|---|---|---|
+| `long_push_ms` | 300 to 2000 | 600, `PIP_LONG_PUSH_MS` | The hold time of `PIP_EV_LONG`, in milliseconds |
+| `power_hold_ms` | 0, or 1000 to 10000 | 3000, `PIP_POWER_HOLD_MS` | The time the power button stays down before Pip-OS halts, in milliseconds. 0 means the button never halts. |
+| `volume_step` | 1 to 25 | 5, `PIP_VOLUME_STEP` | The change of the master for one detent of the volume wheel |
+
+- Each value is a whole decimal number. An absent key keeps the built-in value. A value outside its limits is a bad value: the key keeps the built-in value, as every key of `PIPOS.CFG` does.
+- No call reads or changes these three values, and `PIPOS.SET` does not hold them. An image never assumes them.
+- The 20 ms debounce of the push, the 1000 ms of `PIP_MODE_EXIT_MS` and the queue of 32 are not settings.
+
+```ini
+[input]
+long_push_ms = 600
+power_hold_ms = 3000
+volume_step = 5
+```
+
+### What a holotape sees and may do
+
+| Item | For a holotape |
+|---|---|
+| `read_buttons`, `read_dial`, `read_mode`, `poll_event`, `wait_event` | The same calls with the same results as for a ROM |
+| Events | `PIP_EV_BUTTON`, `PIP_EV_DIAL`, `PIP_EV_MODE` and `PIP_EV_SYSTEM`, as a ROM gets them. Never `PIP_EV_TAPE`. |
+| List knob, submenu wheel, radio tuner | Its own to use while it runs. The ROM gets none of their events. |
+| Volume wheel | Moves the master, not the holotape's trim. The holotape gets `PIP_SYSEV_MASTER` with the master. Its own `volume` call still sets its trim. |
+| Flashlight button, power button | Work as always. The holotape gets `PIP_SYSEV_SCREEN`. It cannot call `power`: `-PIP_EPERM`. |
+| Mode selector | The holotape gets `PIP_EV_MODE`, and `read_mode` returns the position. It has 1000 ms to save and call `exit`. Then Pip-OS ends it. |
+| What it may not do | Turn a system control off, take its event away from Pip-OS, or keep running past the mode selector |
+
+### What 2.0 leaves open
+
+- A call that reads the screen state. An image that starts takes the screen as on and follows `PIP_SYSEV_SCREEN` from there. A ROM that comes back from `holo_launch` does not learn a change made while the tape ran.
+- What an image shows in each position of the mode selector.
+- A time bound for the selector and the two buttons while an image does no control work.
+- A way to end a holotape that makes no syscall.
 
 ## Audio
 
@@ -419,7 +757,7 @@ Each level is 0 to 100. The built-in values are 30 for `radio`, 100 for `sfx`, 8
 
 The master is not a kind. No sound has it as its kind, and `sound_kind` takes 0 to 3 only. `PIP_LEVEL_MASTER` is a fifth value for the first argument of `sound_level`, so that call reaches all five levels.
 
-This section is a rule for Pip-OS and for the audio driver of RobCo-Core. Both follow it.
+This section is a rule for Pip-OS and for the audio driver of RobCo-Core. Both follow it, apart from [The volume wheel](#the-volume-wheel), which comes with ABI 2.0.
 
 #### Finding the calls
 
@@ -530,6 +868,34 @@ So a holotape can make itself quieter, and it can never make the device louder t
 
 From 1.6, where this document says a sound follows the volume, it follows the gain of its play.
 
+#### The volume wheel
+
+From ABI 2.0 the device has a volume wheel, and Pip-OS itself turns it into the master. No image reads the wheel. It is one of the [system controls](#system-controls). Pip-OS does not follow this part yet: it comes with ABI 2.0.
+
+| Rule | Detail |
+|---|---|
+| One detent | A clockwise detent adds the volume step to the master. A detent the other way subtracts it. |
+| The volume step | 5, `PIP_VOLUME_STEP`, unless `PIPOS.CFG` sets `[input] volume_step`. See [Control settings](#control-settings). |
+| The limits | The master stays in 0 to 100. A result under 0 is 0, and a result over 100 is 100. From 98, a clockwise detent taken alone gives 100, and a detent back taken alone then gives 95. |
+| Several detents at once | Pip-OS takes the wheel as a net count of detents since it last looked: the detents one way less the detents the other way. It adds that count times the step, then applies the limits once. So one detent each way taken in one go leaves the master as it was, at a limit too. A net count of 0 changes nothing. |
+| What it sets | The master, the level a ROM's `volume` sets. Never one of the four levels, and never a holotape's trim. |
+| A sound that plays | It follows the new master as [Level changes](#level-changes) says. The audio trace prints one `op=gain` line when the gain of the playing sound changes. |
+| Whatever runs | The wheel acts the same with a ROM, with a holotape and with no image, and in every [screen state](#screen-states) |
+| The event | Each time Pip-OS takes a net count other than 0, it sends one `PIP_EV_SYSTEM` event with `code` `PIP_SYSEV_MASTER` to the image that runs. `value` is the master after the change, 0 to 100. |
+| At a limit | Pip-OS sends the event also when the master was at a limit and did not change. So an image can show the level at every turn. |
+| The calls send no event | `volume` and `sound_level` never send `PIP_SYSEV_MASTER`. The caller knows what it set. |
+| Pip-OS loses no turn | It counts the wheel's detents apart from the event queue. A full queue can drop the event, never the change of the master. |
+| The card | The wheel never writes the card. A master that no `sound_store` saved is lost at power-off. |
+| `PIP_HW_AUDIO` clear | The master still moves, and the event still comes |
+
+A ROM keeps the master its user set:
+
+1. At start it reads the master with `sound_level(PIP_LEVEL_MASTER, PIP_LEVEL_ASK)`. It does not set the master from a save of its own, since that would undo a turn of the wheel made before it started.
+2. On `PIP_SYSEV_MASTER` it shows the new level if it wants. It calls `sound_store` once the events have stopped for a moment, so that a long turn makes one write and not one for each detent.
+3. After each `holo_launch` returns, it reads the master again, and stores it if it changed. The events of that time went to the holotape.
+
+A holotape gets the same event. The wheel does not touch its trim, and a holotape cannot store the master.
+
 #### The gain of a play
 
 Pip-OS computes one gain for each play, from the master, the level of the play's kind and the trim:
@@ -558,7 +924,8 @@ The master and the trim are linear. The four levels follow a square law. Half th
 
 ```mermaid
 flowchart LR
-    rom["ROM"] -- "volume, sound_level" --> master["Master"]
+    wheel["Volume wheel, from ABI 2.0"] -- "detents" --> master["Master"]
+    rom["ROM"] -- "volume, sound_level" --> master
     rom -- "sound_level" --> levels["Four levels"]
     rom -- "sound_kind" --> kind["Kind of the next play"]
     tape["Holotape"] -- "volume" --> trim["Trim of the holotape"]
@@ -591,7 +958,7 @@ A ROM may rely on these rules:
 
 #### Level changes
 
-Three things can change the gain of a sound that plays. `sound_level` does it when it sets the level of that play's kind, or the master. `volume` from a ROM does it through the master. `volume` from a holotape does it through the trim, for the holotape's own play. `sound_kind` never does, because a play keeps its kind.
+Three calls can change the gain of a sound that plays. `sound_level` does it when it sets the level of that play's kind, or the master. `volume` from a ROM does it through the master. `volume` from a holotape does it through the trim, for the holotape's own play. `sound_kind` never does, because a play keeps its kind. From ABI 2.0 the volume wheel changes it too, through the master, by the same rules. See [The volume wheel](#the-volume-wheel).
 
 | Rule | Detail |
 |---|---|
@@ -697,6 +1064,16 @@ The clock counts on the 1 MHz system timer, so periods with interrupts off do no
 
 Any other `op` returns `-PIP_EINVAL`.
 
+From ABI 2.0 the screen has one state, which `power` shares with the power button and the flashlight button. See [Screen states](#screen-states).
+
+| `power` `op` | From ABI 2.0 |
+|---|---|
+| 1 | The power button does the same when it stays down for the power hold time. See [System controls](#system-controls). |
+| 2 | Sets the screen state to `PIP_SCREEN_OFF`, from `PIP_SCREEN_ON` and from `PIP_SCREEN_LIGHT`. So it also ends the flashlight. In `PIP_SCREEN_OFF` it changes nothing and returns 0. |
+| 3 | Sets the screen state to `PIP_SCREEN_ON`, from `PIP_SCREEN_OFF` and from `PIP_SCREEN_LIGHT`. So it also ends the flashlight. In `PIP_SCREEN_ON` it changes nothing and returns 0. |
+
+`power` sends no `PIP_SYSEV_SCREEN` event. A later press of a button acts on the state `power` left. A ROM that turned the screen off with `op` 2 gets `PIP_SYSEV_SCREEN` with `PIP_SCREEN_ON` when its user clicks the power button.
+
 ## System information
 
 ```c
@@ -715,6 +1092,7 @@ typedef struct __attribute__((packed)) pip_sys_info {
 #define PIP_HW_AUDIO      (1u << 2)  /* the audio driver started */
 #define PIP_HW_TAPE       (1u << 3)  /* a holotape slot exists, since ABI 1.4 */
 #define PIP_HW_AUDIO_MID  (1u << 4)  /* the audio output rests at its midpoint, since ABI 1.5 */
+#define PIP_HW_CONTROLS   (1u << 5)  /* the control expander answered at boot, since ABI 2.0 */
 
 typedef struct __attribute__((packed)) pip_mem_info {
     uint32_t heap_base;
@@ -743,7 +1121,8 @@ typedef struct __attribute__((packed)) pip_mem_info {
 | 2 | `PIP_HW_AUDIO` | The audio driver started at boot, so the sound calls can play |
 | 3 | `PIP_HW_TAPE` | `PIPOS.CFG` sets `[holotape] slot = on` and the slot driver started at boot. It says a slot exists, not that a card is in. Since ABI 1.4. |
 | 4 | `PIP_HW_AUDIO_MID` | The audio output rests at its midpoint: `PIPOS.CFG` sets `[audio] system_sound = yes` and the rest ramp reached its end at boot. 0 when `PIP_HW_AUDIO` is clear. Since ABI 1.5. See [Rest level](#rest-level). |
-| 5 to 31 | | Reserved, 0 |
+| 5 | `PIP_HW_CONTROLS` | The control expander answered at boot. Pip-OS then reads the mode selector, the flashlight button and the power button. The bit says nothing about the four encoders and the list push, which Pip-OS cannot detect. It never changes while Pip-OS runs. Since ABI 2.0, draft. See [The control expander](#the-control-expander). |
+| 6 to 31 | | Reserved, 0 |
 
 What a ROM can tell its user: a set time lasts past power-off only when `PIP_HW_RTC` is set, the time lies in 946684800 to 4102444799, and `set_time` returns 0. With the bit set and a time outside that range, the time lasts until power-off. With `-PIP_EIO` the chip write failed and the time lasts until power-off. With the bit clear the time is always lost at power-off.
 
@@ -818,6 +1197,7 @@ The slot never makes `holo_enumerate` fail. A slot that is empty, still settling
 | `-PIP_EFAULT` | A NULL or bad pointer, or the holotape faulted |
 | `-PIP_EIO` | A boot card read error in `holo_enumerate`, or a read error in `holo_launch`. The entries in `out` are then undefined. |
 | `-PIP_ENODEV` | `holo_launch` only: the slot card was pulled while its tape ran |
+| `-PIP_ECANCELED` | `holo_launch` only: the mode selector ended the tape. Since ABI 2.0. |
 | `-PIP_EPERM` | A holotape calls `holo_launch` |
 
 A name is a plain 8.3 `NAME.HTP`: 1 to 8 characters from the file path set in [Files](#files), then `.HTP`. It is case-insensitive. A folder, `.`, `..`, a wildcard, a space or a longer name is a bad name. Names that start with `#` or `~` are ordinary tapes.
@@ -850,7 +1230,13 @@ typedef struct __attribute__((packed)) pip_holo_info {
 
 The image is loaded whole before it runs. Still, when the slot card is pulled while its tape runs, Pip-OS ends the tape no later than the tape's next syscall of any kind after Pip-OS saw the card leave. A tape that makes no syscall runs on. When Pip-OS ends the tape, it prints `ev=holo_kill reason=eject pc=<pc>`, where `pc` is the tape's program counter at the syscall where Pip-OS ended it, in the same format as for a fault. Then `holo_launch` returns `-PIP_ENODEV`. Step 4 runs as for any ended tape. The slot does not affect a tape launched from the boot card. A read error on the slot card does not end a running slot tape either, since its image is in memory. Only a removal ends it.
 
-`holo_launch` returns the holotape's exit status, 0 to 255, `-PIP_EFAULT` when Pip-OS killed it after a fault, or `-PIP_ENODEV` as above. The back buffer holds whatever the holotape drew, so the ROM redraws its screen.
+From ABI 2.0 a new position of the mode selector ends a tape too. Pip-OS ends a tape that still runs 1000 ms after the new position, at the tape's next syscall. It prints `ev=holo_kill reason=mode pc=<pc>`, and `holo_launch` returns `-PIP_ECANCELED`. Step 4 runs as for any ended tape. This holds for a tape from the boot card and for a slot tape alike. [The mode selector and holotapes](#the-mode-selector-and-holotapes) has every rule.
+
+`holo_launch` returns the holotape's exit status, 0 to 255, `-PIP_EFAULT` when Pip-OS killed it after a fault, or `-PIP_ENODEV` as above. From ABI 2.0 it returns `-PIP_ECANCELED` when the mode selector ended the tape. The back buffer holds whatever the holotape drew, so the ROM redraws its screen.
+
+Pip-OS checks for the pulled slot card and for the mode selector's time at the start of each syscall of the tape, the card first. So when both are due at one syscall, `holo_launch` returns `-PIP_ENODEV`. The check comes before the call runs. A tape whose time has passed and that then calls `exit` still gives `-PIP_ECANCELED`, whatever status it passed. A tape that faults or ends by itself before such a syscall gives `-PIP_EFAULT` or its exit status, as before.
+
+The ROM's event queue is empty after step 4, and the events of the tape's time went to the tape. From ABI 2.0 those include `PIP_EV_MODE` and `PIP_EV_SYSTEM`. So after each `holo_launch` the ROM reads the state it needs, as [What an image reads at start](#what-an-image-reads-at-start) says.
 
 While a holotape runs, every call sees it as the caller: its kind, its memory for pointer checks and its heap in `mem_info`. It has its own 8 file handles. The ROM's handles stay open but do not work for the holotape.
 
@@ -971,17 +1357,23 @@ include $(PIPOS_SDK)/pipos-app.mk
 
 ### Calls newer than the target ABI
 
-A project states the lowest ABI it needs. The SDK headers hide every call newer than that ABI, so a project that uses one fails to compile. This is a rule for the headers in Pip-OS, and they follow it: they hide `sample_queue` below 1.1 and `sample_rate` below 1.5.
+A project states the lowest ABI it needs. The SDK headers hide every call newer than that ABI, so a project that uses one fails to compile. This is a rule for the headers in Pip-OS.
+
+From ABI 2.0 the target has major 2. The headers of 2.0 describe the input of 2.0 only, and an image built for 1.x does not load on a Pip-OS of major 2. So they refuse a target of major 1. Nothing is newer than 2.0 yet, so they hide nothing: `sample_queue`, `sample_rate` and the three sound calls of 1.6 are always visible.
+
+Pip-OS's headers today are those of ABI 1.6. They follow the rule within major 1: they take a target of 1.0 to 1.6 and hide `sample_queue` below 1.1, `sample_rate` below 1.5 and the three sound calls below 1.6. They move to the table below with ABI 2.0.
 
 The target promises one thing: the code calls nothing newer than the target. On a kernel whose ABI minor is at or above the target, no call the headers expose returns `-PIP_ENOSYS` for being unknown. The loader still accepts the image on an older kernel of the same major, as the [version rule](#pip-os-abi) says. There, a call added after that kernel's minor returns `-PIP_ENOSYS`. A program that must run on such a kernel reads `abi_version` in [`pipos_startup_t`](#entry-state) at start and handles `-PIP_ENOSYS`.
 
 | Rule | Detail |
 |---|---|
-| The macro | `PIPOS_ABI_TARGET`. The build defines it to `(MAJOR << 16) \| MINOR` of the project's ABI, such as `0x00010003` for 1.3. Studio passes it with the `abi_define` field of `flags.json`, as [SDK_PACKAGE.md](./SDK_PACKAGE.md#flagsjson) says. |
+| The macro | `PIPOS_ABI_TARGET`. The build defines it to `(MAJOR << 16) \| MINOR` of the project's ABI, such as `0x00020000` for 2.0. Studio passes it with the `abi_define` field of `flags.json`, as [SDK_PACKAGE.md](./SDK_PACKAGE.md#flagsjson) says. |
 | Not defined | The headers define it to the ABI they implement. A build that does not set it sees every call, as today. A Makefile build sets it with the `ABI` variable of [pipos-app.mk](#the-target-abi-in-pipos-appmk). |
 | Larger than the headers' ABI | A compile error that names both versions |
-| What is hidden | The `pip_*` wrapper of each call added after the target, and its syscall number. A call added in 1.1 is visible when `PIPOS_ABI_TARGET >= 0x00010001`. |
-| What stays visible | Struct layouts, every field included, since a struct is the same size on every kernel of the major. Error codes. Constants that come with a newer call, such as `PIP_HW_TAPE`, `PIP_EV_TAPE` and the `PIP_HOLO_EV_*` bits of 1.4, because an image ignores bits and events it does not know. |
+| Another major than the headers' ABI | A compile error that names both versions. With the headers of 2.0, every target below `0x00020000` is one, such as `0x00010006` for 1.6. |
+| What is hidden | The `pip_*` wrapper of each call added after the target, and its syscall number. With the headers of 2.0 the one target is 2.0, and nothing is hidden. A call that a version 2.1 adds will be visible when `PIPOS_ABI_TARGET >= 0x00020001`. |
+| What stays visible | Struct layouts, every field included, since a struct is the same size on every kernel of the major. Error codes. Constants that come with a newer call, because an image ignores bits and events it does not know. In major 1 these were `PIP_HW_TAPE`, `PIP_EV_TAPE` and the `PIP_HOLO_EV_*` bits of 1.4, among others. |
+| Names that 2.0 drops | The headers of 2.0 define none of the names of the seven buttons of 1.x and no `PIP_EV_REPEAT`, see [Input up to 1.6](#input-up-to-16). `pip_read_dial` takes the dial, `uint32_t dial`, and `pip_read_mode` takes nothing. So a source written for 1.x fails to compile until it is moved to 2.0. No target hides or brings back a name. |
 | A use of a hidden call | Fails at compile time, with an error that names the call and the ABI that added it |
 | The image header | The startup code, compiled with the same define, writes the same value into `abi_version`. See [Startup code](./SDK_PACKAGE.md#startup-code). The loader checks only its major. |
 
@@ -991,15 +1383,34 @@ The target promises one thing: the code calls nothing newer than the target. On 
 
 | Rule | Detail |
 |---|---|
-| The variable | `ABI := MAJOR.MINOR`, decimal, with the limits of `target.abi` in [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#target), such as `ABI := 1.3` |
-| What it does | `pipos-app.mk` passes `-DPIPOS_ABI_TARGET=<abi>` to the compile of `crt0.S` and to the compile of every file of `SRCS`. `<abi>` is `0x` and 8 lower case hex digits, `(MAJOR << 16) \| MINOR`, such as `0x00010003`. |
+| The variable | `ABI := MAJOR.MINOR`, decimal, with the limits of `target.abi` in [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#target), such as `ABI := 2.0` |
+| What it does | `pipos-app.mk` passes `-DPIPOS_ABI_TARGET=<abi>` to the compile of `crt0.S` and to the compile of every file of `SRCS`. `<abi>` is `0x` and 8 lower case hex digits, `(MAJOR << 16) \| MINOR`, such as `0x00020000`. |
 | The library | `libpip.a` is never compiled with the define. It holds the wrapper of every call of the headers' ABI, and it is the same archive for every project and every target. |
 | Not set | No define is passed. The headers use their own ABI, and the tape has the same bytes as before this variable existed. |
-| A bad value | Make stops before it compiles anything, with a message that names `ABI`: a value that is not `MAJOR.MINOR`, a part above 65535, or a major other than 1 |
+| A bad value | Make stops before it compiles anything, with a message that names `ABI`: a value that is not `MAJOR.MINOR`, a part above 65535, or a major other than 2. Up to ABI 1.6 the one major it takes is 1, and that is what `pipos-app.mk` in Pip-OS does today. |
 | Larger than the headers' ABI | The compile error of the table above |
 | A change of the value | Rebuilds the startup code and every source, as a change of `NAME` or of a flag does |
 
 A project that also has a `robco.toml` sets `ABI` to the value of `target.abi`, so that both builds write the same `abi_version`. See [A project that also builds with a Makefile](./STUDIO_PROJECT.md#a-project-that-also-builds-with-a-makefile).
+
+## Major 1 and major 2
+
+ABI 2.0 is a clean break. No image and no source works with both majors.
+
+| Pair | What happens |
+|---|---|
+| A ROM built for 1.x on a Pip-OS of major 2 | The loader refuses it at step 5 of the [validation](./IMAGE_FORMAT.md#validation), `RIMG_E_ABI`, with the name `abi`. Pip-OS runs no ROM, as for any ROM that fails validation. |
+| A holotape built for 1.x on a Pip-OS of major 2 | `holo_launch` returns `-PIP_ENOEXEC`, as for any tape that fails validation. `holo_enumerate` still lists the tape: its checks are the magic, the version and the size, as [Listing](#listing) says, and not the ABI. |
+| A ROM or a holotape built for 2.x on a Pip-OS of major 1 | The same two results |
+| An image built for 2.0 on a later 2.x Pip-OS | It runs. It ignores an event type, a `PIP_EV_SYSTEM` code and a flag bit it does not know. |
+| An image built for a later 2.x on a 2.0 Pip-OS | It loads. A call added after 2.0 returns `-PIP_ENOSYS`. |
+| A source written for 1.x, built with the headers of 2.0 | It fails to compile where it uses a button of 1.x, `PIP_EV_REPEAT` or `pip_read_dial` without an argument. See [Input up to 1.6](#input-up-to-16). |
+| A project with a target of major 1 and the headers of 2.0 | A compile error, as [Calls newer than the target ABI](#calls-newer-than-the-target-abi) says |
+| The pairs of two 1.x versions | [Old and new versions](#old-and-new-versions) and [Compatibility](#compatibility) describe them. They are the history of major 1. An image built for 2.0 meets none of them. |
+
+Why no image runs on both: on a Pip-OS of major 2, an image built for 1.x would wait for buttons that no longer exist, with keys that do nothing. A refusal at load is plain.
+
+The image tools of this library still hold major 1 for `ROM1` and `ROBCO78`. See [Magics](./IMAGE_FORMAT.md#magics).
 
 ## Changes
 
@@ -1011,5 +1422,6 @@ A project that also has a `robco.toml` sets `ABI` to the value of `target.abi`, 
 | 1.4 | Removable holotapes: `[holotape] slot` in `PIPOS.CFG`, `PIP_HW_TAPE`, `flags` in `pip_holo_info_t`, `PIP_EV_TAPE`, the `holo_eject_event` mask, `-PIP_ENODEV` from `holo_launch` |
 | 1.5 | `sample_rate`: `sample` and `sample_queue` play at 8000 or 37500 Hz. `PIP_HW_AUDIO_MID` in `hw_flags`: the audio output rests at its midpoint. |
 | 1.6 | Sound kinds and levels: `sound_kind`, `sound_level` and `sound_store`, numbers `0x28` to `0x2A`. Four levels beside the master, `PIP_LEVEL_MASTER` to read the master, one gain per play, and a level change with no click. The levels are stored in `/PIPBOY/PIPOS.SET`, and `PIPOS.CFG` takes the keys `radio`, `sfx`, `recordings` and `games` under `[audio]`. `volume` from a holotape sets a trim that ends with the holotape. No new `hw_flags` bit. |
+| 2.0 | The input contract follows the device's control layout: a major version. `read_buttons` has one button, `PIP_BTN_PUSH`. `read_dial` takes a dial: `PIP_DIAL_LIST`, `PIP_DIAL_SUB` or `PIP_DIAL_TUNE`. New call `read_mode`, number `0x14`. `PIP_EV_BUTTON` gains `PIP_EV_LONG` and `PIP_EV_CLICK`, timed by Pip-OS, and loses the repeat. `PIP_EV_DIAL` carries the dial in `code`. New events `PIP_EV_MODE` and `PIP_EV_SYSTEM`. Pip-OS itself handles the volume wheel, the flashlight button and the power button: the wheel moves the master by 5 for each detent, the screen has the states off, on and light, and a hold of the power button for 3000 ms halts. A new position of the mode selector ends a holotape that still runs 1000 ms later, and `holo_launch` then returns the new `-PIP_ECANCELED`, 43. `PIP_HW_CONTROLS`, bit 5 of `hw_flags`. `PIPOS.CFG` takes `long_push_ms`, `power_hold_ms` and `volume_step` under `[input]`. The SDK takes a target of major 2 only and drops the names of the seven buttons. Pip-OS implements it in its own repository later. Until then it reports ABI 1.6, loads images of major 1 only, keeps the input of 1.6 and returns `-PIP_ENOSYS` for number `0x14`. |
 
-Pip-OS implements every version up to 1.6 and reports ABI 1.6.
+Pip-OS implements every version up to 1.6 and reports ABI 1.6. It does not implement 2.0 yet.

@@ -149,6 +149,60 @@ GPIO 24, the usual reset pin in panel guides, is Dial B in the input mapping abo
 
 `gpiox.h` drives PCA9554 chips at `0x20` to `0x27` and PCA9554A chips at `0x38` to `0x3F`, up to four at once. They share the I2C bus on GPIO 2 and 3 with the clock chip. Each adds eight pins. The driver is tested only against QEMU's model, not on hardware.
 
+### Pip-Boy controls
+
+The Pip-Boy board has seven controls: a mode selector with five positions, a list knob with a push, a submenu wheel, a radio tuner, a volume wheel, a flashlight button and a power button. [PIPOS_ABI.md](./PIPOS_ABI.md#input) says what each one does, from ABI 2.0. This table is their wiring. It is the wiring of that board, not a library default.
+
+No code reads the controls this way yet, in this repository or in Pip-OS, and nothing here is validated on hardware.
+
+| Control | Signal | Pin |
+|---|---|---|
+| List knob | A | GPIO 23 |
+| List knob | B | GPIO 24 |
+| List knob | Push | GPIO 16 |
+| Submenu wheel | A | GPIO 17 |
+| Submenu wheel | B | GPIO 27 |
+| Radio tuner | A | GPIO 5 |
+| Radio tuner | B | GPIO 6 |
+| Volume wheel | A | GPIO 22 |
+| Volume wheel | B | GPIO 26 |
+| Mode selector | Position 0, STAT | Expander bit 0 |
+| Mode selector | Position 1, INV | Expander bit 1 |
+| Mode selector | Position 2, DATA | Expander bit 2 |
+| Mode selector | Position 3, MAP | Expander bit 3 |
+| Mode selector | Position 4, RADIO | Expander bit 4 |
+| Flashlight button | Press | Expander bit 5 |
+| Power button | Press | Expander bit 6 |
+| Spare | | Expander bit 7 |
+
+- The nine GPIO are the pins of the input example above, and no other. The input example stays as it is: `examples/input` and the terminal chain use six buttons and one dial. A board has one of the two wirings, never both.
+- The four encoders and the list push sit on the SoC's own pins, because the tick samples those at 100 Hz, which an encoder needs. Each line ties its pin to ground through the contact of its part and uses the internal pull-up, as in the input example.
+- The expander is one PCA9554 at the I2C address `0x20`, driven by `gpiox.h`, on the bus of GPIO 2 and 3. The clock chip at `0x68` shares that bus. All eight bits are inputs.
+- Pip-OS reads the expander's port from its main loop, once every 20 ms. That is too slow for an encoder and fast enough for a switch and a button.
+- A bit of the expander reads 0 when the contact on its line is closed and 1 when it is open.
+- The flashlight button and the power button each tie their line to ground, and each line has a pull-up to 3.3 V. A press counts after two equal reads, 40 ms. Pip-OS ignores a button that reads 0 at the first read after boot until it has read 1 once.
+- Bit 7 is spare. It has a pull-up, and Pip-OS ignores it.
+
+#### Mode selector wiring
+
+The mode selector is a rotary switch with one pole and five positions. The pole goes to ground. Each position has its own line to one bit of the expander, bits 0 to 4, and each line has a pull-up to 3.3 V. So while the selector rests in a position, the bit of that position reads 0 and the four others read 1.
+
+The selector has one line for each position and not a binary code on three lines. With a code, a broken wire or a knob between two stops reads as a position, the wrong one. With one line each they read as no position, and Pip-OS keeps the last one.
+
+| Bits 0 to 4 | When | What Pip-OS reads |
+|---|---|---|
+| One bit 0 and four bits 1, the same in three reads in a row | The selector rests in a position | That position. Three reads take 60 ms. |
+| One bit 0 and four bits 1 at the first read after boot | The selector rests in a position at power-on | That position, at once. So the ROM starts with it. |
+| One bit 0 and four bits 1 for fewer than three reads in a row | Contact bounce, or a position the selector passes without resting | No position. Pip-OS keeps the last one. |
+| All five bits 1 | The selector is between two positions, with a switch that opens one contact before it closes the next | No position. Pip-OS keeps the last one. |
+| All five bits 1 | The wire from the pole to ground is broken | No position, wherever the selector rests. Pip-OS keeps the last one. With none since boot, it knows no position. |
+| All five bits 1 | The line of one position is broken, and the selector rests there | No position. Pip-OS keeps the one before. The four other positions still read. |
+| Two bits or more 0 | The selector is between two positions, with a switch that closes the next contact before it opens the last. Also two lines shorted together. | No position. Pip-OS keeps the last one. |
+| No answer at boot | No expander, or a dead bus | No selector and no button. Pip-OS leaves `PIP_HW_CONTROLS` clear, knows no position and does not try the expander again until the next power-on. |
+| No answer later, in five reads in a row | A lost chip or a bus fault | Pip-OS keeps the last position and drops a button press in progress. It tries the expander again once a second and reads it as before when it answers. |
+
+"Pip-OS knows no position" means that `read_mode` returns `-PIP_ENODEV`, as [Mode selector](./PIPOS_ABI.md#mode-selector) says.
+
 ### SD card pin routing
 
 On boards with WiFi (Pi 3, Zero W, Zero 2 W) the firmware routes the card to the SDHOST controller on GPIO 48 to 53 and the EMMC controller to the WiFi chip on GPIO 34 to 39. `sd_init()` drives the card through EMMC. It sets GPIO 34 to 39 to input when any of them is at ALT3, and GPIO 48 to 53 to ALT3 when any of them is not. WiFi stops working after this. On a Zero W 1.1, `sd_init()` brought up an SDHC card through EMMC and read it on 2026-11-24, see [the sdraw result](../HARDWARE_VALIDATION.md#zero-w-11-examplessdraw-2026-11-24). So that board needs no SDHOST driver to read the card. The pin states before and after were not captured. The routing is pending hardware validation on the Pi 3 and the Zero 2 W.
