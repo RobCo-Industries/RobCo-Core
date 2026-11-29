@@ -122,6 +122,28 @@ def test_input_script_light_power(board, example_image):
         assert events(vm, "script") == expected, vm.serial
         no_exception(vm)
 
+def test_input_script_dial_index(board, example_image):
+    """dial <i> <n> turns any dial; a bad index or value pushes nothing."""
+    with boot(example_image("input"), board, serial2=True) as vm:
+        start(vm)
+        for line in ("dial 1 +3", "dial 1 -1", "dial 0 2"):
+            assert vm.script(line).status == "ok", (line, vm.serial2)
+        expected = [("dial", "1", 3), ("dial", "1", -1), ("dial", "0", 2)]
+        wait_count(vm, lambda: events(vm, "script"), len(expected))
+        assert vm.script("totals") == ("ok", ["dial0=2 dial1=2 dropped=0"]), vm.serial2
+        bad = [("dial 4 1", "err bad dial"), ("dial x 1", "err bad dial"),
+               ("dial -1 1", "err bad dial"), ("dial +1 1", "err bad dial"),
+               ("dial 1 0", "err bad steps"), ("dial 1 x", "err bad steps"),
+               ("dial 1 2 3", "err bad steps"), ("dial 1 1000001", "err bad steps"),
+               ("dial", "err bad steps")]
+        for line, answer in bad:
+            assert vm.script(line) == (answer, []), (line, vm.serial2)
+        assert vm.script("totals") == ("ok", ["dial0=2 dial1=2 dropped=0"]), vm.serial2
+        time.sleep(0.3)
+        assert events(vm, "script") == expected, vm.serial
+        no_exception(vm)
+
+
 def test_input_script_wait(board, example_image):
     """`wait` holds the next line for at least its time, in guest milliseconds."""
     with boot(example_image("input"), board, serial2=True) as vm:

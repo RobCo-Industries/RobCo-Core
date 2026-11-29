@@ -351,8 +351,8 @@ int32_t input_dial_total(unsigned dial);
 /*
  * Position of switch `sw` from the last valid SWITCH event since
  * input_init(), counting events the queue dropped. INPUT_SWITCH_NONE
- * before one, or for sw >= INPUT_SWITCH_COUNT. No backend pushes a
- * SWITCH event yet. Any context.
+ * before one, or for sw >= INPUT_SWITCH_COUNT. The script backend
+ * pushes SWITCH events. Any context.
  */
 int input_switch_pos(unsigned sw);
 

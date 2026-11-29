@@ -14,6 +14,8 @@
  *
  *   key <name> [1|0]   press and release, or press only, or release only
  *   dial <+n|-n>       one DIAL event on dial 0 with value n
+ *   dial <i> <+n|-n>   one DIAL event on dial i with value n
+ *   switch <i> <pos>   one SWITCH event on switch i with position pos
  *   char <c>           one CHAR event
  *   text <string>      one CHAR event per character
  *   wait <ms>          holds the next lines for at least ms milliseconds
@@ -84,6 +86,27 @@ static int parse_int(const char *s, int32_t *out)
         v = v * 10 + (*s - '0');
     }
     *out = neg ? -v : v;
+    return 0;
+}
+
+/* Parses unsigned decimal digits, no sign, that fill all of s and are below max. */
+static int parse_index(const char *s, unsigned max, unsigned *out)
+{
+    unsigned v = 0;
+
+    if (!*s) {
+        return -1;
+    }
+    for (; *s; s++) {
+        if (*s < '0' || *s > '9') {
+            return -1;
+        }
+        v = v * 10 + (unsigned)(*s - '0');
+        if (v >= max) {
+            return -1;
+        }
+    }
+    *out = v;
     return 0;
 }
 
@@ -176,10 +199,29 @@ static const char *run(char *cmd)
             return "err bad value";
         }
     } else if (k_strcmp(cmd, "dial") == 0) {
-        if (parse_int(arg, &n) != 0 || n == 0 || n > DIAL_MAX || n < -DIAL_MAX) {
+        char *steps = input_line_word(arg);
+        unsigned dial = 0;
+
+        if (*steps == 0) {
+            steps = arg;
+        } else if (parse_index(arg, INPUT_DIAL_COUNT, &dial) != 0) {
+            return "err bad dial";
+        }
+        if (parse_int(steps, &n) != 0 || n == 0 || n > DIAL_MAX || n < -DIAL_MAX) {
             return "err bad steps";
         }
-        push(INPUT_EV_DIAL, 0, n);
+        push(INPUT_EV_DIAL, (uint16_t)dial, n);
+    } else if (k_strcmp(cmd, "switch") == 0) {
+        char *val = input_line_word(arg);
+        unsigned sw, pos;
+
+        if (parse_index(arg, INPUT_SWITCH_COUNT, &sw) != 0) {
+            return "err bad switch";
+        }
+        if (parse_index(val, INPUT_SWITCH_POSITIONS, &pos) != 0) {
+            return "err bad position";
+        }
+        push(INPUT_EV_SWITCH, (uint16_t)sw, (int32_t)pos);
     } else if (k_strcmp(cmd, "char") == 0) {
         if (arg[0] == 0 || arg[1] != 0) {
             return "err one character";

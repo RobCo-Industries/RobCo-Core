@@ -38,7 +38,7 @@ typedef struct {
 | `INPUT_EV_CHAR` | `3` | A printable character, Tab or another control code | `0` |
 | `INPUT_EV_SWITCH` | `4` | Switch index | Position, `0` up |
 
-No backend pushes a SWITCH event yet. A project or a later backend pushes it with `input_push()`.
+The script backend pushes a SWITCH event with its `switch` command. A project pushes one with `input_push()`.
 
 | Switch constant | Value | Meaning |
 |---|---|---|
@@ -147,13 +147,13 @@ const char *input_key_name(unsigned code);
 int32_t input_dial_total(unsigned dial);
 ```
 
-Returns the sum of the signed detent steps of DIAL events with code `dial` since `input_init()`. It counts the events the queue dropped, so a caller that reads it never loses steps. The sum wraps as a 32-bit two's-complement counter: keep the last value and take the difference. Returns `0` for a dial at or above `INPUT_DIAL_COUNT` (4, which covers `INPUT_GPIO_MAX_DIALS` and the script channel's dial 0). DIAL events with a higher code still reach the queue. Safe from any context.
+Returns the sum of the signed detent steps of DIAL events with code `dial` since `input_init()`. It counts the events the queue dropped, so a caller that reads it never loses steps. The sum wraps as a 32-bit two's-complement counter: keep the last value and take the difference. Returns `0` for a dial at or above `INPUT_DIAL_COUNT` (4, which covers `INPUT_GPIO_MAX_DIALS` and the dials of the script channel). DIAL events with a higher code still reach the queue. Safe from any context.
 
 ```c
 int input_switch_pos(unsigned sw);
 ```
 
-Returns the position of switch `sw` from the last SWITCH event since `input_init()`, `0` to `31`. It counts the events the queue dropped. Returns `INPUT_SWITCH_NONE` before such an event, or for a switch at or above `INPUT_SWITCH_COUNT`. A SWITCH event with a higher code, or a value outside `0` to `31`, changes no position and still reaches the queue. No backend pushes a SWITCH event yet. Safe from any context.
+Returns the position of switch `sw` from the last SWITCH event since `input_init()`, `0` to `31`. It counts the events the queue dropped. Returns `INPUT_SWITCH_NONE` before such an event, or for a switch at or above `INPUT_SWITCH_COUNT`. A SWITCH event with a higher code, or a value outside `0` to `31`, changes no position and still reaches the queue. Safe from any context.
 
 ```c
 #define INPUT_DROP_NEWEST   0
@@ -281,6 +281,8 @@ Reads lines from the mini UART from `input_poll()` and answers each on the mini 
 | `key <name> 1` | Press only | `ok` |
 | `key <name> 0` | Release only | `ok` |
 | `dial <n>` | One DIAL event on dial 0 with value n. n is signed, not 0, at most 1000000 either way. | `ok` |
+| `dial <i> <n>` | One DIAL event on dial i with value n. i is unsigned decimal, below `INPUT_DIAL_COUNT`. n follows the rule of `dial <n>`. | `ok` |
+| `switch <i> <pos>` | One SWITCH event on switch i with position pos, also when the position is the kept one. i is unsigned decimal, below `INPUT_SWITCH_COUNT`. pos is unsigned decimal, below `INPUT_SWITCH_POSITIONS`. | `ok` |
 | `char <c>` | One CHAR event | `ok` |
 | `text <string>` | One CHAR event per character. An empty string gives none. | `ok` |
 | `wait <ms>` | Holds the next lines for at least `<ms>`, unsigned decimal | `ok` when the time passed |
@@ -293,7 +295,10 @@ Words are separated by runs of blanks. For `text`, the string is the rest of the
 | `err unknown command` | First word is not a command and no handler is set |
 | `err unknown key` | `key` with a name `input_key_name()` does not return |
 | `err bad value` | `key` with a third word other than `1` or `0` |
-| `err bad steps` | `dial` with a value that is not a number, is 0 or is out of range |
+| `err bad steps` | `dial` with a value that is not a number, is 0 or is out of range, or with no value |
+| `err bad dial` | `dial` with two arguments and a first one that is not an unsigned number below `INPUT_DIAL_COUNT` |
+| `err bad switch` | `switch` with no index, or one that is not an unsigned number below `INPUT_SWITCH_COUNT` |
+| `err bad position` | `switch` with no position, or one that is not an unsigned number below `INPUT_SWITCH_POSITIONS` |
 | `err one character` | `char` with zero or more than one character |
 | `err bad time` | `wait` with a value that is not an unsigned number |
 | `err line too long` | Line over 127 characters. The backend drops the line and answers once, at its CR or LF. The next line reads normally. |

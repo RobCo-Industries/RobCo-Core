@@ -18,6 +18,7 @@ static const char *type_name(unsigned type)
     case INPUT_EV_KEY:  return "key";
     case INPUT_EV_DIAL: return "dial";
     case INPUT_EV_CHAR: return "char";
+    case INPUT_EV_SWITCH: return "switch";
     default:            return "unknown";
     }
 }
@@ -90,6 +91,7 @@ static void tick_timing(void)
  * "dial0=<n> dial1=<n> dial2=<n> dial3=<n> dropped=<n>". "ticks" answers
  * "count=<n> missed=<n> maxgap=<us> jitter=<us>": tick_count(),
  * tick_missed() and the tick timing above since the last "ticks".
+ * "state" answers "switch0=<n>", -1 while no position is known.
  * Unknown commands answer err.
  */
 static int script_command(int argc, char *argv[], input_script_reply_t *reply, void *ctx)
@@ -102,6 +104,11 @@ static int script_command(int argc, char *argv[], input_script_reply_t *reply, v
         k_snprintf(line, sizeof(line), "dial0=%d dial1=%d dial2=%d dial3=%d dropped=%u",
                    (int)input_dial_total(0), (int)input_dial_total(1),
                    (int)input_dial_total(2), (int)input_dial_total(3), input_dropped());
+        reply->write(line);
+        return 0;
+    }
+    if (k_strcmp(argv[0], "state") == 0) {
+        k_snprintf(line, sizeof(line), "switch0=%d", input_switch_pos(0));
         reply->write(line);
         return 0;
     }

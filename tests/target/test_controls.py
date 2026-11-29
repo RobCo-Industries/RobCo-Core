@@ -127,3 +127,43 @@ def test_controls_four_dials_turn_alone(board, example_image):
                 assert (got, ev) == (want, [("dial", str(dial), sign)] * abs(detents)), \
                     (dial, detents, vm.serial)
         no_exception(vm)
+
+
+def script_events(vm):
+    return [(m["type"], m["code"], int(m["value"]))
+            for m in markers(vm, "event") if m["src"] == "script"]
+
+
+def wait_script(vm, n):
+    deadline = time.monotonic() + TIMEOUT
+    while len(script_events(vm)) < n and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(0.3)
+    return script_events(vm)
+
+
+def test_controls_script_switch(board, example_image):
+    """switch <i> <pos> pushes a SWITCH event and keeps the position; dial <i> <n> turns any dial."""
+    with boot(example_image("controls"), board, serial2=True) as vm:
+        start(vm, "disabled_stuck")
+        assert vm.script("state") == ("ok", ["switch0=-1"]), vm.serial2
+        assert vm.script("switch 0 2").status == "ok", vm.serial2
+        assert wait_script(vm, 1) == [("switch", "0", 2)], vm.serial
+        assert vm.script("state") == ("ok", ["switch0=2"]), vm.serial2
+        assert vm.script("switch 0 2").status == "ok", vm.serial2
+        assert wait_script(vm, 2) == [("switch", "0", 2)] * 2, vm.serial
+        assert vm.script("switch 0 31").status == "ok", vm.serial2
+        assert vm.script("state") == ("ok", ["switch0=31"]), vm.serial2
+        bad = [("switch", "err bad switch"), ("switch 1 0", "err bad switch"),
+               ("switch x 0", "err bad switch"), ("switch 0", "err bad position"),
+               ("switch 0 32", "err bad position"), ("switch 0 -1", "err bad position"),
+               ("switch 0 +1", "err bad position"), ("switch 0 x", "err bad position"),
+               ("switch 0 1 2", "err bad position")]
+        for line, answer in bad:
+            assert vm.script(line) == (answer, []), (line, vm.serial2)
+        assert vm.script("state") == ("ok", ["switch0=31"]), vm.serial2
+        assert wait_script(vm, 3) == [("switch", "0", 2)] * 2 + [("switch", "0", 31)], vm.serial
+        assert vm.script("dial 2 +1").status == "ok", vm.serial2
+        assert vm.script("dial 3 -2").status == "ok", vm.serial2
+        assert totals(vm) == [0, 0, 1, -2], vm.serial2
+        no_exception(vm)
