@@ -78,6 +78,11 @@ int input_gpiox_add_button(unsigned pin, unsigned code)
         (used & ((uint32_t)1 << pin))) {
         return INPUT_ERR_ARG;
     }
+    for (unsigned i = 0; i < nbuttons; i++) {
+        if (buttons[i].code == code) {
+            return INPUT_ERR_ARG;
+        }
+    }
     buttons[nbuttons].pin = (uint8_t)pin;
     buttons[nbuttons].code = (uint8_t)code;
     nbuttons++;
@@ -203,7 +208,8 @@ int input_gpiox_start(unsigned chip, uint32_t period_ms, unsigned debounce_ms)
         status = INPUT_GPIOX_OFF;
         return INPUT_ERR_SPACE;
     }
-    samples = (debounce_ms + period_ms - 1) / period_ms;
+    /* Rounded up without a sum that could wrap. */
+    samples = debounce_ms / period_ms + (debounce_ms % period_ms != 0);
     if (samples < 1) {
         samples = 1;
     }

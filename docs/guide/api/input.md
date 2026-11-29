@@ -257,7 +257,7 @@ Buttons and one switch with one line per position, on the input port of one PCA9
 int input_gpiox_add_button(unsigned pin, unsigned code);
 ```
 
-Registers a button that ties `pin` to ground. Returns `0`, `INPUT_ERR_ARG` for a pin of 8 or more, a pin a button or the switch already uses, `INPUT_KEY_NONE` or a code of `INPUT_KEY_COUNT` or more, or `INPUT_ERR_STATE` after a start that returned `0`.
+Registers a button that ties `pin` to ground. Returns `0`, `INPUT_ERR_ARG` for a pin of 8 or more, a pin a button or the switch already uses, `INPUT_KEY_NONE`, a code of `INPUT_KEY_COUNT` or more or a code another button of this backend already has, or `INPUT_ERR_STATE` after a start that returned `0`.
 
 ```c
 int input_gpiox_add_switch(unsigned first_pin, unsigned positions);

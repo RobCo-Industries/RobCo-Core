@@ -501,7 +501,8 @@ enum {
 /*
  * A button that ties `pin` to ground. Before a successful start, else
  * INPUT_ERR_STATE. INPUT_ERR_ARG for a pin at or above GPIOX_PINS, a pin
- * already in use, INPUT_KEY_NONE or a code at or above INPUT_KEY_COUNT.
+ * already in use, INPUT_KEY_NONE, a code at or above INPUT_KEY_COUNT or
+ * a code another button of this backend already has.
  * A button that reads pressed at the start, or when the chip answers
  * again after a loss, gives no press until its line has read 1 once.
  */

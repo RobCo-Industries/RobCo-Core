@@ -448,3 +448,42 @@ TEST(status_names)
     CHECK_STR(input_gpiox_status_name(INPUT_GPIOX_ABSENT), "absent");
     CHECK_STR(input_gpiox_status_name(99), "unknown");
 }
+
+/* Debounce count after a start with one button, for a period and a time. */
+static unsigned samples_for(uint32_t period_ms, unsigned debounce_ms)
+{
+    reset();
+    CHECK_EQ(input_gpiox_add_button(LIGHT_PIN, INPUT_KEY_LIGHT), 0);
+    CHECK_EQ(input_gpiox_start(0, period_ms, debounce_ms), 0);
+    return deb.stable;
+}
+
+TEST(debounce_samples)
+{
+    CHECK_EQ(samples_for(20, 0), 1u);
+    CHECK_EQ(samples_for(20, 1), 1u);
+    CHECK_EQ(samples_for(20, 40), 2u);
+    CHECK_EQ(samples_for(20, 41), 3u);
+    CHECK_EQ(samples_for(20, 5100), 255u);
+    CHECK_EQ(samples_for(20, 5101), 255u);
+    CHECK_EQ(samples_for(1, 255), 255u);
+    CHECK_EQ(samples_for(1, 256), 255u);
+    CHECK_EQ(samples_for(20, UINT32_MAX), 255u);
+    CHECK_EQ(samples_for(INPUT_GPIOX_PERIOD_MAX_MS, UINT32_MAX), 255u);
+}
+
+TEST(add_button_duplicate_code)
+{
+    reset();
+    CHECK_EQ(input_gpiox_add_button(LIGHT_PIN, INPUT_KEY_LIGHT), 0);
+    CHECK_EQ(input_gpiox_add_button(POWER_PIN, INPUT_KEY_LIGHT), INPUT_ERR_ARG);
+    CHECK_EQ(input_gpiox_add_button(7, INPUT_KEY_POWER), 0);
+    CHECK_EQ(input_gpiox_start(0, PERIOD, DEBOUNCE), 0);
+    pin_low(POWER_PIN);
+    steps(3);
+    CHECK_EQ(nlog, 0u);
+    pin_low(LIGHT_PIN);
+    steps(3);
+    CHECK_EQ(nlog, 1u);
+    check_ev(0, INPUT_EV_KEY, INPUT_KEY_LIGHT, INPUT_PRESS);
+}
