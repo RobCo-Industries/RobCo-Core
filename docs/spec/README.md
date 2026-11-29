@@ -48,6 +48,7 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | Input from GPIO buttons, a dial and serial lines, `input_*()` | Implemented, pending hardware validation |
 | PWM audio with a trace backend, `audio_*()` | Implemented, pending hardware validation |
 | I2C, SPI, DS1307, DS1338 and DS3231 RTC | Implemented, pending hardware validation |
+| Pip-Boy controls: the pin of each control, the mode selector's wiring and what Pip-OS reads from the expander | Specified |
 
 ### MEMORY_MAP.md
 
@@ -109,6 +110,12 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | ABI 1.6: one gain per play, the square law of the four levels and a level change with no click | Specified |
 | ABI 1.6: the stored levels in `/PIPBOY/PIPOS.SET` and the `ev=levels` marker | Specified |
 | ABI 1.6: the `gain` field of a start line and the `op=gain` line of the audio trace | Implemented |
+| ABI 2.0: the input contract, with `read_mode`, `read_dial` by dial, the long push and the click, `PIP_EV_MODE` and `PIP_EV_SYSTEM` | Specified |
+| ABI 2.0: the system controls, with the volume wheel, the three screen states, the halt by the power button and `PIP_HW_CONTROLS` | Specified |
+| ABI 2.0: a new position of the mode selector ends a holotape, and `holo_launch` returns `-PIP_ECANCELED` | Specified |
+| ABI 2.0: the `[input]` keys of `PIPOS.CFG` and a target of major 2 in the SDK | Specified |
+
+Pip-OS, in its own repository, implements the ABI up to 1.6. No code implements ABI 2.0 yet, there or here. The image code and `tools/rimg.py` of this repository still take ABI major 1 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).
 
 ### TESTING.md
 
