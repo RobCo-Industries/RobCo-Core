@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /*
- * Input events from GPIO buttons, a rotary dial and serial lines.
+ * Input events from GPIO buttons, up to four rotary dials and serial lines.
  * Backends push events into one queue. The main loop reads them.
  */
 
@@ -37,7 +37,9 @@
 #define INPUT_KEY_F3        9
 #define INPUT_KEY_F4        10
 #define INPUT_KEY_DIAL_PUSH 11
-#define INPUT_KEY_COUNT     12
+#define INPUT_KEY_LIGHT     12
+#define INPUT_KEY_POWER     13
+#define INPUT_KEY_COUNT     14
 
 typedef struct {
     uint8_t type;       /* INPUT_EV_* */
@@ -63,8 +65,8 @@ typedef struct {
 #define INPUT_DROP_NEWEST   0       /* a full queue refuses the new event (default) */
 #define INPUT_DROP_OLDEST   1       /* a full queue drops its oldest event for the new one */
 
-/* Dials with a running total, input_dial_total(). Covers INPUT_GPIO_MAX_DIALS. */
-#define INPUT_DIAL_COUNT    2
+/* Dials with a running total, input_dial_total(): indexes 0 to 3. Covers INPUT_GPIO_MAX_DIALS. */
+#define INPUT_DIAL_COUNT    4
 
 /* Switches with a kept position, input_switch_pos(). */
 #define INPUT_SWITCH_COUNT      1
@@ -380,7 +382,7 @@ const char *input_key_name(unsigned code);
 /* ---- GPIO backend, src/drv/input_gpio.c ---- */
 
 #define INPUT_GPIO_MAX_BUTTONS  16
-#define INPUT_GPIO_MAX_DIALS    2
+#define INPUT_GPIO_MAX_DIALS    4   /* dials the GPIO backend takes, each with a total */
 #define INPUT_GPIO_NO_PIN       (-1)
 #define INPUT_GPIO_GUARD_MS     100
 

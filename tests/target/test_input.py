@@ -109,6 +109,19 @@ def test_input_script(board, example_image):
         no_exception(vm)
 
 
+def test_input_script_light_power(board, example_image):
+    """The light and power key codes have names, so the script channel takes them."""
+    with boot(example_image("input"), board, serial2=True) as vm:
+        start(vm)
+        vm.send("key light\nkey power 1\nkey power 0\n", port=1)
+        got = wait_count(vm, lambda: replies(vm), 3)
+        assert got == ["ok"] * 3, vm.serial2
+        expected = tap("light") + tap("power")
+        wait_count(vm, lambda: events(vm, "script"), len(expected))
+        time.sleep(0.3)
+        assert events(vm, "script") == expected, vm.serial
+        no_exception(vm)
+
 def test_input_script_wait(board, example_image):
     """`wait` holds the next line for at least its time, in guest milliseconds."""
     with boot(example_image("input"), board, serial2=True) as vm:

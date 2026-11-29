@@ -29,7 +29,7 @@ static int in_poll;
 
 static const char *const key_names[INPUT_KEY_COUNT] = {
     0, "up", "down", "left", "right", "select", "back",
-    "f1", "f2", "f3", "f4", "dial_push",
+    "f1", "f2", "f3", "f4", "dial_push", "light", "power",
 };
 
 const char *input_key_name(unsigned code)

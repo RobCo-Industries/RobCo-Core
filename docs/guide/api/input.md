@@ -59,8 +59,9 @@ No backend pushes a SWITCH event yet. A project or a later backend pushes it wit
 | `INPUT_KEY_DOWN` | `2` | | `INPUT_KEY_F3` | `9` |
 | `INPUT_KEY_LEFT` | `3` | | `INPUT_KEY_F4` | `10` |
 | `INPUT_KEY_RIGHT` | `4` | | `INPUT_KEY_DIAL_PUSH` | `11` |
-| `INPUT_KEY_SELECT` | `5` | | `INPUT_KEY_COUNT` | `12` |
-| `INPUT_KEY_BACK` | `6` | | | |
+| `INPUT_KEY_SELECT` | `5` | | `INPUT_KEY_LIGHT` | `12` |
+| `INPUT_KEY_BACK` | `6` | | `INPUT_KEY_POWER` | `13` |
+| | | | `INPUT_KEY_COUNT` | `14` |
 
 | Error | Value | Meaning |
 |---|---|---|
@@ -140,13 +141,13 @@ int input_add_poller(void (*fn)(void));
 const char *input_key_name(unsigned code);
 ```
 
-`input_add_poller()` adds a function that `input_poll()` runs in main context. Returns `0`, `INPUT_ERR_ARG` for a null function, or `INPUT_ERR_SPACE` past four pollers. Backends use it. There is no way to remove one. `input_key_name()` returns `"up"`, `"down"`, `"left"`, `"right"`, `"select"`, `"back"`, `"f1"` to `"f4"` or `"dial_push"`, or 0 for an unknown code.
+`input_add_poller()` adds a function that `input_poll()` runs in main context. Returns `0`, `INPUT_ERR_ARG` for a null function, or `INPUT_ERR_SPACE` past four pollers. Backends use it. There is no way to remove one. `input_key_name()` returns `"up"`, `"down"`, `"left"`, `"right"`, `"select"`, `"back"`, `"f1"` to `"f4"`, `"dial_push"`, `"light"` or `"power"`, or 0 for an unknown code.
 
 ```c
 int32_t input_dial_total(unsigned dial);
 ```
 
-Returns the sum of the signed detent steps of DIAL events with code `dial` since `input_init()`. It counts the events the queue dropped, so a caller that reads it never loses steps. The sum wraps as a 32-bit two's-complement counter: keep the last value and take the difference. Returns `0` for a dial at or above `INPUT_DIAL_COUNT` (2, which covers `INPUT_GPIO_MAX_DIALS` and the script channel's dial 0). DIAL events with a higher code still reach the queue. Safe from any context.
+Returns the sum of the signed detent steps of DIAL events with code `dial` since `input_init()`. It counts the events the queue dropped, so a caller that reads it never loses steps. The sum wraps as a 32-bit two's-complement counter: keep the last value and take the difference. Returns `0` for a dial at or above `INPUT_DIAL_COUNT` (4, which covers `INPUT_GPIO_MAX_DIALS` and the script channel's dial 0). DIAL events with a higher code still reach the queue. Safe from any context.
 
 ```c
 int input_switch_pos(unsigned sw);
@@ -180,7 +181,7 @@ int input_room(unsigned n);
 | Constant | Value | Meaning |
 |---|---|---|
 | `INPUT_GPIO_MAX_BUTTONS` | `16` | Buttons, dial push buttons included |
-| `INPUT_GPIO_MAX_DIALS` | `2` | Dials |
+| `INPUT_GPIO_MAX_DIALS` | `4` | Dials |
 | `INPUT_GPIO_NO_PIN` | `-1` | A dial without a push button |
 | `INPUT_GPIO_GUARD_MS` | `100` | Length of the stuck-line guard |
 
@@ -194,7 +195,7 @@ Registers a button. `active_level` is `0` when the pressed button reads low (a b
 int input_gpio_add_dial(unsigned pin_a, unsigned pin_b, int push_pin, unsigned per_detent);
 ```
 
-Registers a quadrature dial with pull-ups on both pins, and an optional active-low push button with a pull-up that reports `INPUT_KEY_DIAL_PUSH`. The push button takes a button slot. `per_detent` is the number of A/B transitions per click: 1, 2 or 4. Swap `pin_a` and `pin_b` if the dial counts the wrong way. Returns `0`, `INPUT_ERR_ARG` for a bad pin, equal A and B pins or another `per_detent`, `INPUT_ERR_SPACE` past 2 dials or when the push button finds no button slot, or `INPUT_ERR_STATE` after `input_gpio_start()`.
+Registers a quadrature dial with pull-ups on both pins, and an optional active-low push button with a pull-up that reports `INPUT_KEY_DIAL_PUSH`. The push button takes a button slot. `per_detent` is the number of A/B transitions per click: 1, 2 or 4. Swap `pin_a` and `pin_b` if the dial counts the wrong way. Returns `0`, `INPUT_ERR_ARG` for a bad pin, equal A and B pins or another `per_detent`, `INPUT_ERR_SPACE` past 4 dials or when the push button finds no button slot, or `INPUT_ERR_STATE` after `input_gpio_start()`.
 
 ```c
 int input_gpio_start(uint32_t tick_hz, unsigned debounce_ms);
