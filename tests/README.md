@@ -119,6 +119,9 @@ temporary directory outside the repository and builds it there.
   a timeout or a failed test.
 - `harness/boot.py`: boots a raw image at 0x8000 like the GPU firmware.
   Gives serial read and write, `@RC` marker parsing and screendumps.
+- `harness/pigpiox.py`: drives the input lines of QEMU's `pca9554`
+  model through qtest: device arguments, button levels and a one-of-N
+  switch.
 - `harness/sdimage.py`: builds MBR + FAT SD images with mtools.
 - `harness/plugin.py`: the pytest plugin with `--board` and the `board`,
   `need_mtools` and `robco_build` fixtures. `conftest.py` enables it,
@@ -150,7 +153,9 @@ temporary directory outside the repository and builds it there.
   qtest, and needs the `ticks` command of `examples/input`.
   `test_controls.py` drives the four dials and the push of
   `examples/controls` the same way, with that example's `ticks` command,
-  and drives its switch and dials through the script channel.
+  and drives its switch and dials through the script channel. It also
+  attaches a `pca9554` model at `0x20` and drives the mode switch and
+  the two buttons on its lines through `harness/pigpiox.py`.
   `test_rtc.py` attaches QEMU's `ds1338` model at I2C address `0x68`.
   `test_gpiox.py` attaches two `pca9554` models at `0x20` and `0x21`.
   `test_spi.py` attaches a `w25q32` SPI flash. `demo` and `chain1` also
@@ -202,6 +207,7 @@ temporary directory outside the repository and builds it there.
 | V21 | raspi0, 1ap, 2b, 3b | SPI0 drives no CS lines. Every device on `spi` gets every byte and the replies OR. Each device needs its own `cs=` index. | One device per bus in tests. CS runs on hardware. |
 | V22 | raspi0, 1ap, 2b, 3b | A read-only drive is refused as an SD card. QMP `eject` and `blockdev-change-medium` work on `sd0`; EMMC present state bits 16 and 18 follow. | Card removal tests on the EMMC path. |
 | V23 | raspi0, 1ap, 2b, 3b | Guest code moves 2 MiB through the SPI0 FIFO in about 2 s. | Time budgets for SPI tests. |
+| V24 | raspi0, 1ap, 2b, 3b | A `pca9554` input level set with `set_irq_in` on a stopped machine stays when the guest starts. Lines 2 and 6 set low before `cont` read `0xBB`. | `boot(..., pre_start=fn)` sets expander lines the guest reads first. |
 
 V4 and V8 are not checked here.
 
@@ -251,6 +257,10 @@ For the Pi's own GPIO pins, `gpio_high=[...]` drives those pins high
 before the guest starts, and `PiGpio` from `harness/pigpio.py` presses
 buttons and turns a dial (V19). `tests/target/test_input_gpio.py` shows
 how, and `docs/spec/TESTING.md` lists the functions.
+`pre_start=fn` calls `fn(qemu)` once after the `gpio_high` writes and
+before the guest starts, so a test can set a device input, such as an
+expander line, that the guest reads first (V24). It needs `qtest=True`
+to drive a line.
 
 The guest may still be printing when a test reads its output.
 `vm.serial` and `vm.serial2` return everything received so far.

@@ -9,7 +9,7 @@
  */
 
 /* Event types. */
-#define INPUT_EV_KEY        1   /* value: 1 press, 0 release, 2 repeat */
+#define INPUT_EV_KEY        1   /* value: 1 press, 0 release, 2 repeat, 3 lost */
 #define INPUT_EV_DIAL       2   /* code: dial index, value: signed detent steps */
 #define INPUT_EV_CHAR       3   /* code: character or control code from a serial line */
 #define INPUT_EV_SWITCH     4   /* code: switch index, value: position, 0 up */
@@ -18,11 +18,13 @@
 #define INPUT_RELEASE       0
 #define INPUT_PRESS         1
 #define INPUT_REPEAT        2
+#define INPUT_LOST          3   /* no longer held: its source was lost, no person let go */
 
 /* Sources. */
 #define INPUT_SRC_GPIO      0
 #define INPUT_SRC_SERIAL    1
 #define INPUT_SRC_SCRIPT    2
+#define INPUT_SRC_GPIOX     3   /* buttons and a switch on a port expander */
 
 /* Logical key codes. 0 is no key. */
 #define INPUT_KEY_NONE      0
@@ -57,6 +59,7 @@ typedef struct {
 #define INPUT_ERR_SPACE     (-5)    /* a fixed table is full */
 #define INPUT_ERR_STATE     (-6)    /* wrong call order */
 #define INPUT_ERR_NO_UART   (-7)    /* the UART the backend reads is not initialised */
+#define INPUT_ERR_NO_CHIP   (-8)    /* the expander is not attached or did not answer */
 
 /* input_push() under INPUT_DROP_OLDEST: the event was queued, the oldest one dropped. */
 #define INPUT_DROPPED_OLDEST 1
@@ -351,8 +354,8 @@ int32_t input_dial_total(unsigned dial);
 /*
  * Position of switch `sw` from the last valid SWITCH event since
  * input_init(), counting events the queue dropped. INPUT_SWITCH_NONE
- * before one, or for sw >= INPUT_SWITCH_COUNT. The script backend
- * pushes SWITCH events. Any context.
+ * before one, or for sw >= INPUT_SWITCH_COUNT. The script and expander
+ * backends push SWITCH events. Any context.
  */
 int input_switch_pos(unsigned sw);
 
@@ -474,6 +477,79 @@ typedef int (*input_script_handler_t)(int argc, char *argv[], input_script_reply
  */
 void input_script_set_handler(input_script_handler_t fn, void *ctx);
 
+/* ---- Expander backend, src/drv/input_gpiox.c ---- */
+
+/*
+ * Buttons and one one-of-N switch on the input port of one PCA9554,
+ * read from input_poll() and input_wait() in main context. Events carry
+ * INPUT_SRC_GPIOX. A line reads 0 while its contact is closed. The
+ * backend never writes to the chip: attach it with gpiox_attach() first
+ * and leave its lines as inputs.
+ */
+
+#define INPUT_GPIOX_SWITCH_SAMPLES  3       /* equal reads a new switch position needs */
+#define INPUT_GPIOX_LOST_READS      5       /* failed reads in a row before INPUT_GPIOX_LOST */
+#define INPUT_GPIOX_RETRY_MS        1000    /* time between two reads while lost */
+#define INPUT_GPIOX_PERIOD_MAX_MS   1000
+
+enum {
+    INPUT_GPIOX_OFF = 0,    /* input_gpiox_start() not called */
+    INPUT_GPIOX_ACTIVE,
+    INPUT_GPIOX_LOST,       /* the chip stopped answering, the backend tries again */
+    INPUT_GPIOX_ABSENT,     /* the chip did not answer at the start */
+};
+
+/*
+ * A button that ties `pin` to ground. Before a successful start, else
+ * INPUT_ERR_STATE. INPUT_ERR_ARG for a pin at or above GPIOX_PINS, a pin
+ * already in use, INPUT_KEY_NONE, a code at or above INPUT_KEY_COUNT or
+ * a code another button of this backend already has.
+ * A button that reads pressed at the start, or when the chip answers
+ * again after a loss, gives no press until its line has read 1 once.
+ */
+int input_gpiox_add_button(unsigned pin, unsigned code);
+
+/*
+ * A one-of-N switch on the lines first_pin to first_pin + positions - 1,
+ * switch index 0. The line of the selected position reads 0. Before a
+ * successful start, else INPUT_ERR_STATE. INPUT_ERR_ARG for fewer than 2
+ * positions, a last line at or above GPIOX_PINS or a line a button uses.
+ * INPUT_ERR_SPACE for a second switch. A new position needs
+ * INPUT_GPIOX_SWITCH_SAMPLES equal reads; no line or several lines keep
+ * the last position.
+ */
+int input_gpiox_add_switch(unsigned first_pin, unsigned positions);
+
+/*
+ * Reads the port of `chip` once, at once, and registers a poller that
+ * reads it every period_ms. That first read is the first sample: a switch
+ * with one line low has its position when the call returns. The debounce
+ * count is debounce_ms / period_ms rounded up, 1 to 255. Returns 0,
+ * INPUT_ERR_STATE after a successful start, INPUT_ERR_ARG for a chip at
+ * or above GPIOX_MAX_CHIPS or a period of 0 or above
+ * INPUT_GPIOX_PERIOD_MAX_MS, INPUT_ERR_NO_CHIP when the first read fails
+ * (status INPUT_GPIOX_ABSENT, nothing registered, the call may be made
+ * again), INPUT_ERR_SPACE when no poller slot is free. Main context.
+ *
+ * INPUT_GPIOX_LOST_READS failed reads in a row make the backend lost:
+ * the status becomes INPUT_GPIOX_LOST, the lost count goes up, then each
+ * pressed button gets an INPUT_LOST event. The input core takes it as a
+ * release, so input_key_down() stays right, but no person let go: a
+ * consumer that acts on a release acts on INPUT_RELEASE only. While lost the backend reads every INPUT_GPIOX_RETRY_MS and
+ * keeps the switch position. The first good read makes it active again.
+ * Each read on a dead bus can block for about 20 ms.
+ */
+int input_gpiox_start(unsigned chip, uint32_t period_ms, unsigned debounce_ms);
+
+/* INPUT_GPIOX_OFF, _ACTIVE, _LOST or _ABSENT. */
+int input_gpiox_status(void);
+
+/* "off", "active", "lost", "absent", or "unknown" for another value. */
+const char *input_gpiox_status_name(int status);
+
+/* Times the backend went lost since the last successful start. A consumer
+ * tells a lost key by the INPUT_LOST value, not by this count. */
+unsigned input_gpiox_lost_count(void);
 
 /* ---- Pure script line reader, src/lib/input_line.c ---- */
 

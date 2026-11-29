@@ -209,6 +209,8 @@ $(HOST_BUILD)/tft_tool: tests/host/tft_tool.c src/drv/tft_ili9341.c examples/tft
 
 # test_gpiox.c includes the driver source to run it on a fake bus.
 $(HOST_BUILD)/test_gpiox: src/drv/gpiox_pca9554.c
+# test_input_gpiox.c includes the expander input backend to run it on a fake port.
+$(HOST_BUILD)/test_input_gpiox: src/drv/input_gpiox.c
 # test_input_gpio.c includes the GPIO input driver to run it on fake pins.
 $(HOST_BUILD)/test_input_gpio: src/drv/input_gpio.c
 # test_sd_card_detect includes the EMMC driver to run it on a fake controller.

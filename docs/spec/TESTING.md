@@ -315,6 +315,7 @@ Pi 2 runs only in QEMU. Real hardware is the authority for BCM2837, GPIO input, 
 | Gap | Fact | Coverage |
 |---|---|---|
 | GPIO input | An undriven pin reads 0 and pulls change nothing (V12, V19). There are no input lines, edge and level events are not modelled and no GPIO interrupt comes. A qtest write to GPSET0/1 or GPCLR0/1 sets the level of any pin (V19). | `test_input_gpio.py` drives buttons and the dial through `pigpio.py` on every board, and checks the stuck-line guard with every line low and with only the dial high. `test_controls.py` checks it on `examples/controls` with the push held and with every line low, and the host test `test_input_gpio.c` runs the guard on fake pins. Real contacts, pulls and edges run on the hardware checklist. |
+| Expander inputs | The `pca9554` model answers every transfer at once, has no bounce and cannot go silent. | `test_controls.py` drives the switch and the two buttons of `examples/controls` through `pigpiox.py`, and sets lines before the guest starts. To make every read fail it detaches the chip in the guest, which gives `GPIOX_ERR_DETACHED` where a dead chip gives `GPIOX_ERR_BUS`. The backend treats every failed read alike, and the host test `test_input_gpiox.c` covers the bus error. A dead bus, the pull-ups and real contacts run on the hardware checklist. |
 | PWM audio | Not modelled. Reading PWM data-aborts on `raspi0` and `raspi1ap` (V7). On `raspi2b` and `raspi3b` writes are dropped. | Host tests for the notes, the sequencer and the PCM engine. The audio driver probes PWM and falls back to the trace backend, which the target test checks. PCM on the trace backend runs the real timer channel 3 IRQ. Sound runs on the hardware checklist. |
 | Real SPI signalling | QEMU ignores the rate, the mode and chip select. | `test_spi.py` checks the data path with the flash model. Rates, modes and chip select levels run on the hardware checklist. |
 | SD card in SPI mode | No SD card model attaches to SPI0 (V20). SPI0 has no chip select lines (V21). | A host-side card model tests the driver. See [SD card over SPI](#sd-card-over-spi). |
@@ -327,11 +328,17 @@ Pi 2 runs only in QEMU. Real hardware is the authority for BCM2837, GPIO input, 
 
 ### GPIO buttons and dials in project tests
 
-A project test can drive the Pi's own button and dial lines. Boot with `qtest=True` and list every active-low line in `gpio_high=`, so it reads released before the guest starts. Then use `PiGpio` from `tests/harness/pigpio.py`: `press()`, `release()` and `tap()` for buttons, `bounce()` for chatter, `turn()` for a dial with 4 transitions per detent. Timing follows the host clock. Hold a press for several ticks of the guest, and use `slip()` on `io.log` to check how late the host was. Lines on an I2C expander use `set_irq_in` instead, as `test_gpiox.py` does.
+A project test can drive the Pi's own button and dial lines. Boot with `qtest=True` and list every active-low line in `gpio_high=`, so it reads released before the guest starts. Then use `PiGpio` from `tests/harness/pigpio.py`: `press()`, `release()` and `tap()` for buttons, `bounce()` for chatter, `turn()` for a dial with 4 transitions per detent. Timing follows the host clock. Hold a press for several ticks of the guest, and use `slip()` on `io.log` to check how late the host was. Lines on an I2C expander use `set_irq_in` instead, through `PiGpiox` from `tests/harness/pigpiox.py`. Add the model with `device_args()` and set lines the guest reads first with `pre_start=`.
 
 | Function | What it does |
 |---|---|
 | `boot(..., qtest=True, gpio_high=pins)` | Drives `pins` high before the guest starts |
+| `boot(..., pre_start=fn)` | Calls `fn(qemu)` once after the `gpio_high` writes, before the guest starts (V24) |
+| `device_args(addr=0x20, dev_id="xpad")`, `device_path(dev_id="xpad")` | QEMU arguments for one `pca9554` model on I2C bus 1, and its QOM path |
+| `PiGpiox(target, dev_id="xpad", names=None, active_low=True)` | Wraps the qtest socket for that model's input lines. Takes a `Vm` or a `Qemu`. |
+| `PiGpiox.set(pin, level)`, `press(pin)`, `release(pin)`, `tap(pin, hold_s)` | Line levels through `set_irq_in`, buttons active low unless `active_low=False` |
+| `PiGpiox.port(mask, bits)` | Sets each pin in `mask` to its bit |
+| `PiGpiox.select(lines, pos)`, `one_of(lines, pos)` | A one-of-N switch at `pos`: the other lines go high first, then the line of `pos` low. `None` leaves every line high. |
 | `PiGpio(vm, board, names=None, active_low=True)` | Wraps the qtest socket. `names` maps button names to pins. |
 | `set(pin, level)`, `get(pin)` | Writes a level through GPSET or GPCLR, reads the GPLEV bit |
 | `press(pin)`, `release(pin)`, `tap(pin, hold_s)` | Button levels, active low unless `active_low=False` |
@@ -436,6 +443,7 @@ What stays for hardware: real cards and their timing, the slow start and the off
 | V21 | SPI0 drives no chip select lines. Every device on bus `spi` gets every byte, whatever the CS field says, and the replies are ORed. Each device needs its own `cs=` index. | Never putting two devices on the bus in one test |
 | V22 | A read-only drive is refused as an SD card. QMP `eject` and `blockdev-change-medium` work on the `sd0` drive, and EMMC present state bits 16 and 18 follow them. | Card removal tests on the EMMC path |
 | V23 | Guest code moves 2 MiB through the SPI0 FIFO, one byte at a time, in about 2 s on every board | Test time budgets for SPI drivers |
+| V24 | A `pca9554` input level set with qtest `set_irq_in` on a stopped machine stays when the guest starts | `boot(..., pre_start=fn)` and the expander position at power-on |
 
 V4 and V8 are not checked.
 

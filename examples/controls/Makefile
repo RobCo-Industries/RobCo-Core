@@ -1,4 +1,5 @@
-# Four dials and a push on the GPIO backend, with the script backend.
+# Four dials and a push on the GPIO backend, a switch and two buttons on the
+# expander backend, with the script backend.
 
 ROBCO_CORE ?= ../..
 IMAGE      := controls

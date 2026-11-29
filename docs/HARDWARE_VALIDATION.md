@@ -291,6 +291,11 @@ Use a PCA9554 at `0x20` and another at `0x21`, with LEDs on outputs and switches
 | Component | Boards | Run | Look for |
 |---|---|---|---|
 | PCA9554 pins | All | `examples/gpiox`, press a key at each `ev=wait` | `ev=attach ... rc=0` for both chips, `ev=absent ... rc=-32`, the LED patterns of each step, and `ev=in` bits that match the switches |
+| Expander switch positions | All | `examples/controls` with the five-way switch on bits 0 to 4 of a PCA9554 at `0x20`, turn it through each stop | `ev=xpad ... status=active`, and one `type=switch src=gpiox` event with the value of each stop |
+| Expander switch between stops | All | `examples/controls`, hold the switch between two stops | No switch event, and `state` keeps `switch0=` at the last stop |
+| Expander buttons | All | `examples/controls`, click the flashlight button on bit 5 and the power button on bit 6 | One press and one release per click, `src=gpiox`, code `light` or `power` |
+| Expander button held at power-on | All | `examples/controls`, hold the power button while the board starts, then let go and click | No press while held, then one press and release per click |
+| Expander pulled and put back | All | `examples/controls`, pull the chip's SDA wire, then put it back | `state` shows `xpad=lost` and `lost=1`, a held button gets one release, then `xpad=active` and the switch position after the wire is back |
 | No glitch at attach | All | `examples/gpiox` reset while outputs drive LEDs | A logic analyser shows only reads during `gpiox_attach()`, and the LEDs do not flicker |
 
 ## Watchdog

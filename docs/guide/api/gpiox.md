@@ -80,10 +80,10 @@ The shadow logic, in `src/lib/gpiox_shadow.c`, runs on the host. `gpiox_regs_t` 
 
 ### Not done
 
-- The chip's interrupt output. Poll `gpiox_read_port()` instead.
+- The chip's interrupt output. Poll `gpiox_read_port()` instead. The input backend does this for buttons and a switch: see [Expander buttons and switch](input.md#expander-buttons-and-switch).
 - The 16-bit parts such as the PCA9555 and TCA9535.
 - Polarity inversion: the driver keeps it at zero.
 
 ### QEMU
 
-QEMU's `pca9554` model sits on `i2c-bus.1` at any address. `tests/target/test_gpiox.py` reads output pins through QMP `qom-get` and drives input pins through qtest. Canary V17 in [tests/README.md](../../../tests/README.md#canary-facts) lists what the model does. The driver is not validated on hardware.
+QEMU's `pca9554` model sits on `i2c-bus.1` at any address. `tests/target/test_gpiox.py` reads output pins through QMP `qom-get` and drives input pins through qtest. Canary V17 in [tests/README.md](../../../tests/README.md#canary-facts) lists what the model does. `tests/harness/pigpiox.py` drives the model's input lines from a test, also before the guest starts. The driver is not validated on hardware.

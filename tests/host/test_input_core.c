@@ -392,3 +392,45 @@ TEST(core_switch_out_of_range)
     CHECK_EQ(input_core_switch_pos(&c, 1), INPUT_SWITCH_NONE);
     CHECK_EQ(input_core_switch_pos(&c, 0xffffffffu), INPUT_SWITCH_NONE);
 }
+
+TEST(core_lost_ends_hold_and_repeat)
+{
+    input_core_t c;
+    input_event_t e;
+    int pressed = 1;
+
+    input_core_init(&c);
+    e = key(INPUT_SRC_GPIOX, INPUT_KEY_POWER, INPUT_PRESS);
+    input_core_push(&c, &e, 0);
+    CHECK_EQ(c.hold.rep_code, INPUT_KEY_POWER);
+    e = key(INPUT_SRC_GPIOX, INPUT_KEY_POWER, INPUT_LOST);
+    CHECK_EQ(input_core_push(&c, &e, &pressed), 0);
+    CHECK_EQ(pressed, 0);
+    CHECK(!input_hold_down(&c.hold, INPUT_KEY_POWER));
+    CHECK_EQ(c.hold.rep_code, 0);
+    CHECK_EQ(input_queue_pop(&c.queue, &e), 1);
+    CHECK_EQ(e.value, INPUT_PRESS);
+    CHECK_EQ(input_queue_pop(&c.queue, &e), 1);
+    CHECK_EQ(e.value, INPUT_LOST);
+}
+
+TEST(core_lost_not_held_changes_nothing)
+{
+    input_core_t c;
+    input_event_t e;
+    int pressed = 1;
+
+    input_core_init(&c);
+    e = key(INPUT_SRC_GPIO, INPUT_KEY_UP, INPUT_PRESS);
+    input_core_push(&c, &e, 0);
+    e = key(INPUT_SRC_GPIOX, INPUT_KEY_UP, INPUT_LOST);
+    CHECK_EQ(input_core_push(&c, &e, &pressed), 0);
+    CHECK_EQ(pressed, 0);
+    CHECK(input_hold_down(&c.hold, INPUT_KEY_UP));
+    CHECK_EQ(c.hold.rep_code, INPUT_KEY_UP);
+    CHECK_EQ(c.hold.rep_source, INPUT_SRC_GPIO);
+    e = key(INPUT_SRC_GPIOX, INPUT_KEY_DOWN, INPUT_LOST);
+    input_core_push(&c, &e, 0);
+    CHECK(!input_hold_down(&c.hold, INPUT_KEY_DOWN));
+    CHECK_EQ(input_queue_count(&c.queue), 3u);
+}
