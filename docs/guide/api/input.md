@@ -534,7 +534,7 @@ with boot(img, board, qtest=True, gpio_high=[5, 6, 16, 23, 24]) as vm:
     io.turn(23, 24, detents=3, state_s=0.03)
 ```
 
-`tests/target/test_input_gpio.py` runs the buttons, repeat, the guard, the dial and its limit this way on all four boards. Timing comes from the host, so each test names its allowance.
+`tests/target/test_input_gpio.py` runs the buttons, repeat, the guard, the dial and its limit this way on all four boards. Timing comes from the host, so each test names its allowance. `examples/controls` reads four dials and a push on the GPIO of the Pip-Boy controls, and `tests/target/test_controls.py` turns each dial alone and holds the push at start.
 
 The QEMU tick is not exact. Gaps between callbacks are often 12 to 13 ms and reach 55 ms under host load. Each timed run reads the guest's `ticks` command before and after, so its numbers cover that run only. The missed count never resets, so the test subtracts the count read before the run. A run is tried again, then skipped with its numbers, only when they show the guest could not see what the test claims. Any other wrong result fails.
 

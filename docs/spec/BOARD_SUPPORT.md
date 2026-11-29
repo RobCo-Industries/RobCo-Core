@@ -153,7 +153,7 @@ GPIO 24, the usual reset pin in panel guides, is Dial B in the input mapping abo
 
 The Pip-Boy board has seven controls: a mode selector with five positions, a list knob with a push, a submenu wheel, a radio tuner, a volume wheel, a flashlight button and a power button. [PIPOS_ABI.md](./PIPOS_ABI.md#input) says what each one does, from ABI 2.0. This table is their wiring. It is the wiring of that board, not a library default.
 
-No code reads the controls this way yet, in this repository or in Pip-OS, and nothing here is validated on hardware.
+`examples/controls` reads the four encoders and the list push on these GPIO. No code reads the expander lines yet. Pip-OS reads none of these controls yet. Nothing here is validated on hardware.
 
 | Control | Signal | Pin |
 |---|---|---|
