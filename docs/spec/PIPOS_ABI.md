@@ -380,7 +380,7 @@ Pip-OS keeps one position. It takes a new one only once the selector has settled
 | The selector is between two positions | The position Pip-OS kept | None |
 | The selector reports no position where it rests: a broken line, a broken common wire or two lines at once | The position Pip-OS kept | None |
 | Pip-OS took no position since boot, with `PIP_HW_CONTROLS` set: the selector has reported none so far | `-PIP_ENODEV` | None. The first position Pip-OS takes later sends one event. |
-| No expander, `PIP_HW_CONTROLS` clear | `-PIP_ENODEV` | None |
+| No expander, `PIP_HW_CONTROLS` clear, and no position set from the serial console or the script channel | `-PIP_ENODEV` | None |
 | The expander stops answering while Pip-OS runs | The position Pip-OS kept | None |
 | The serial console or the script channel sets a position | That position, as if the selector had reported it. It stays until the selector or another such input gives a new one. | One event, if it differs from the one Pip-OS kept |
 
@@ -876,12 +876,12 @@ From ABI 2.0 the device has a volume wheel, and Pip-OS itself turns it into the 
 |---|---|
 | One detent | A clockwise detent adds the volume step to the master. A detent the other way subtracts it. |
 | The volume step | 5, `PIP_VOLUME_STEP`, unless `PIPOS.CFG` sets `[input] volume_step`. See [Control settings](#control-settings). |
-| The limits | The master stays in 0 to 100. A result under 0 is 0, and a result over 100 is 100. From 98, one clockwise detent gives 100, and one detent back then gives 95. |
-| Several detents at once | Pip-OS may take several detents in one go. It adds their sum times the step, then applies the limits once. |
+| The limits | The master stays in 0 to 100. A result under 0 is 0, and a result over 100 is 100. From 98, a clockwise detent taken alone gives 100, and a detent back taken alone then gives 95. |
+| Several detents at once | Pip-OS takes the wheel as a net count of detents since it last looked: the detents one way less the detents the other way. It adds that count times the step, then applies the limits once. So one detent each way taken in one go leaves the master as it was, at a limit too. A net count of 0 changes nothing. |
 | What it sets | The master, the level a ROM's `volume` sets. Never one of the four levels, and never a holotape's trim. |
 | A sound that plays | It follows the new master as [Level changes](#level-changes) says. The audio trace prints one `op=gain` line when the gain of the playing sound changes. |
 | Whatever runs | The wheel acts the same with a ROM, with a holotape and with no image, and in every [screen state](#screen-states) |
-| The event | Each time Pip-OS takes detents of the wheel, it sends one `PIP_EV_SYSTEM` event with `code` `PIP_SYSEV_MASTER` to the image that runs. `value` is the master after the change, 0 to 100. |
+| The event | Each time Pip-OS takes a net count other than 0, it sends one `PIP_EV_SYSTEM` event with `code` `PIP_SYSEV_MASTER` to the image that runs. `value` is the master after the change, 0 to 100. |
 | At a limit | Pip-OS sends the event also when the master was at a limit and did not change. So an image can show the level at every turn. |
 | The calls send no event | `volume` and `sound_level` never send `PIP_SYSEV_MASTER`. The caller knows what it set. |
 | Pip-OS loses no turn | It counts the wheel's detents apart from the event queue. A full queue can drop the event, never the change of the master. |
