@@ -116,7 +116,7 @@ A version string has no leading `+` or `-`, no spaces and no fourth part. Leadin
 | `platform` | string | Yes | | `pipos` | The operating system the output runs on |
 | `abi` | string | Yes | | `MAJOR.MINOR`, decimal. MAJOR from 0 to 65535, MINOR from 0 to 65535. | The lowest ABI the project needs |
 
-For `pipos`, MAJOR must be the Pip-OS ABI major in [PIPOS_ABI.md](./PIPOS_ABI.md). That major is 2 from ABI 2.0, and it was 1 up to ABI 1.6. Another major fails with `manifest: abi`. No `pipos` package of major 2 exists yet, and the examples in this document, in [SDK_PACKAGE.md](./SDK_PACKAGE.md) and in [STUDIO_CLI.md](./STUDIO_CLI.md) still show targets and packages of major 1. They move in a later change, with the image tools.
+For `pipos`, MAJOR must be the Pip-OS ABI major in [PIPOS_ABI.md](./PIPOS_ABI.md). That major is 2 from ABI 2.0, and it was 1 up to ABI 1.6. Another major fails with `manifest: abi`. The image tools of this repository take major 2. No `pipos` package of major 2 exists yet. The examples in this document, in [SDK_PACKAGE.md](./SDK_PACKAGE.md) and in [STUDIO_CLI.md](./STUDIO_CLI.md) still show targets and packages of major 1. They show the rules of these documents, which hold for every major, and they move with the first `pipos` package of major 2.
 
 `abi` does three things:
 

@@ -1410,7 +1410,7 @@ ABI 2.0 is a clean break. No image and no source works with both majors.
 
 Why no image runs on both: on a Pip-OS of major 2, an image built for 1.x would wait for buttons that no longer exist, with keys that do nothing. A refusal at load is plain.
 
-The image tools of this library still hold major 1 for `ROM1` and `ROBCO78`. See [Magics](./IMAGE_FORMAT.md#magics).
+The image tools of this library hold major 2 for `ROM1` and `ROBCO78`. See [Magics](./IMAGE_FORMAT.md#magics).
 
 ## Changes
 

@@ -115,7 +115,7 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | ABI 2.0: a new position of the mode selector ends a holotape, and `holo_launch` returns `-PIP_ECANCELED` | Specified |
 | ABI 2.0: the `[input]` keys of `PIPOS.CFG` and a target of major 2 in the SDK | Specified |
 
-Pip-OS, in its own repository, implements the ABI up to 1.6. No code implements ABI 2.0 yet, there or here. The image code and `tools/rimg.py` of this repository still take ABI major 1 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).
+Pip-OS, in its own repository, implements the ABI up to 1.6. No code implements ABI 2.0 yet, there or here. The image code and `tools/rimg.py` of this repository take ABI major 2 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).
 
 ### TESTING.md
 
