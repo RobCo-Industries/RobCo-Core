@@ -338,6 +338,18 @@ def test_gpio_all_low_disables(board, example_image):
         assert gpio_events(vm) == [], vm.serial
 
 
+def test_gpio_buttons_held_dial_high(board, example_image):
+    """Every button reads pressed but the dial rests high: the guard passes and reports the presses."""
+    with boot(example_image("input"), board, serial2=True, qtest=True,
+              gpio_high=[DIAL_A, DIAL_B]) as vm:
+        start(vm, "active")
+        names = ["up", "down", "left", "right", "select", "back", "dial_push"]
+        deadline = time.monotonic() + EVENT_WAIT_S
+        while len(gpio_events(vm)) < len(names) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        settle()
+        assert gpio_events(vm) == [("key", name, 1) for name in names], vm.serial
+
 def test_gpio_dial_slow(board, example_image):
     """One event per detent with the right sign, then the push button."""
     with boot(example_image("input"), board, serial2=True, qtest=True,

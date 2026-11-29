@@ -390,7 +390,12 @@ enum {
     INPUT_GPIO_OFF = 0,         /* input_gpio_start() not called or failed */
     INPUT_GPIO_CHECKING,        /* stuck-line guard still sampling */
     INPUT_GPIO_ACTIVE,
-    INPUT_GPIO_DISABLED_STUCK,  /* every button read active for the whole guard */
+    /*
+     * Every button read active and every dial line read 0 for the whole
+     * guard. A wired dial's pull-ups make its lines read high at rest, so
+     * all lines low with every button pressed means nothing is wired.
+     */
+    INPUT_GPIO_DISABLED_STUCK,
 };
 
 /* `active_level` 0 (pressed reads low) or 1. `pull` a GPIO_PULL_* code. Before start. */

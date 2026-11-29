@@ -230,11 +230,13 @@ const char *input_gpio_status_name(int status);
 | `INPUT_GPIO_OFF` | `off` | Not started, or the start failed |
 | `INPUT_GPIO_CHECKING` | `checking` | The guard is still sampling |
 | `INPUT_GPIO_ACTIVE` | `active` | Events flow |
-| `INPUT_GPIO_DISABLED_STUCK` | `disabled_stuck` | Every button read active for the whole guard. The backend stopped. |
+| `INPUT_GPIO_DISABLED_STUCK` | `disabled_stuck` | Every button read active and every dial line read 0 for the whole guard. The backend stopped. |
 
 `input_gpio_status_name()` returns `"unknown"` for any other value.
 
-The stuck-line guard samples for the first 100 ms of ticks (at least one tick) and pushes no event. If every registered button reads active at every sample, the lines are taken as not wired, as in QEMU where an undriven input reads 0 and active-low buttons look pressed. The backend then stops for good. Otherwise it turns active and reports a press for each button whose debounced state is pressed. With no button registered, the guard always passes.
+The stuck-line guard samples for the first 100 ms of ticks (at least one tick) and pushes no event. If every registered button reads active and every A and B line of every registered dial reads 0 at every sample, the lines are taken as not wired, as in QEMU where an undriven input reads 0 and active-low buttons look pressed. The backend then stops for good. A wired dial has pull-ups, so its lines read high at rest: one dial line that reads 1 at one sample passes the guard. So a push held at power-on does not stop the dials. Otherwise the backend turns active and reports a press for each button whose debounced state is pressed. With no dial registered, only the buttons count. With no button registered, the guard always passes.
+
+One limit: an encoder with 2 transitions per detent rests with both lines low at every other detent. If every dial rests that way while every button is held at start, the guard still stops the backend.
 
 ### Console backend
 
@@ -461,7 +463,7 @@ The line reader and tokenizer behind the script backend. Blanks are spaces and t
 |---|---|
 | One consumer. | Only one loop should call `input_poll()` or `input_wait()`. |
 | Drops keep the newest out by default. | A full queue refuses the new event unless `input_set_overflow(INPUT_DROP_OLDEST)` is set. Under either policy a dropped release still clears the key state and a dropped DIAL event still counts in `input_dial_total()`, but the consumer never sees the event. |
-| The guard is final. | A `disabled_stuck` backend never restarts. If one button is held at power-on and the others are wired, the guard passes. |
+| The guard is final. | A `disabled_stuck` backend never restarts. If one button is held at power-on and the others are wired, the guard passes. If every button is held, a dial line that reads high still passes it. Dials with 2 transitions per detent that all rest with both lines low do not. |
 | The dial is sampled, not interrupt driven. | It is read on the tick, 100 Hz in `examples/input`. Each state of the turn must last longer than the gap between two samples, or at most one state may hide in a gap. See [Dial speed](#dial-speed). |
 | The dial starts at a detent. | Its state at init is taken as a detent. A dial between detents at init keeps an offset of up to one step. |
 | Repeat follows the last press. | Pressing a second key moves the repeat to it. Releasing the second key stops repeat even if the first is still held. Releasing a key on one source keeps the repeat while another source holds it. |
