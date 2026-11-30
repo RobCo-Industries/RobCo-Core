@@ -96,6 +96,21 @@ def test_missing_anchor(tmp_path):
     assert "#nope" in errors[1]
 
 
+def test_anchor_mode_agrees_with_the_full_check(tmp_path, capsys, monkeypatch):
+    doc = "# Title\n\n## Second part\n"
+    links = "[a](b.md#second-part)\n[b](b.md#gone)\n[c](missing.md#x)\n"
+    root = make_tree(tmp_path, files={"docs/b.md": doc, "docs/a.md": links})
+    full = check_docs.check_links(root, ["docs/a.md"])
+    assert full == ["docs/a.md:2: no heading for #gone in docs/b.md",
+                    "docs/a.md:3: broken link missing.md#x"]
+    assert check_docs.check_anchors(root, ["docs/a.md"], []) == [
+        "docs/a.md:2 no heading for #gone in docs/b.md"]
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO("./docs/a.md\0"))
+    assert check_docs.main(["--anchors", "--root", root]) == 1
+    err = capsys.readouterr().err
+    assert err == "check-doc-links: docs/a.md:2 no heading for #gone in docs/b.md\n"
+
+
 def test_slugify_matches_github():
     assert check_docs.slugify("Boot and entry (`boot.h`)") == "boot-and-entry-booth"
     assert check_docs.slugify("Put it on an SD card") == "put-it-on-an-sd-card"

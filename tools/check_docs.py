@@ -14,6 +14,15 @@ Fails (exit 1) when:
   - a tracked .md file contains an em dash, an emoji or a banned word.
 
 Stdlib only. --no-commands skips the command check.
+
+    check_docs.py --anchors --root DIR [--skip PATH]... < files
+
+The anchor mode serves tools/check_doc_links.sh. It reads NUL-ended .md
+paths, relative to DIR, on standard input and checks only their #anchor
+links. A link into a --skip path, relative to DIR, is left alone, and so
+is a link to a missing file. It never calls git. Each fault prints
+"check-doc-links: <file>:<line> no heading for #<anchor> in <target>" on
+stderr. Exits 0 with no fault, 1 with one.
 """
 
 import argparse
@@ -121,15 +130,68 @@ def anchors(text):
     return result
 
 
+def has_heading(path, anchor, cache):
+    """Whether the .md file at path has a heading for #anchor.
+
+    The anchor is percent-decoded and compared in lower case. cache maps a
+    path to its anchors.
+    """
+    if path not in cache:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            cache[path] = anchors(f.read())
+    return unquote(anchor).lower() in cache[path]
+
+
+def has_scheme(target):
+    return bool(re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I)) or target.startswith("//")
+
+
+def check_anchors(root, files, skip):
+    """Anchor faults in files, for tools/check_doc_links.sh.
+
+    Reads only links whose anchor targets an existing .md file under root,
+    outside the paths in skip. A missing file, a directory, another file
+    type, an absolute path or a path out of root is left alone. Returns
+    "<file>:<line> no heading for #<anchor> in <target>" lines.
+    """
+    root = os.path.abspath(root)
+    errors = []
+    cache = {}
+    for rel in files:
+        while rel.startswith("./"):
+            rel = rel[2:]
+        path = os.path.join(root, rel)
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        for n, line, in_fence in prose_lines(text):
+            if in_fence:
+                continue
+            for m in LINK.finditer(strip_inline_code(line)):
+                target = m.group(1)
+                if has_scheme(target):
+                    continue
+                file_part, _, anchor = target.partition("#")
+                if not anchor:
+                    continue
+                file_part = unquote(file_part)
+                if file_part.startswith("/"):
+                    continue
+                dest = os.path.normpath(os.path.join(os.path.dirname(path), file_part))
+                dest_rel = os.path.relpath(dest, root).replace(os.sep, "/")
+                if dest_rel == ".." or dest_rel.startswith("../"):
+                    continue
+                if any(dest_rel == s or dest_rel.startswith(s + "/") for s in skip):
+                    continue
+                if not dest.endswith(".md") or not os.path.isfile(dest):
+                    continue
+                if not has_heading(dest, anchor, cache):
+                    errors.append(f"{rel}:{n} no heading for #{anchor} in {dest_rel}")
+    return errors
+
+
 def check_links(root, files):
     errors = []
     cache = {}
-
-    def anchors_of(path):
-        if path not in cache:
-            with open(path, encoding="utf-8") as f:
-                cache[path] = anchors(f.read())
-        return cache[path]
 
     for rel in files:
         path = os.path.join(root, rel)
@@ -140,7 +202,7 @@ def check_links(root, files):
                 continue
             for m in LINK.finditer(strip_inline_code(line)):
                 target = m.group(1)
-                if re.match(r"^[a-z][a-z0-9+.-]*:", target, re.I) or target.startswith("//"):
+                if has_scheme(target):
                     continue
                 file_part, _, anchor = target.partition("#")
                 file_part = unquote(file_part)
@@ -152,7 +214,7 @@ def check_links(root, files):
                     errors.append(f"{rel}:{n}: broken link {target}")
                     continue
                 if anchor and dest.endswith(".md") and os.path.isfile(dest):
-                    if unquote(anchor).lower() not in anchors_of(dest):
+                    if not has_heading(dest, anchor, cache):
                         errors.append(f"{rel}:{n}: no heading for #{anchor} in "
                                       f"{os.path.relpath(dest, root)}")
     return errors
@@ -311,7 +373,16 @@ def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     p.add_argument("--no-commands", action="store_true")
+    p.add_argument("--anchors", action="store_true")
+    p.add_argument("--skip", action="append", default=[])
     args = p.parse_args(argv)
+
+    if args.anchors:
+        files = [f for f in sys.stdin.read().split("\0") if f]
+        errors = check_anchors(args.root, files, args.skip)
+        for e in errors:
+            print(f"check-doc-links: {e}", file=sys.stderr)
+        return 1 if errors else 0
 
     files = tracked_markdown(args.root)
     errors = check_links(args.root, files)
