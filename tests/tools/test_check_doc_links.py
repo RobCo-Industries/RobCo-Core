@@ -561,3 +561,48 @@ def test_no_python_is_a_clear_error(tmp_path, no_git):
     assert r.returncode == 1
     assert "cannot run the anchor check" in r.stderr
     assert "ok (" not in r.stdout
+
+
+# A symlink is resolved before the skips and the root test.
+
+def test_symlink_into_the_submodule_is_left_alone(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, SUB + "/docs/x.md", "# X\n")
+    (proj / "docs").mkdir()
+    (proj / "docs" / "core").symlink_to("../" + SUB + "/docs")
+    write(proj, "README.md", "[x](docs/core/x.md#gone)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+
+
+def test_symlink_into_an_exclude_is_left_alone(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "gen/y.md", "# Y\n")
+    (proj / "docs").mkdir()
+    (proj / "docs" / "y.md").symlink_to("../gen/y.md")
+    write(proj, "README.md", "[y](docs/y.md#gone)\n")
+    r = run(proj, no_git, "gen")
+    assert r.returncode == 0, r.stderr
+
+
+def test_symlink_out_of_the_root_is_left_alone(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(tmp_path, "outside/z.md", "# Z\n")
+    (proj / "docs").mkdir()
+    (proj / "docs" / "z.md").symlink_to(tmp_path / "outside" / "z.md")
+    write(proj, "README.md", "[z](docs/z.md#gone)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+
+
+def test_symlink_inside_the_root_is_still_checked(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/b.md", "# B\n")
+    (proj / "docs" / "link.md").symlink_to("b.md")
+    write(proj, "README.md", "[a](docs/link.md#b)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+    write(proj, "README.md", "[a](docs/link.md#gone)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 1
+    assert anchor_lines(r) == ["check-doc-links: README.md:1 no heading for #gone in docs/link.md"]

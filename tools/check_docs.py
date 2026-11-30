@@ -22,7 +22,7 @@ Stdlib only. --no-commands skips the command check.
 The anchor mode serves tools/check_doc_links.sh. It reads NUL-ended .md
 paths, relative to DIR, on standard input and checks only their #anchor
 links. A link into a --skip path, relative to DIR, is left alone, and so
-is a link to a missing file. It never calls git. Each fault prints
+is a link out of DIR or to a missing file. Symlinks are followed first. It never calls git. Each fault prints
 "check-doc-links: <file>:<line> no heading for #<anchor> in <target>" on
 stderr. Exits 0 with no fault, 1 with one, 2 when a file cannot be read.
 """
@@ -248,6 +248,9 @@ def check_anchors(root, files, skip):
     "<file>:<line> no heading for #<anchor> in <target>" lines.
     """
     root = os.path.abspath(root)
+    real_root = os.path.realpath(root)
+    real_skip = [os.path.relpath(os.path.realpath(os.path.join(root, s)), real_root)
+                 .replace(os.sep, "/") for s in skip]
     errors = []
     cache = {}
     for rel in files:
@@ -274,9 +277,11 @@ def check_anchors(root, files, skip):
                 else:
                     dest = path
                 dest_rel = os.path.relpath(dest, root).replace(os.sep, "/")
-                if dest_rel == ".." or dest_rel.startswith("../"):
+                # Symlinks are followed before the root and skip tests.
+                real = os.path.relpath(os.path.realpath(dest), real_root).replace(os.sep, "/")
+                if real == ".." or real.startswith("../"):
                     continue
-                if any(dest_rel == s or dest_rel.startswith(s + "/") for s in skip):
+                if any(real == s or real.startswith(s + "/") for s in real_skip):
                     continue
                 if not dest.endswith(".md") or not os.path.isfile(dest):
                     continue

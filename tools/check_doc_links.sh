@@ -45,7 +45,7 @@
 # "<file>:<line> no heading for #<anchor> in <target>". A link with a
 # scheme, into the submodule, into a skipped outer submodule or exclude,
 # out of root, or to a missing file, a directory or a file that is not .md
-# is left alone. A skipped file such as CHANGELOG.md is not read but its
+# is left alone. A symlink is followed before those tests. A skipped file such as CHANGELOG.md is not read but its
 # headings count as a target. This part runs check_docs.py --anchors from
 # this folder with python3 -I; set PYTHON to use another interpreter.
 # When Python cannot run, the script says so and exits 1.
