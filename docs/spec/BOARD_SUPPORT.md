@@ -157,7 +157,7 @@ GPIO 24, the usual reset pin in panel guides, is Dial B in the input mapping abo
 - The terminal's keyboard has 65 keys on a matrix of 8 rows and 9 columns. Column 9 stays out of the matrix and drives the caps lock lamp: an LED and a resistor from 3.3 V to the pin, lit when the pin is low. `src/lib/kbd_terminal.c` holds the layout. See [The terminal's layout](../guide/api/kbd.md#the-terminals-layout).
 - A plain matrix shows a fourth key when three pressed keys form a rectangle. The terminal's matrix has one diode per key against that, anode on the row side. The data sheet, SCPS215G, does not mention diodes, so this is not proven.
 - Feed the chip from 3.3 V. Do not pull the bus up to 5 V, as [the I2C master](../guide/api/buses.md#i2c-master-i2ch) says for this bus.
-- The driver is tested against a host model of the chip and never ran on hardware. Two things stay open until a board runs the checklist: whether the chip keeps its register pointer across the STOP that `i2c.h` sends inside a register read, and what the chip does with a key that is down when its registers are written.
+- The driver is tested against a host model of the chip and never ran on hardware. Two things stay open until a board runs the checklist: whether the chip keeps its register pointer across the STOP that `i2c.h` sends inside a register read, and what the chip does with a key that is down when its registers are written. See [Matrix keyboard](../HARDWARE_VALIDATION.md#matrix-keyboard) in the hardware checklist.
 
 ### Pip-Boy controls
 
