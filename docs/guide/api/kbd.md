@@ -6,7 +6,7 @@ This page covers the TI TCA8418 keypad scanner. The chip scans a key matrix of u
 
 `kbd.h` drives one chip at the fixed address `0x34`. It needs `i2c_init()` first and runs in main context only. It polls the chip and allocates no memory.
 
-The chip has 18 pins: ROW0 to ROW7 and COL0 to COL9. Each pin is part of the key matrix or a plain GPIO. Every register is 0 after power-on, so every pin starts as a GPIO input with its pull-up on. The key of row r and column c has the number `r * 10 + c + 1`, from 1 to 80. The chip debounces the matrix itself and keeps up to 10 key events in a FIFO. A FIFO byte has bit 7 set for a press and the key number in bits 6 to 0. The data sheet is SCPS215G.
+The chip has 18 pins: ROW0 to ROW7 and COL0 to COL9. Each pin is part of the key matrix or a plain GPIO. Every register is 0 after power-on, so every pin starts as a GPIO input with its pull-up on. The key of row r and column c has the number `r * 10 + c + 1`, from 1 to 80. The chip debounces the matrix itself and keeps up to 10 key events in a FIFO, five strokes of a press and a release. It scans every column once every 25 ms, so a press shows 25 to 40 ms after it. That delay and the matrix debounce cannot be changed. A FIFO byte has bit 7 set for a press and the key number in bits 6 to 0. The data sheet is SCPS215G.
 
 One column pin outside the matrix can drive a lamp. The pin is a GPIO output that rests high. A low pin lights the lamp.
 
@@ -237,7 +237,7 @@ The table lists what each key sends plain, with Shift, with Ctrl and with the la
 
 - The layer key is the one marked `ALT`. With it, I, J, K and L send the arrows UP, LEFT, DOWN and RIGHT. Every other character key sends nothing with it.
 - `FN1` with Shift sends F4.
-- `HOME`, `STOP` and `END` send the control characters 1, 3 and 5, whatever modifier is held. `TAB` sends character 9. `ESC` sends BACK, as `BACK` does.
+- `HOME`, `STOP` and `END` send the control characters 1, 3 and 5, whatever modifier is held. The keyboard adds no key code: `INPUT_KEY_COUNT` stays 14. `TAB` sends character 9. `ESC` sends BACK, as `BACK` does.
 - Ctrl with a letter sends its control code, by the rules of the engine above.
 - The positions 10, 20, 30, 40, 50, 57 to 60, 68 to 70 and 78 to 80 have no key. They send nothing and have no legend.
 - The layout and the legends are two separate objects. An image that never names `kbd_terminal_legend()` does not carry the legends.

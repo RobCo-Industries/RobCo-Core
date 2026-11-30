@@ -557,6 +557,11 @@ The line reader and tokenizer behind the script backend. Blanks are spaces and t
 | `wait` blocks the script, not the system. | Lines after `wait` stay in the mini UART FIFO and the host until the time passes. On a board the mini UART receive FIFO holds 8 bytes, so a host must not send more during a `wait`. See [Mini UART](#mini-uart-uart_minih). |
 | A loss of the expander ends its held buttons. | The backend pushes `INPUT_LOST`, not `INPUT_RELEASE`, for each held button when the chip stops answering. Act on `INPUT_RELEASE` only. |
 | A held expander button repeats. | With `input_set_repeat()` on, an expander button repeats like any other key. |
+| A keyboard press shows late. | The keypad scanner scans every 25 ms, so a press reaches the queue 25 to 40 ms after it, plus up to 10 ms of polling. See [Keypad scanner](./kbd.md#tca8418-keypad-scanner-kbdh). |
+| The keyboard holds 10 events while the main loop is away. | That is five strokes. An overflow ends every held named key with `INPUT_LOST`. See [Cost](./kbd.md#cost). |
+| `input_key_down()` does not see a keyboard key. | The keymap tracks keyboard keys and makes their repeat. See [Keymap](./kbd.md#keymap). |
+| A keyboard press in the first 100 ms after an attach is lost. | The guard drops every chip event then, at the start and after a loss. See [The guard](./kbd.md#the-guard). |
+| The keyboard reads only inside `input_poll()` and `input_wait()`. | Its backend is a poller in main context and takes no tick slot. See [The input backend](./kbd.md#the-input-backend). |
 | Timestamps use the system timer. | `t_ms` is `timer_now_ms()`, not `tick_ms()`, so it is valid from IRQ context and before the tick starts. |
 
 ### Example
@@ -639,6 +644,7 @@ QEMU proves the logic with levels driven from outside, not real contacts, pulls 
 |---|---|---|
 | Buttons and dial | Buttons and encoder, serial adapter | `examples/input` reports `gpio status=active`, one press and release per click, one DIAL event per detent with the right sign. |
 | Expander buttons and switch | PCA9554 at `0x20`, a five-way switch and two buttons to ground | `examples/controls` reports `ev=xpad ... status=active` and the position at power-on, one SWITCH event per new position, one press and release per click, and `xpad=lost` then `active` when the chip is pulled and put back. |
+| Matrix keyboard | TCA8418 module at `0x34`, a keypad or switches | `examples/kbd` reports `status=active`, one line per character tap, a press and a release per named key. See [Matrix keyboard](../../HARDWARE_VALIDATION.md#matrix-keyboard). |
 | Mini UART script channel | Serial adapter on GPIO14 and 15 set to ALT5 | `ready` and `ok` answers at 115200 baud with `core_freq` fixed. |
 
 ## Mini UART (`uart_mini.h`)
