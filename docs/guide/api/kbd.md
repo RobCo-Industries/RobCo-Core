@@ -54,3 +54,40 @@ int kbd_event_decode(uint8_t byte, unsigned *key, int *down);
 
 `kbd_event_decode()` returns 1 for a FIFO byte with a key number from 1 to 80, with the key and `down` 1 for a press or 0 for a release. It returns 0 for byte 0 and for every other key number, such as the GPIO events 97 to 114, and leaves the outputs alone.
 
+### The driver
+
+```c
+int kbd_attach(unsigned rows, unsigned cols, unsigned lamp_col);
+int kbd_detach(void);
+int kbd_present(void);
+```
+
+`kbd_attach()` starts over each time: a call while attached forgets the chip first. It refuses the arguments `kbd_plan_attach()` refuses with `KBD_ERR_ARG` and no transfer. It probes the chip with one read of `CFG`. No acknowledge gives `KBD_ERR_ABSENT` after that one transfer. It then writes the whole plan, also to a chip that is already set up, and reads each planned register back. A value that differs gives `KBD_ERR_ID`. It then empties the FIFO with at most `KBD_FIFO + 1` reads of `KEY_EVENT_A` and writes `0x1f` to `INT_STAT`. Any other bus failure gives `KBD_ERR_BUS`. On every error the chip is not attached. A good attach of 8 rows, 9 columns and a lamp takes 21 transfers.
+
+`kbd_detach()` forgets the chip and writes nothing. `kbd_present()` returns 1 while attached, else 0.
+
+```c
+int kbd_status(uint8_t *flags);
+int kbd_next(unsigned *key, int *down);
+int kbd_clear(uint8_t flags);
+int kbd_lamp(int on);
+const char *kbd_strerror(int code);
+```
+
+`kbd_status()` reads `INT_STAT` in one transfer. `kbd_next()` reads `KEY_EVENT_A`. It returns 1 with a key event, or 0 when the FIFO is empty. It drops a byte that is not a matrix key and reads again, at most `KBD_FIFO` reads in one call. `kbd_clear()` writes `flags & 0x1f` to `INT_STAT`. The chip keeps `KBD_INT_K` set while the FIFO holds an event. `kbd_lamp()` lights the lamp with 1 and puts it out with 0, in one write. It returns `KBD_ERR_ARG` and makes no transfer when the attach named no lamp.
+
+These four return `KBD_ERR_DETACHED` with no transfer while not attached, `KBD_ERR_ARG` for a NULL pointer and `KBD_ERR_BUS` for a failed transfer. A bus error does not detach the chip. `kbd_strerror()` gives a short text for a `KBD_ERR_*` code.
+
+The chip sets `KBD_INT_CAD` when keys 1 and 11, or keys 1 and 21, are down together. The data sheet lists this as an erratum. The flag is false and the key events are right. The driver reports the bit in `kbd_status()` and does nothing else with it.
+
+The data sheet draws a register read with a repeated start. `i2c.h` has none, so each read is a write, a STOP and a read. Every register read of the driver is in one function and every write in another.
+
+### Not done
+
+- The chip's interrupt output. Poll `kbd_status()` or `kbd_next()` instead.
+- The key lock.
+- GPIO events. The plan turns them off.
+
+### QEMU
+
+QEMU has no model of the chip. The host test `tests/host/test_kbd.c` runs the driver on a model of the chip, `tests/host/tca8418_model.h`, written from the data sheet. The driver is tested against that model only and never ran on hardware.

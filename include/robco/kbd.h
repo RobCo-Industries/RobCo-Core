@@ -102,4 +102,34 @@ int kbd_key_pos(unsigned key, unsigned *row, unsigned *col);
  * outputs left alone. */
 int kbd_event_decode(uint8_t byte, unsigned *key, int *down);
 
+/* ---- The driver, src/drv/kbd_tca8418.c ---- */
+
+/*
+ * Probes the chip with a read of CFG, writes the whole plan, reads each
+ * planned register back, empties the FIFO and clears INT_STAT. A call
+ * while attached starts over. On an error the chip is not attached.
+ */
+int kbd_attach(unsigned rows, unsigned cols, unsigned lamp_col);
+
+/* Forgets the chip and writes nothing. 0 or KBD_ERR_DETACHED. */
+int kbd_detach(void);
+
+/* 1 while attached, else 0. */
+int kbd_present(void);
+
+/* Reads INT_STAT into `flags`. */
+int kbd_status(uint8_t *flags);
+
+/* 1 with the next matrix key event, 0 when the FIFO is empty. */
+int kbd_next(unsigned *key, int *down);
+
+/* Writes `flags & KBD_INT_ALL` to INT_STAT. */
+int kbd_clear(uint8_t flags);
+
+/* Lights the lamp (on 1) or puts it out (on 0). KBD_ERR_ARG without a lamp. */
+int kbd_lamp(int on);
+
+/* Short text for a KBD_ERR_* code. */
+const char *kbd_strerror(int code);
+
 #endif
