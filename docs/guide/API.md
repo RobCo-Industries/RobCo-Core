@@ -799,10 +799,10 @@ The grid is `width / 8` by `height / 16` cells. 640x480 gives 80x30. A mode larg
 
 | Attribute | Value | Meaning |
 |---|---|---|
-| `CONSOLE_ATTR_NORMAL` | `0` | Normal brightness |
+| `CONSOLE_ATTR_NORMAL` | `0` | Normal level |
 | `CONSOLE_ATTR_DIM` | `1` | Dim |
 | `CONSOLE_ATTR_BRIGHT` | `2` | Bright |
-| `CONSOLE_ATTR_INVERSE` | `4` | Swap foreground and background. OR it with a brightness. |
+| `CONSOLE_ATTR_INVERSE` | `4` | Swap foreground and background. OR it with a level. |
 
 | Error | Value | Meaning |
 |---|---|---|
@@ -886,7 +886,34 @@ void console_set_scheme(unsigned scheme);
 unsigned console_scheme(void);
 ```
 
-`console_set_attr()` applies to characters written after the call. It accepts a brightness, optionally ORed with `CONSOLE_ATTR_INVERSE`. It ignores any other value, such as a brightness of `3` or an unknown bit, and keeps the current attribute. `console_set_scheme()` redraws the whole grid in the new colours and ignores unknown ids. After `console_adopt()`, cells still unknown keep their pixels. `console_scheme()` returns the active id, `CONSOLE_SCHEME_GREEN` before `console_init()`.
+`console_set_attr()` applies to characters written after the call. It accepts a level, optionally ORed with `CONSOLE_ATTR_INVERSE`. It ignores any other value, such as a level of `3` or an unknown bit, and keeps the current attribute. `console_set_scheme()` redraws the whole grid in the new colours and ignores unknown ids. After `console_adopt()`, cells still unknown keep their pixels. `console_scheme()` returns the active id, `CONSOLE_SCHEME_GREEN` before `console_init()`.
+
+```c
+#define CONSOLE_BRIGHTNESS_MAX  100
+
+void console_set_brightness(unsigned percent);
+unsigned console_brightness(void);
+console_rgb_t console_scale_rgb(console_rgb_t c);
+```
+
+A Pi cannot dim an HDMI screen, so the console dims the colours it draws. In this guide, brightness means this screen level only. The attribute above is a level of the scheme.
+
+The level runs from `0` to `CONSOLE_BRIGHTNESS_MAX`, which is `100`. A fresh image starts at `100`, and at `100` every pixel is as before. A value above `100` is taken as `100`. The library keeps no floor: at `0` every colour is black and nothing can be read. A caller that lets a person change the level keeps its own floor.
+
+Each channel of the four scheme colours, the background too, scales as `(c * percent + 50) / 100` in unsigned arithmetic. That rounds to the nearest value, a half up, and never gives more than `c`. So the contrast between the colours stays. Normal green `#33e066` becomes `#29b352` at `80` and `#0a2d14` at `20`. `console_scheme_info()` still returns the unscaled colours.
+
+`console_set_brightness()` does nothing when the level does not change. On a console not started or stale, it keeps the new level and writes no pixel. The next `console_init()` or `console_adopt()` draws with it, so a caller can set the level before its first `console_init()`. On a ready console it redraws the grid as `console_set_scheme()` does, then the cursor:
+
+- Every known cell is drawn again at the new level, with its own attribute.
+- A cell still unknown after `console_adopt()` keeps its pixels, at the level the earlier stage drew them.
+- Pixels a caller painted inside the grid are wiped. Pixels right of the grid and below it stay.
+- Inverse video and the cursor swap the two scaled colours, so both dim with the text.
+
+The level belongs to the image. `console_init()`, `console_adopt()` and `console_set_scheme()` keep it. Call it from the main context, like every drawing call. `console_brightness()` returns the level.
+
+`console_scale_rgb()` returns `c` with each channel scaled at the current level by the same formula. For a scheme colour, `fb_rgb()` of the result is the word the console draws with. Use it to paint with a scheme colour yourself.
+
+A change redraws inside the call, one word per pixel. At 640x480 the clear writes 307 200 words and each drawn cell 128 more, so a full screen of 2 400 cells writes up to 614 400 words, twice the screen. With an unknown cell there is no clear, so at most 307 200. With the MMU on, the buffer is not cached. No time on a board is known: nothing here ran on hardware.
 
 ```c
 void console_dump(void (*out)(char));
@@ -939,6 +966,8 @@ if (rc != 0) {
     }
 }
 ```
+
+The boot info carries no screen level. A later stage starts at `100`. Adopted text keeps the pixels it had, at the level the earlier stage drew them, until something writes over it.
 
 This is pending hardware validation. QEMU keeps the buffer the first stage allocated, and the tests cover only that.
 

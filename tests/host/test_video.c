@@ -100,6 +100,7 @@ static void reset(void)
     ready = 0;
     mbox_answers = 0;
     memset(screen, FILL, BYTES);
+    brightness = CONSOLE_BRIGHTNESS_MAX;
 }
 
 static int same_info(const fb_info_t *a, const fb_info_t *b)
@@ -781,4 +782,306 @@ TEST(fb_init_makes_the_console_stale)
     CHECK(console_is_stale());
     CHECK_EQ(console_init(CONSOLE_SCHEME_AMBER), 0);
     CHECK(console_is_live());
+}
+
+/* The screen level, worked out here apart from the console. */
+static uint8_t lvl(uint8_t c, unsigned pct)
+{
+    return (uint8_t)((c * pct + 50u) / 100u);
+}
+
+static uint32_t lvl_px(console_rgb_t c, unsigned pct)
+{
+    return fb_rgb(lvl(c.r, pct), lvl(c.g, pct), lvl(c.b, pct));
+}
+
+/* 1 if the four words are the scheme's colours at `pct`. */
+static int words_at(unsigned scheme, unsigned pct)
+{
+    const console_scheme_t *s = console_scheme_info(scheme);
+
+    return px_bg == lvl_px(s->bg, pct) && px_level[CONSOLE_ATTR_DIM] == lvl_px(s->dim, pct) &&
+           px_level[CONSOLE_ATTR_NORMAL] == lvl_px(s->normal, pct) &&
+           px_level[CONSOLE_ATTR_BRIGHT] == lvl_px(s->bright, pct);
+}
+
+/* 1 if every word of the small grid is `w`. */
+static int grid_is(uint32_t w)
+{
+    const uint32_t *p;
+    unsigned x, y;
+
+    for (y = 0; y < SH; y++) {
+        p = (const uint32_t *)(const void *)(screen + y * PITCH);
+        for (x = 0; x < SW; x++) {
+            if (p[x] != w) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+static void small_console(unsigned scheme)
+{
+    fb_info_t i = good(FB_ORDER_RGB);
+
+    CHECK_EQ(fb_adopt(&i), 0);
+    CHECK_EQ(console_init(scheme), 0);
+}
+
+/* The level before any test runs, since reset() sets it again. */
+static unsigned fresh_level;
+
+__attribute__((constructor)) static void grab_fresh_level(void)
+{
+    fresh_level = brightness;
+}
+
+TEST(brightness_starts_at_100_and_draws_as_before)
+{
+    const console_scheme_t *s;
+    unsigned id;
+
+    CHECK_EQ(fresh_level, 100);
+    reset();
+    CHECK_EQ(console_brightness(), 100);
+    for (id = 0; id < CONSOLE_SCHEME_COUNT; id++) {
+        s = console_scheme_info(id);
+        small_console(id);
+        CHECK_EQ(px_bg, fb_rgb(s->bg.r, s->bg.g, s->bg.b));
+        CHECK_EQ(px_level[CONSOLE_ATTR_DIM], fb_rgb(s->dim.r, s->dim.g, s->dim.b));
+        CHECK_EQ(px_level[CONSOLE_ATTR_NORMAL], fb_rgb(s->normal.r, s->normal.g, s->normal.b));
+        CHECK_EQ(px_level[CONSOLE_ATTR_BRIGHT], fb_rgb(s->bright.r, s->bright.g, s->bright.b));
+    }
+}
+
+TEST(the_four_words_scale_at_80_and_20)
+{
+    static const unsigned pcts[] = { 80, 20 };
+    unsigned id, k;
+
+    for (k = 0; k < 2; k++) {
+        for (id = 0; id < CONSOLE_SCHEME_COUNT; id++) {
+            reset();
+            small_console(id);
+            console_set_brightness(pcts[k]);
+            CHECK(words_at(id, pcts[k]));
+        }
+    }
+    reset();
+    small_console(CONSOLE_SCHEME_GREEN);
+    console_set_brightness(80);
+    CHECK_EQ(px_level[CONSOLE_ATTR_NORMAL], fb_rgb(0x29, 0xb3, 0x52));
+    console_set_brightness(20);
+    CHECK_EQ(px_level[CONSOLE_ATTR_NORMAL], fb_rgb(0x0a, 0x2d, 0x14));
+}
+
+TEST(the_background_scales_too)
+{
+    reset();
+    small_console(CONSOLE_SCHEME_GREEN);
+    console_set_brightness(20);
+    CHECK_EQ(px_bg, fb_rgb(0x02, 0x05, 0x03));
+    console_clear();
+    CHECK(grid_is(fb_rgb(0x02, 0x05, 0x03)));
+}
+
+TEST(a_level_above_100_is_100_and_0_is_black)
+{
+    static const unsigned big[] = { 101, 1000, 0xffffffffu };
+    unsigned k;
+
+    for (k = 0; k < 3; k++) {
+        reset();
+        small_console(CONSOLE_SCHEME_WHITE);
+        console_set_brightness(50);
+        console_set_brightness(big[k]);
+        CHECK_EQ(console_brightness(), 100);
+        CHECK(words_at(CONSOLE_SCHEME_WHITE, 100));
+    }
+    console_set_brightness(0);
+    CHECK_EQ(console_brightness(), 0);
+    CHECK_EQ(px_bg, fb_rgb(0, 0, 0));
+    CHECK_EQ(px_level[0], fb_rgb(0, 0, 0));
+    CHECK_EQ(px_level[1], fb_rgb(0, 0, 0));
+    CHECK_EQ(px_level[2], fb_rgb(0, 0, 0));
+}
+
+TEST(a_change_repaints_known_cells_only)
+{
+    fb_info_t i = good(FB_ORDER_RGB);
+    const console_scheme_t *s = console_scheme_info(CONSOLE_SCHEME_AMBER);
+
+    earlier_stage();
+    CHECK_EQ(fb_adopt(&i), 0);
+    CHECK_EQ(console_adopt(12, 4, 0, 1, CONSOLE_SCHEME_AMBER), 0);
+    console_puts("Q");
+    memcpy(before, screen, BYTES);
+    console_set_brightness(80);
+    CHECK(cell_is(0, 1, 'Q', lvl_px(s->normal, 80), lvl_px(s->bg, 80)));
+    copy_cell(before, screen, 0, 1);
+    CHECK_MEM(screen, before, BYTES);
+}
+
+TEST(dim_bright_and_inverse_keep_their_look)
+{
+    const console_scheme_t *s = console_scheme_info(CONSOLE_SCHEME_GREEN);
+
+    reset();
+    small_console(CONSOLE_SCHEME_GREEN);
+    console_set_attr(CONSOLE_ATTR_DIM);
+    console_puts("d");
+    console_set_attr(CONSOLE_ATTR_BRIGHT);
+    console_puts("b");
+    console_set_attr(CONSOLE_ATTR_NORMAL | CONSOLE_ATTR_INVERSE);
+    console_puts("i");
+    console_set_brightness(20);
+    CHECK(cell_is(0, 0, 'd', lvl_px(s->dim, 20), lvl_px(s->bg, 20)));
+    CHECK(cell_is(1, 0, 'b', lvl_px(s->bright, 20), lvl_px(s->bg, 20)));
+    CHECK(cell_is(2, 0, 'i', lvl_px(s->bg, 20), lvl_px(s->normal, 20)));
+}
+
+TEST(the_cursor_is_drawn_again)
+{
+    const console_scheme_t *s = console_scheme_info(CONSOLE_SCHEME_GREEN);
+
+    reset();
+    small_console(CONSOLE_SCHEME_GREEN);
+    console_set_cursor(3, 2);
+    console_cursor_show(1);
+    console_set_brightness(20);
+    CHECK(cell_is(3, 2, ' ', lvl_px(s->bg, 20), lvl_px(s->normal, 20)));
+}
+
+TEST(a_new_scheme_keeps_the_level)
+{
+    reset();
+    small_console(CONSOLE_SCHEME_GREEN);
+    console_set_brightness(20);
+    console_set_scheme(CONSOLE_SCHEME_BLUE);
+    CHECK(words_at(CONSOLE_SCHEME_BLUE, 20));
+    CHECK_EQ(console_brightness(), 20);
+}
+
+TEST(a_new_start_keeps_the_level)
+{
+    fb_info_t i = good(FB_ORDER_RGB);
+    const console_scheme_t *s = console_scheme_info(CONSOLE_SCHEME_AMBER);
+
+    reset();
+    small_console(CONSOLE_SCHEME_GREEN);
+    console_set_brightness(80);
+    CHECK_EQ(fb_adopt(&i), 0);
+    CHECK_EQ(console_init(CONSOLE_SCHEME_AMBER), 0);
+    CHECK(grid_is(lvl_px(s->bg, 80)));
+    CHECK_EQ(fb_adopt(&i), 0);
+    CHECK_EQ(console_adopt(12, 4, 0, 0, CONSOLE_SCHEME_AMBER), 0);
+    console_puts("W");
+    CHECK(cell_is(0, 0, 'W', lvl_px(s->normal, 80), lvl_px(s->bg, 80)));
+    CHECK_EQ(console_brightness(), 80);
+}
+
+TEST(a_level_set_early_or_while_stale_draws_nothing)
+{
+    fb_info_t i = good(FB_ORDER_RGB);
+    const console_scheme_t *s = console_scheme_info(CONSOLE_SCHEME_GREEN);
+
+    reset();
+    memcpy(before, screen, BYTES);
+    console_set_brightness(20);
+    CHECK_EQ(console_brightness(), 20);
+    CHECK_MEM(screen, before, BYTES);
+    small_console(CONSOLE_SCHEME_GREEN);
+    console_puts("text");
+    CHECK_EQ(fb_adopt(&i), 0);
+    memcpy(before, screen, BYTES);
+    console_set_brightness(80);
+    CHECK_EQ(console_brightness(), 80);
+    CHECK_MEM(screen, before, BYTES);
+    CHECK_EQ(console_init(CONSOLE_SCHEME_GREEN), 0);
+    CHECK(grid_is(lvl_px(s->bg, 80)));
+}
+
+TEST(the_same_level_writes_no_pixel)
+{
+    reset();
+    small_console(CONSOLE_SCHEME_GREEN);
+    console_set_brightness(80);
+    fb_fill_rect(8, 16, 24, 16, 0xff123456u);
+    memcpy(before, screen, BYTES);
+    console_set_brightness(80);
+    CHECK_MEM(screen, before, BYTES);
+
+    reset();
+    small_console(CONSOLE_SCHEME_GREEN);
+    fb_fill_rect(8, 16, 24, 16, 0xff123456u);
+    memcpy(before, screen, BYTES);
+    console_set_brightness(150);
+    CHECK_MEM(screen, before, BYTES);
+}
+
+TEST(a_change_stays_inside_a_small_grid)
+{
+    fb_info_t i = big_info();
+    uint32_t x, y;
+
+    reset();
+    big_pattern();
+    CHECK_EQ(fb_adopt(&i), 0);
+    CHECK_EQ(console_init(CONSOLE_SCHEME_AMBER), 0);
+    memcpy(big_before, big_words, sizeof(big_words));
+    console_puts("abc\ndef");
+    console_set_brightness(20);
+    for (y = 0; y < BH; y++) {
+        for (x = 0; x < BPITCH / 4u; x++) {
+            if ((x >= 96 || y >= 64) && big_px(big_words, x, y) != big_px(big_before, x, y)) {
+                RC_FAIL("pixel %u,%u changed", (unsigned)x, (unsigned)y);
+                return;
+            }
+        }
+    }
+}
+
+TEST(the_scaled_colour_matches_the_pixels)
+{
+    static const unsigned pcts[] = { 100, 80, 20, 0 };
+    const console_scheme_t *s;
+    console_rgb_t c, t = { 255, 1, 128 };
+    unsigned id, k;
+
+    for (k = 0; k < 4; k++) {
+        for (id = 0; id < CONSOLE_SCHEME_COUNT; id++) {
+            reset();
+            small_console(id);
+            console_set_brightness(pcts[k]);
+            s = console_scheme_info(id);
+            c = console_scale_rgb(s->bg);
+            CHECK_EQ(fb_rgb(c.r, c.g, c.b), px_bg);
+            c = console_scale_rgb(s->dim);
+            CHECK_EQ(fb_rgb(c.r, c.g, c.b), px_level[CONSOLE_ATTR_DIM]);
+            c = console_scale_rgb(s->normal);
+            CHECK_EQ(fb_rgb(c.r, c.g, c.b), px_level[CONSOLE_ATTR_NORMAL]);
+            c = console_scale_rgb(s->bright);
+            CHECK_EQ(fb_rgb(c.r, c.g, c.b), px_level[CONSOLE_ATTR_BRIGHT]);
+        }
+    }
+    console_set_brightness(80);
+    c = console_scale_rgb(t);
+    CHECK(c.r == 204 && c.g == 1 && c.b == 102);
+    console_set_brightness(20);
+    c = console_scale_rgb(t);
+    CHECK(c.r == 51 && c.g == 0 && c.b == 26);
+}
+
+TEST(the_dump_does_not_name_the_level)
+{
+    char first[1024];
+
+    reset();
+    small_console(CONSOLE_SCHEME_GREEN);
+    console_puts("hi");
+    strcpy(first, take_dump());
+    console_set_brightness(20);
+    CHECK_STR(take_dump(), first);
 }
