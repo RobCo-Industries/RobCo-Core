@@ -142,7 +142,7 @@ temporary directory outside the repository and builds it there.
 - `target/`: tests that boot real images. `--board NAME` picks boards
   (repeatable, default raspi0 and raspi2b, `all` for all four). They
   boot the spikes and the examples `hello`, `tick`, `gpio`, `console`,
-  `heap`, `demo`, `sdraw`, `storage`, `mmu`, `input`, `controls`, `audio`, `rtc`, `spi` and `umode`.
+  `heap`, `demo`, `sdraw`, `storage`, `mmu`, `input`, `controls`, `kbd`, `audio`, `rtc`, `spi` and `umode`.
   `test_umode.py` runs user-mode tasks with the MMU off and on: system
   calls, register and flag preservation, faults with their addresses,
   watchdog kills, and the fatal path for kernel faults.
@@ -156,6 +156,7 @@ temporary directory outside the repository and builds it there.
   and drives its switch and dials through the script channel. It also
   attaches a `pca9554` model at `0x20` and drives the mode switch and
   the two buttons on its lines through `harness/pigpiox.py`.
+  `test_kbd.py` boots `examples/kbd`, where QEMU has no keypad scanner, and types through the real layout with `kbd` lines on the script channel.
   `test_rtc.py` attaches QEMU's `ds1338` model at I2C address `0x68`.
   `test_gpiox.py` attaches two `pca9554` models at `0x20` and `0x21`.
   `test_spi.py` attaches a `w25q32` SPI flash. `demo` and `chain1` also
