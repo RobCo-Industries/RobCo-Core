@@ -142,3 +142,102 @@ Each position remembers what it sent at its press. Its release ends that, whatev
 `kbd_map_release_all()` is for a lost chip or a lost event. For each held named key it writes one `INPUT_EV_KEY` with `INPUT_LOST`, in the order of the key codes, to `out`, which holds `KBD_MAP_LOST_MAX` events. Then every position is up, no modifier is held and the repeat is off. The lock keeps its state. It returns the count.
 
 The held-key state of the input library does not track `INPUT_SRC_KEYBOARD`. So `input_key_down()` never sees a keyboard key, and the library repeat of `input_set_repeat()` never fires for one. The engine makes its own repeat. The host test `tests/host/test_kbd_map.c` covers every rule.
+
+## The terminal's layout
+
+`src/lib/kbd_terminal.c` holds the terminal's layout: 65 keys on a key matrix of 8 rows and 9 columns, as a layout table for the keymap engine.
+
+```c
+typedef struct {
+    const kbd_key_t *layout;
+    uint8_t rows, cols;
+    uint8_t lamp_col;
+} kbd_board_t;
+
+extern const kbd_key_t kbd_terminal_layout[KBD_KEYS];
+extern const kbd_board_t kbd_terminal;
+const char *kbd_terminal_legend(unsigned key);
+```
+
+A `kbd_board_t` names a layout and the matrix a board wires: `rows`, `cols` and `lamp_col`, the column pin of the caps lock lamp or `KBD_NO_LAMP`. `kbd_terminal` holds `kbd_terminal_layout`, 8 rows, 9 columns and lamp column 9. Column 9 is outside the matrix, so its pin drives the lamp. Pass the three numbers to `kbd_attach()`.
+
+`kbd_terminal_legend()` returns the words on a key, such as `Q` or `1 !`. It returns NULL for a key outside 1 to 80 and for a position with no key. The space bar has no word on it, and its legend is `SPACE`.
+
+The table lists what each key sends plain, with Shift, with Ctrl and with the layer key. An empty cell sends nothing. Row and column follow the key number: key n sits on row `(n - 1) / 10` and column `(n - 1) % 10`.
+
+| Key | Row | Column | Legend | Plain | Shift | Ctrl | Layer |
+|---|---|---|---|---|---|---|---|
+| 1 | 0 | 0 | `` ` ~ `` | `` ` `` | `~` |  |  |
+| 2 | 0 | 1 | `1 !` | `1` | `!` |  |  |
+| 3 | 0 | 2 | `2 @` | `2` | `@` |  |  |
+| 4 | 0 | 3 | `3 #` | `3` | `#` |  |  |
+| 5 | 0 | 4 | `4 $` | `4` | `$` |  |  |
+| 6 | 0 | 5 | `5 %` | `5` | `%` |  |  |
+| 7 | 0 | 6 | `6 ^` | `6` | `^` |  |  |
+| 8 | 0 | 7 | `7 &` | `7` | `&` |  |  |
+| 9 | 0 | 8 | `8 *` | `8` | `*` |  |  |
+| 11 | 1 | 0 | `TAB` | char 9 | char 9 | char 9 |  |
+| 12 | 1 | 1 | `Q` | `q` | `Q` | char 17 |  |
+| 13 | 1 | 2 | `W` | `w` | `W` | char 23 |  |
+| 14 | 1 | 3 | `E` | `e` | `E` | char 5 |  |
+| 15 | 1 | 4 | `R` | `r` | `R` | char 18 |  |
+| 16 | 1 | 5 | `T` | `t` | `T` | char 20 |  |
+| 17 | 1 | 6 | `Y` | `y` | `Y` | char 25 |  |
+| 18 | 1 | 7 | `U` | `u` | `U` | char 21 |  |
+| 19 | 1 | 8 | `I` | `i` | `I` | char 9 | UP |
+| 21 | 2 | 0 | `LOCK` | Lock |  |  |  |
+| 22 | 2 | 1 | `A` | `a` | `A` | char 1 |  |
+| 23 | 2 | 2 | `S` | `s` | `S` | char 19 |  |
+| 24 | 2 | 3 | `D` | `d` | `D` | char 4 |  |
+| 25 | 2 | 4 | `F` | `f` | `F` | char 6 |  |
+| 26 | 2 | 5 | `G` | `g` | `G` | char 7 |  |
+| 27 | 2 | 6 | `H` | `h` | `H` | BACK |  |
+| 28 | 2 | 7 | `J` | `j` | `J` | SELECT | LEFT |
+| 29 | 2 | 8 | `K` | `k` | `K` | char 11 | DOWN |
+| 31 | 3 | 0 | `SHIFT` | Shift |  |  |  |
+| 32 | 3 | 1 | `Z` | `z` | `Z` | char 26 |  |
+| 33 | 3 | 2 | `X` | `x` | `X` | char 24 |  |
+| 34 | 3 | 3 | `C` | `c` | `C` | char 3 |  |
+| 35 | 3 | 4 | `V` | `v` | `V` | char 22 |  |
+| 36 | 3 | 5 | `B` | `b` | `B` | char 2 |  |
+| 37 | 3 | 6 | `N` | `n` | `N` | char 14 |  |
+| 38 | 3 | 7 | `M` | `m` | `M` | SELECT |  |
+| 39 | 3 | 8 | `, <` | `,` | `<` |  |  |
+| 41 | 4 | 0 | `9 (` | `9` | `(` |  |  |
+| 42 | 4 | 1 | `0 )` | `0` | `)` |  |  |
+| 43 | 4 | 2 | `- _` | `-` | `_` |  |  |
+| 44 | 4 | 3 | `= +` | `=` | `+` |  |  |
+| 45 | 4 | 4 | `BACK` | BACK | BACK | BACK | BACK |
+| 46 | 4 | 5 | `HOME` | char 1 | char 1 | char 1 | char 1 |
+| 47 | 4 | 6 | `FN1` | F1 | F4 | F1 | F1 |
+| 48 | 4 | 7 | `FN2` | F2 | F2 | F2 | F2 |
+| 49 | 4 | 8 | `FN3` | F3 | F3 | F3 | F3 |
+| 51 | 5 | 0 | `O` | `o` | `O` | char 15 |  |
+| 52 | 5 | 1 | `P` | `p` | `P` | char 16 |  |
+| 53 | 5 | 2 | `[ {` | `[` | `{` |  |  |
+| 54 | 5 | 3 | `] }` | `]` | `}` |  |  |
+| 55 | 5 | 4 | `\ \|` | `\` | `\|` |  |  |
+| 56 | 5 | 5 | `ESC` | BACK | BACK | BACK | BACK |
+| 61 | 6 | 0 | `L` | `l` | `L` | char 12 | RIGHT |
+| 62 | 6 | 1 | `; :` | `;` | `:` |  |  |
+| 63 | 6 | 2 | `' "` | `'` | `"` |  |  |
+| 64 | 6 | 3 | `RETURN` | SELECT | SELECT | SELECT | SELECT |
+| 65 | 6 | 4 | `CTRL` | Ctrl |  |  |  |
+| 66 | 6 | 5 | `ALT` | Layer |  |  |  |
+| 67 | 6 | 6 | `SPACE` | space | space |  |  |
+| 71 | 7 | 0 | `. >` | `.` | `>` |  |  |
+| 72 | 7 | 1 | `/ ?` | `/` | `?` |  |  |
+| 73 | 7 | 2 | `SHIFT` | Shift |  |  |  |
+| 74 | 7 | 3 | `ALT` | Layer |  |  |  |
+| 75 | 7 | 4 | `STOP` | char 3 | char 3 | char 3 | char 3 |
+| 76 | 7 | 5 | `END` | char 5 | char 5 | char 5 | char 5 |
+| 77 | 7 | 6 | `CTRL` | Ctrl |  |  |  |
+
+- The layer key is the one marked `ALT`. With it, I, J, K and L send the arrows UP, LEFT, DOWN and RIGHT. Every other character key sends nothing with it.
+- `FN1` with Shift sends F4.
+- `HOME`, `STOP` and `END` send the control characters 1, 3 and 5, whatever modifier is held. `TAB` sends character 9. `ESC` sends BACK, as `BACK` does.
+- Ctrl with a letter sends its control code, by the rules of the engine above.
+- The positions 10, 20, 30, 40, 50, 57 to 60, 68 to 70 and 78 to 80 have no key. They send nothing and have no legend.
+- The layout and the legends are two separate objects. An image that never names `kbd_terminal_legend()` does not carry the legends.
+
+The host test `tests/host/test_kbd_terminal.c` drives the engine over this table. It checks that the keys reach all 95 printable characters and every named key above, and it pins the legend of each key number. The tool test `tests/tools/test_kbd_terminal_table.py` checks that the source keeps one line per key.

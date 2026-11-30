@@ -207,4 +207,19 @@ unsigned kbd_map_release_all(kbd_map_t *m, input_event_t *out);
 /* 1 while the lock is on, else 0. */
 int kbd_map_lock(const kbd_map_t *m);
 
+/* ---- The terminal's layout, src/lib/kbd_terminal.c ---- */
+
+typedef struct {
+    const kbd_key_t *layout;    /* KBD_KEYS entries */
+    uint8_t rows, cols;         /* the matrix the board wires */
+    uint8_t lamp_col;           /* the column pin of the caps lock lamp, or KBD_NO_LAMP */
+} kbd_board_t;
+
+/* 65 keys on 8 rows and 9 columns. Column 9 drives the lamp. */
+extern const kbd_key_t kbd_terminal_layout[KBD_KEYS];
+extern const kbd_board_t kbd_terminal;
+
+/* The legend of a key, or NULL outside 1 to 80 and for a position with no key. */
+const char *kbd_terminal_legend(unsigned key);
+
 #endif
