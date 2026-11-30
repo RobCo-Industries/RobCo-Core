@@ -19,6 +19,7 @@ This page covers the input event queue with its GPIO, console and script backend
 | Console backend | `src/drv/input_serial.c` | PL011 |
 | Script backend | `src/drv/input_script.c` | Mini UART |
 | Expander backend | `src/drv/input_gpiox.c` | PCA9554 through `gpiox.h` |
+| Keyboard backend | `src/drv/input_kbd.c` | TCA8418 through `kbd.h`. See [Keypad scanner](./kbd.md#the-input-backend). |
 
 ### Events
 
@@ -39,7 +40,7 @@ typedef struct {
 | `INPUT_EV_CHAR` | `3` | A printable character, Tab or another control code | `0` |
 | `INPUT_EV_SWITCH` | `4` | Switch index | Position, `0` up |
 
-`INPUT_LOST` means the key is no longer held because its source was lost. No person let it go. The input core treats it as a release: the key goes up and its repeat stops. Only the expander backend pushes it. The serial and script backends never do.
+`INPUT_LOST` means the key is no longer held because its source was lost. No person let it go. The input core treats it as a release: the key goes up and its repeat stops. Only the expander and keyboard backends push it. The serial and script backends never do.
 
 The script backend pushes a SWITCH event with its `switch` command. A project pushes one with `input_push()`.
 
@@ -55,6 +56,7 @@ The script backend pushes a SWITCH event with its `switch` command. A project pu
 | `INPUT_SRC_SERIAL` | `1` |
 | `INPUT_SRC_SCRIPT` | `2` |
 | `INPUT_SRC_GPIOX` | `3` |
+| `INPUT_SRC_KEYBOARD` | `4` |
 
 | Key | Value | | Key | Value |
 |---|---|---|---|---|
@@ -76,7 +78,7 @@ The script backend pushes a SWITCH event with its `switch` command. A project pu
 | `INPUT_ERR_SPACE` | `-5` | A fixed table or the tick callback slots are full |
 | `INPUT_ERR_STATE` | `-6` | Wrong call order, or already started |
 | `INPUT_ERR_NO_UART` | `-7` | The UART the backend reads is not initialised |
-| `INPUT_ERR_NO_CHIP` | `-8` | The expander is not attached or did not answer |
+| `INPUT_ERR_NO_CHIP` | `-8` | The expander or the keypad scanner is not attached or did not answer |
 
 ### Init order
 
@@ -92,6 +94,7 @@ The script backend pushes a SWITCH event with its `switch` command. A project pu
 | 8 | `input_serial_start(mode)` | Step 1 |
 | 9 | `input_script_start()` | Step 2 |
 | 10 | `i2c_init()`, `gpiox_attach()`, `input_gpiox_add_switch()`, `input_gpiox_add_button()`, `input_gpiox_start(chip, period_ms, debounce_ms)` | Step 4. Only for the expander backend. |
+| 11 | `i2c_init()`, `input_kbd_start(board, delay_ms, rate_ms, flags)` | Step 4. Only for the keyboard backend. |
 
 The GPIO backend, auto-repeat and the console backend in tick mode each take one of the `TICK_MAX_CALLBACKS` (4) tick callback slots. All three together leave one slot for the project.
 
@@ -113,7 +116,7 @@ Copies the event into the queue and stamps `t_ms` with `timer_now_ms()`. For a K
 int input_poll(input_event_t *ev);
 ```
 
-Runs the main-loop backends (the console backend in `INPUT_SERIAL_MAIN` mode and the script backend), then takes the oldest event. Returns `1` with the event in `*ev`, or `0`. Never blocks. Main context only. A nested call from inside a poller skips the pollers.
+Runs the main-loop backends (the console backend in `INPUT_SERIAL_MAIN` mode, the script, expander and keyboard backends), then takes the oldest event. Returns `1` with the event in `*ev`, or `0`. Never blocks. Main context only. A nested call from inside a poller skips the pollers.
 
 ```c
 #define INPUT_WAIT_FOREVER  0xffffffffu
@@ -351,6 +354,7 @@ Reads lines from the mini UART from `input_poll()` and answers each on the mini 
 | `text <string>` | One CHAR event per character. An empty string gives none. | `ok` |
 | `wait <ms>` | Holds the next lines for at least `<ms>`, unsigned decimal | `ok` when the time passed |
 | `stats` | None | `ok pushed=<n> dropped=<n>` |
+| `kbd <key> <1\|0>` | Key number `<key>` of a key matrix keyboard goes down on `1` or up on `0`, through the function of `input_script_set_kbd()`. What it pushes is up to that function. | `ok`, `err full` or `ok dropped`, from what the function returns |
 
 Words are separated by runs of blanks. For `text`, the string is the rest of the line after the blanks that follow `text`, so a run of blanks inside it stays. When the queue drops an event of the line, the answer is `err full` under `INPUT_DROP_NEWEST`. Under `INPUT_DROP_OLDEST` every event of the line was queued but older ones were dropped, and the answer is `ok dropped`.
 
@@ -358,14 +362,25 @@ Words are separated by runs of blanks. For `text`, the string is the rest of the
 |---|---|
 | `err unknown command` | First word is not a command and no handler is set |
 | `err unknown key` | `key` with a name `input_key_name()` does not return |
-| `err bad value` | `key` with a third word other than `1` or `0` |
+| `err bad value` | `key` with a third word other than `1` or `0`, or `kbd` with no third word or one other than `1` or `0` |
 | `err bad steps` | `dial` with a value that is not a number, is 0 or is out of range, or with no value |
 | `err bad dial` | `dial` with two arguments and a first one that is not an unsigned number below `INPUT_DIAL_COUNT` |
 | `err bad switch` | `switch` with no index, or one that is not an unsigned number below `INPUT_SWITCH_COUNT` |
 | `err bad position` | `switch` with no position, or one that is not an unsigned number below `INPUT_SWITCH_POSITIONS` |
 | `err one character` | `char` with zero or more than one character |
 | `err bad time` | `wait` with a value that is not an unsigned number |
+| `err bad key` | `kbd` with a key that is not an unsigned number below 256, or one the keyboard refuses |
+| `err no keyboard` | `kbd` while no function is set |
+| `err failed` | `kbd` when the function returns another error |
 | `err line too long` | Line over 127 characters. The backend drops the line and answers once, at its CR or LF. The next line reads normally. |
+
+For `kbd`, `err full` means the keyboard found no room in the queue and took nothing.
+
+```c
+void input_script_set_kbd(int (*fn)(unsigned key, int down));
+```
+
+Sets the function the `kbd` line calls, with the key number and 1 or 0. `NULL` removes it. The keyboard backend sets it at its start, so an image without the keyboard does not carry the keymap. The function runs in the context that polls the script backend: `input_poll()` or `input_wait()` in the main loop.
 
 #### Project commands
 
@@ -505,7 +520,7 @@ int input_hold_update(input_hold_t *h, const input_event_t *ev);
 int input_hold_down(const input_hold_t *h, unsigned code);
 ```
 
-The held-key state behind `input_key_down()` and auto-repeat. It keeps one bit per key code below 32 for each of the sources 0 to 3 (`INPUT_HOLD_SOURCES`). `input_hold_init()` clears the held keys and the repeat key. `input_hold_update()` applies a KEY event and ignores other events, codes above 31 and sources above 3. A press marks the key held by its source, makes it the repeat key and returns `1`, so the caller restarts the repeat delay. A release or `INPUT_LOST` clears only that source's hold and returns `0`. If another source still holds the repeat key, the repeat goes on from that source. A release from a source that did not hold the key changes nothing. `input_hold_down()` returns non-zero while any source holds `code`. No locking: `src/drv/input.c` masks IRQs around it.
+The held-key state behind `input_key_down()` and auto-repeat. It keeps one bit per key code below 32 for each of the sources 0 to 3 (`INPUT_HOLD_SOURCES`). `input_hold_init()` clears the held keys and the repeat key. `input_hold_update()` applies a KEY event and ignores other events, codes above 31 and sources above 3. A press marks the key held by its source, makes it the repeat key and returns `1`, so the caller restarts the repeat delay. A release or `INPUT_LOST` clears only that source's hold and returns `0`. If another source still holds the repeat key, the repeat goes on from that source. A release from a source that did not hold the key changes nothing. `input_hold_down()` returns non-zero while any source holds `code`. The keyboard source, `INPUT_SRC_KEYBOARD`, is not in this state, so `input_key_down()` never sees a keyboard key and the library repeat never fires for one. No locking: `src/drv/input.c` masks IRQs around it.
 
 ```c
 void input_line_init(input_line_t *l);
@@ -542,6 +557,11 @@ The line reader and tokenizer behind the script backend. Blanks are spaces and t
 | `wait` blocks the script, not the system. | Lines after `wait` stay in the mini UART FIFO and the host until the time passes. On a board the mini UART receive FIFO holds 8 bytes, so a host must not send more during a `wait`. See [Mini UART](#mini-uart-uart_minih). |
 | A loss of the expander ends its held buttons. | The backend pushes `INPUT_LOST`, not `INPUT_RELEASE`, for each held button when the chip stops answering. Act on `INPUT_RELEASE` only. |
 | A held expander button repeats. | With `input_set_repeat()` on, an expander button repeats like any other key. |
+| A keyboard press shows late. | The keypad scanner scans every 25 ms, so a press reaches the queue 25 to 40 ms after it, plus up to 10 ms of polling. See [Keypad scanner](./kbd.md#tca8418-keypad-scanner-kbdh). |
+| The keyboard holds 10 events while the main loop is away. | That is five strokes. An overflow ends every held named key with `INPUT_LOST`. See [Cost](./kbd.md#cost). |
+| `input_key_down()` does not see a keyboard key. | The keymap tracks keyboard keys and makes their repeat. See [Keymap](./kbd.md#keymap). |
+| A keyboard press in the first 100 ms after an attach is lost. | The guard drops every chip event then, at the start and after a loss. See [The guard](./kbd.md#the-guard). |
+| The keyboard reads only inside `input_poll()` and `input_wait()`. | Its backend is a poller in main context and takes no tick slot. See [The input backend](./kbd.md#the-input-backend). |
 | Timestamps use the system timer. | `t_ms` is `timer_now_ms()`, not `tick_ms()`, so it is valid from IRQ context and before the tick starts. |
 
 ### Example
@@ -624,6 +644,7 @@ QEMU proves the logic with levels driven from outside, not real contacts, pulls 
 |---|---|---|
 | Buttons and dial | Buttons and encoder, serial adapter | `examples/input` reports `gpio status=active`, one press and release per click, one DIAL event per detent with the right sign. |
 | Expander buttons and switch | PCA9554 at `0x20`, a five-way switch and two buttons to ground | `examples/controls` reports `ev=xpad ... status=active` and the position at power-on, one SWITCH event per new position, one press and release per click, and `xpad=lost` then `active` when the chip is pulled and put back. |
+| Matrix keyboard | TCA8418 module at `0x34`, a keypad or switches | `examples/kbd` reports `status=active`, one line per character tap, a press and a release per named key. See [Matrix keyboard](../../HARDWARE_VALIDATION.md#matrix-keyboard). |
 | Mini UART script channel | Serial adapter on GPIO14 and 15 set to ALT5 | `ready` and `ok` answers at 115200 baud with `core_freq` fixed. |
 
 ## Mini UART (`uart_mini.h`)

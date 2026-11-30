@@ -298,6 +298,29 @@ Use a PCA9554 at `0x20` and another at `0x21`, with LEDs on outputs and switches
 | Expander pulled and put back | All | `examples/controls`, pull the chip's SDA wire, then put it back | `state` shows `xpad=lost` and `lost=1`, a held button gets one release, then `xpad=active` and the switch position after the wire is back |
 | No glitch at attach | All | `examples/gpiox` reset while outputs drive LEDs | A logic analyser shows only reads during `gpiox_attach()`, and the LEDs do not flicker |
 
+## Matrix keyboard
+
+Use a TCA8418 module fed from 3.3 V, SDA on GPIO 2 and SCL on GPIO 3, as in [BOARD_SUPPORT.md](spec/BOARD_SUPPORT.md#matrix-keyboard). Do not use 5 V, by the bus rule of [the I2C master](guide/api/buses.md#i2c-master-i2ch). Add a 1 by 4 keypad or loose switches, small signal diodes, an LED and a 680 Ohm resistor. The image is `examples/kbd`. It prints three kinds of lines: `ev=kbd i2c=<rc> attach=<rc> start=<rc> status=<name> ms=<n>` once, `ev=ready` once, and `ev=event type=<key|char|dial|switch> src=<name> code=<key name or number> value=<n> t_ms=<n>` per input event. It prints no raw chip event. So a character key gives one line per tap and none at its release, and a named key gives a press and a release. Key positions follow [the terminal's layout](guide/api/kbd.md#the-terminals-layout).
+
+Every row is open: nothing here ran on hardware.
+
+| Component | Boards | Run | Look for |
+|---|---|---|---|
+| Chip answers | All | `examples/kbd` with the module on the bus | `ev=kbd i2c=0 attach=0 start=0 status=active` and a small `ms`. `attach=-41` and `status=absent` mean nothing answered at `0x34`. |
+| Register read with a STOP | All | The same boot | `attach=0` proves it: the attach reads each of its 18 registers back. `attach=-43` means a register did not read back as written. Then the chip does not keep its register pointer across the STOP, and the driver needs a read with a repeated start. Write that down. |
+| One key | All | The keypad's common wire on ROW0, its four key wires on COL0 to COL3. Tap each key. | One `type=char src=kbd` line per tap, codes 96, 49, 50 and 51, and no line at the release |
+| Press and release | All | One switch between ROW4 and COL4, the `BACK` position. Tap it. | `code=back value=1`, then `code=back value=0`, per tap |
+| Repeat | All | Hold that switch for two seconds. Then hold one key of the keypad for two seconds. | For `BACK`: `value=1`, then `value=2` lines from about half a second on, then `value=0`. For the character key: one line. The `build/chars` variant repeats characters too. |
+| Bounce | All | 50 fast taps on the `BACK` switch | 50 lines with `value=1` and 50 with `value=0` |
+| Ghost | All | Four switches on ROW1 and ROW2 by COL1 and COL2, no diodes. Hold three. | A fourth character shows. The four are codes 113, 119, 97 and 115. This row records the fault. |
+| Diodes | All | The same four with a diode per switch, anode on the row side | No fourth character. With one key down, its row pin reads under 0.99 V. |
+| Lamp | All | An LED and 680 Ohm from 3.3 V to COL9. One switch between ROW2 and COL0, the `LOCK` position. Tap it. | The LED lights at the first tap and goes dark at the second. No event line comes for the tap. With the LED lit, the key on ROW2 and COL1 gives code 65. |
+| Lost and found | All | Hold the `BACK` switch. Pull the module's SDA wire. Put it back. | One `code=back value=3` within a second of the pull. After the wire is back, keys type again within about two seconds. The held switch stays silent until it is pressed again. A lamp that was lit lights again. |
+| Handoff | All | Hold one key. Restart the board in a way that keeps the module powered. | No event line for the held key after the restart, and none at its release. A new press types. |
+| Shared bus | All | A clock module on the same bus | `examples/rtc` finds `0x68` with `errors=0`, and `examples/kbd` shows `status=active` |
+
+The example cannot show three things. It never leaves its loop long enough to fill the FIFO by hand, so the limit of 10 events and the overflow are not shown. It prints no raw chip event, so whether the chip reports a held key again inside the guard is not shown either. The host test `tests/host/test_input_kbd.c` covers all three on the chip model.
+
 ## Watchdog
 
 | Component | Boards | Run | Look for |

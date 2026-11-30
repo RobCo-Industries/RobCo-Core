@@ -25,6 +25,9 @@
 #define INPUT_SRC_SERIAL    1
 #define INPUT_SRC_SCRIPT    2
 #define INPUT_SRC_GPIOX     3   /* buttons and a switch on a port expander */
+#define INPUT_SRC_KEYBOARD  4   /* a key matrix keyboard, see kbd.h. The held-key state does not
+                               track it: input_key_down() never sees its keys and the
+                               library repeat never fires for them. */
 
 /* Logical key codes. 0 is no key. */
 #define INPUT_KEY_NONE      0
@@ -476,6 +479,14 @@ typedef int (*input_script_handler_t)(int argc, char *argv[], input_script_reply
  * input_poll() or input_wait().
  */
 void input_script_set_handler(input_script_handler_t fn, void *ctx);
+
+/*
+ * The function the line "kbd <key> <1|0>" calls, with the key number and
+ * 1 for down or 0 for up. NULL removes it: the line then answers
+ * "err no keyboard". The keyboard backend sets it at its start, so the
+ * script backend does not link the keyboard code by itself.
+ */
+void input_script_set_kbd(int (*fn)(unsigned key, int down));
 
 /* ---- Expander backend, src/drv/input_gpiox.c ---- */
 

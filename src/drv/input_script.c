@@ -19,6 +19,8 @@
  *   char <c>           one CHAR event
  *   text <string>      one CHAR event per character
  *   wait <ms>          holds the next lines for at least ms milliseconds
+ *   kbd <key> <1|0>    key number <key> of a key matrix keyboard goes down or up,
+ *                      through the function of input_script_set_kbd()
  *   stats              "ok pushed=<n> dropped=<n>"
  *
  * Any other first word goes to the handler of input_script_set_handler(),
@@ -41,6 +43,7 @@ static int full;    /* a push of the current line dropped an event: 1 newest, 2 
 static input_script_handler_t handler;
 static void *handler_ctx;
 static int out_bol = 1; /* the next handler byte starts a line */
+static int (*kbd_fn)(unsigned key, int down);
 
 static void reply(const char *s)
 {
@@ -171,6 +174,40 @@ void input_script_set_handler(input_script_handler_t fn, void *ctx)
     handler = fn;
 }
 
+void input_script_set_kbd(int (*fn)(unsigned key, int down))
+{
+    kbd_fn = fn;
+}
+
+/* "kbd <key> <1|0>": one key of a key matrix keyboard, through kbd_fn. */
+static const char *run_kbd(char *arg)
+{
+    char *val = input_line_word(arg);
+    unsigned key;
+    int r;
+
+    if (parse_index(arg, 256, &key) != 0) {
+        return "err bad key";
+    }
+    if (k_strcmp(val, "1") != 0 && k_strcmp(val, "0") != 0) {
+        return "err bad value";
+    }
+    if (kbd_fn == 0) {
+        return "err no keyboard";
+    }
+    r = kbd_fn(key, val[0] == '1');
+    if (r == INPUT_ERR_ARG) {
+        return "err bad key";
+    }
+    if (r == INPUT_ERR_FULL) {
+        return "err full";
+    }
+    if (r == INPUT_DROPPED_OLDEST) {
+        return "ok dropped";
+    }
+    return r < 0 ? "err failed" : "ok";
+}
+
 /* Runs a trimmed, non-empty line. Returns the reply, or 0 when the reply
  * comes later (wait). */
 static const char *run(char *cmd)
@@ -238,6 +275,8 @@ static const char *run(char *cmd)
         waiting = 1;
         wait_until = timer_now_ms() + (uint32_t)n;
         return 0;
+    } else if (k_strcmp(cmd, "kbd") == 0) {
+        return run_kbd(arg);
     } else if (k_strcmp(cmd, "stats") == 0) {
         uint32_t pushed, dropped;
 

@@ -209,6 +209,10 @@ $(HOST_BUILD)/tft_tool: tests/host/tft_tool.c src/drv/tft_ili9341.c examples/tft
 
 # test_gpiox.c includes the driver source to run it on a fake bus.
 $(HOST_BUILD)/test_gpiox: src/drv/gpiox_pca9554.c
+# test_kbd.c includes the keypad scanner driver to run it on a model of the chip.
+$(HOST_BUILD)/test_kbd: src/drv/kbd_tca8418.c
+# test_input_kbd.c includes the keypad scanner driver and the keyboard input backend.
+$(HOST_BUILD)/test_input_kbd: src/drv/kbd_tca8418.c src/drv/input_kbd.c
 # test_input_gpiox.c includes the expander input backend to run it on a fake port.
 $(HOST_BUILD)/test_input_gpiox: src/drv/input_gpiox.c
 # test_input_gpio.c includes the GPIO input driver to run it on fake pins.

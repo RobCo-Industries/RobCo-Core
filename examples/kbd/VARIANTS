@@ -1,0 +1,2 @@
+# <build-dir> <extra cflags>
+build/chars -DKBD_DEMO_REPEAT_CHARS=1
