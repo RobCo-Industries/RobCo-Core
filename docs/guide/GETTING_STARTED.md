@@ -430,6 +430,8 @@ It prints `check-doc-links: ok (<commit>)`, or names the file and line of each s
 
 The same run checks section links in the same files. A link such as `[x](file.md#part)` or `[x](#part)` needs a heading that gives that anchor by GitHub's rule, or the script prints `check-doc-links: <file>:<line> no heading for #<anchor> in <target>` and exits 1. It reads inline links outside code. It leaves alone a link with a scheme, a link into the submodule, into the outer submodule or into a path you skip, a link out of the root, and a link to a file that is missing or is not a `.md` file. So a link to a missing file still passes. A skipped file such as `CHANGELOG.md` is not read, but a link to one of its sections is checked. The section check runs `check_docs.py` from the library with `python3 -I`, which the CI image has. Set `PYTHON` to use another interpreter. When Python cannot run, the script says `cannot run the anchor check` and exits 1.
 
+The section check has limits. It reads `#` headings and Setext headings, also inside block quotes. It skips fenced and indented code, code spans and HTML comments. It does not check links on indented lines inside a list. It follows symlinks before its exclusions. It is not a full Markdown parser, so where a construct is unclear it accepts the link.
+
 A project that pins another RobCo repository checks its links the same way. Name the repository with `--repo owner/name`; the default is `RobCo-Industries/RobCo-Core`. One run checks one repository, so call the script once per pinned repository. The submodule path may be nested. When it is, the script also skips the outer submodule that holds it:
 
 ```sh

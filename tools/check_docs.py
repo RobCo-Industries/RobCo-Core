@@ -25,6 +25,12 @@ links. A link into a --skip path, relative to DIR, is left alone, and so
 is a link out of DIR or to a missing file. Symlinks are followed first. It never calls git. Each fault prints
 "check-doc-links: <file>:<line> no heading for #<anchor> in <target>" on
 stderr. Exits 0 with no fault, 1 with one, 2 when a file cannot be read.
+
+Limits of the anchor check, in both modes. It reads # headings and Setext
+headings, also inside block quotes. It skips fenced and indented code, code
+spans and HTML comments. It does not check links on indented lines inside a
+list. It follows symlinks before its exclusions. It is not a full Markdown
+parser: where a construct is unclear, it accepts the link.
 """
 
 import argparse

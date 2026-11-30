@@ -49,6 +49,12 @@
 # headings count as a target. This part runs check_docs.py --anchors from
 # this folder with python3 -I; set PYTHON to use another interpreter.
 # When Python cannot run, the script says so and exits 1.
+#
+# Limits of the anchor check: it reads # headings and Setext headings, also
+# inside block quotes. It skips fenced and indented code, code spans and HTML
+# comments, and links on indented lines inside a list. It follows symlinks
+# before its exclusions. It is not a full Markdown parser: where a construct
+# is unclear, it accepts the link.
 # Exits 0 when every link matches, 1 when one differs, an anchor has no
 # heading or the commit is unknown, 2 on bad usage.
 set -euo pipefail
