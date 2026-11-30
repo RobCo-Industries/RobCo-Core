@@ -149,6 +149,16 @@ GPIO 24, the usual reset pin in panel guides, is Dial B in the input mapping abo
 
 `gpiox.h` drives PCA9554 chips at `0x20` to `0x27` and PCA9554A chips at `0x38` to `0x3F`, up to four at once. They share the I2C bus on GPIO 2 and 3 with the clock chip. Each adds eight pins. The driver is tested only against QEMU's model, not on hardware.
 
+### Matrix keyboard
+
+`kbd.h` drives one TI TCA8418 keypad scanner at the fixed address `0x34`, on the I2C bus of GPIO 2 and 3. It shares that bus with the expanders and the clock chip. `0x34` is outside both expander ranges and is not the clock's `0x68`.
+
+- The keyboard takes no pin of the SoC. The chip's interrupt output is not wired. The input backend reads the chip every 10 ms from the main loop.
+- The terminal's keyboard has 65 keys on a matrix of 8 rows and 9 columns. Column 9 stays out of the matrix and drives the caps lock lamp: an LED and a resistor from 3.3 V to the pin, lit when the pin is low. `src/lib/kbd_terminal.c` holds the layout. See [The terminal's layout](../guide/api/kbd.md#the-terminals-layout).
+- A plain matrix shows a fourth key when three pressed keys form a rectangle. The terminal's matrix has one diode per key against that, anode on the row side. The data sheet, SCPS215G, does not mention diodes, so this is not proven.
+- Feed the chip from 3.3 V. Do not pull the bus up to 5 V, as [the I2C master](../guide/api/buses.md#i2c-master-i2ch) says for this bus.
+- The driver is tested against a host model of the chip and never ran on hardware. Two things stay open until a board runs the checklist: whether the chip keeps its register pointer across the STOP that `i2c.h` sends inside a register read, and what the chip does with a key that is down when its registers are written.
+
 ### Pip-Boy controls
 
 The Pip-Boy board has seven controls: a mode selector with five positions, a list knob with a push, a submenu wheel, a radio tuner, a volume wheel, a flashlight button and a power button. [PIPOS_ABI.md](./PIPOS_ABI.md#input) says what each one does, from ABI 2.0. This table is their wiring. It is the wiring of that board, not a library default.
