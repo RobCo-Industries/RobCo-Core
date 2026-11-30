@@ -26,15 +26,15 @@ static void check_head(const kbd_plan_t *p, uint8_t rows, uint8_t cols2, uint8_t
     }
 }
 
-/* The three direction writes that end every attach plan. */
-static void check_dirs(const kbd_plan_t *p, unsigned at, uint8_t dir2, uint8_t dir3)
+/* The three direction writes after the head: every pin an input. */
+static void check_dirs(const kbd_plan_t *p)
 {
-    CHECK_EQ(p->reg[at], 0x23);
-    CHECK_EQ(p->val[at], 0);
-    CHECK_EQ(p->reg[at + 1], 0x24);
-    CHECK_EQ(p->val[at + 1], dir2);
-    CHECK_EQ(p->reg[at + 2], 0x25);
-    CHECK_EQ(p->val[at + 2], dir3);
+    CHECK_EQ(p->reg[13], 0x23);
+    CHECK_EQ(p->val[13], 0);
+    CHECK_EQ(p->reg[14], 0x24);
+    CHECK_EQ(p->val[14], 0);
+    CHECK_EQ(p->reg[15], 0x25);
+    CHECK_EQ(p->val[15], 0);
 }
 
 TEST(plan_for_the_full_matrix_with_a_lamp)
@@ -42,11 +42,13 @@ TEST(plan_for_the_full_matrix_with_a_lamp)
     kbd_plan_t p;
 
     CHECK_EQ(kbd_plan_attach(8, 9, 9, &p), 0);
-    CHECK_EQ(p.count, 17);
+    CHECK_EQ(p.count, 18);
     check_head(&p, 0xff, 0xff, 0x01);
-    CHECK_EQ(p.reg[13], 0x19);
-    CHECK_EQ(p.val[13], 0x02);
-    check_dirs(&p, 14, 0x00, 0x02);
+    check_dirs(&p);
+    CHECK_EQ(p.reg[16], 0x19);
+    CHECK_EQ(p.val[16], 0x02);
+    CHECK_EQ(p.reg[17], 0x25);
+    CHECK_EQ(p.val[17], 0x02);
 }
 
 TEST(plan_for_every_legal_size)
@@ -64,7 +66,7 @@ TEST(plan_for_every_legal_size)
             CHECK_EQ(kbd_plan_attach(r, c, KBD_NO_LAMP, &p), 0);
             CHECK_EQ(p.count, 16);
             check_head(&p, (uint8_t)((1u << r) - 1u), (uint8_t)c2, (uint8_t)c3);
-            check_dirs(&p, 13, 0x00, 0x00);
+            check_dirs(&p);
         }
     }
 }
@@ -74,11 +76,13 @@ TEST(plan_with_a_lamp_below_column_8)
     kbd_plan_t p;
 
     CHECK_EQ(kbd_plan_attach(8, 5, 6, &p), 0);
-    CHECK_EQ(p.count, 17);
+    CHECK_EQ(p.count, 18);
     check_head(&p, 0xff, 0x1f, 0x00);
-    CHECK_EQ(p.reg[13], 0x18);
-    CHECK_EQ(p.val[13], 0x40);
-    check_dirs(&p, 14, 0x40, 0x00);
+    check_dirs(&p);
+    CHECK_EQ(p.reg[16], 0x18);
+    CHECK_EQ(p.val[16], 0x40);
+    CHECK_EQ(p.reg[17], 0x24);
+    CHECK_EQ(p.val[17], 0x40);
 }
 
 TEST(plan_refuses_bad_arguments)

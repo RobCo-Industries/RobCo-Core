@@ -94,7 +94,9 @@ TEST(attach_writes_the_plan_and_nothing_else)
     check_plan_written();
     CHECK_EQ(kbd_plan_attach(ROWS, COLS, LAMP, &plan), 0);
     for (i = 0; i < plan.count; i++) {
-        CHECK_EQ(model.regs[plan.reg[i]], plan.val[i]);
+        if (!(i + 1 < plan.count && plan.reg[plan.count - 1] == plan.reg[i])) {
+            CHECK_EQ(model.regs[plan.reg[i]], plan.val[i]);
+        }
     }
     CHECK_EQ(model.regs[0x01], 0x29);
     CHECK_EQ(model.regs[0x1d], 0xff);
@@ -124,7 +126,7 @@ TEST(attach_survives_a_bus_error_at_every_transfer)
     reset();
     CHECK_EQ(attach(), 0);
     n = model.xfers;
-    CHECK_EQ(n, 37);
+    CHECK_EQ(n, 38);
     for (i = 1; i <= n; i++) {
         reset();
         model.fail_at = i;
@@ -342,6 +344,62 @@ TEST(attach_overwrites_what_an_earlier_stage_left)
     for (r = 0x29; r <= 0x2e; r++) {
         CHECK_EQ(model.regs[r], 0);
     }
+}
+
+/* Checks that no pin was driven low, or changed level as an output,
+ * since model_clear_log(). */
+static void check_no_pulse(void)
+{
+    unsigned g;
+
+    for (g = 0; g < 3; g++) {
+        CHECK_EQ(model.drove_low[g], 0);
+        CHECK_EQ(model.flipped[g], 0);
+    }
+}
+
+TEST(attach_never_pulses_a_high_output_low)
+{
+    reset();
+    model.regs[0x19] = 0x01;            /* COL8 a high output */
+    model.regs[0x25] = 0x01;
+    model_clear_log();
+    CHECK_EQ(kbd_attach(8, 8, 9), 0);
+    check_no_pulse();
+    check_only_output(9);
+}
+
+TEST(attach_never_pulses_a_high_output_in_any_register)
+{
+    static const unsigned lamps[2] = { 6, 9 };
+    uint8_t r;
+    unsigned g;
+    unsigned l;
+
+    for (l = 0; l < 2; l++) {
+        for (g = 0; g < 3; g++) {
+            reset();
+            r = (uint8_t)g;
+            model.regs[0x17 + r] = 0xff;    /* every pin of one register a high output */
+            model.regs[0x23 + r] = 0xff;
+            model_clear_log();
+            CHECK_EQ(kbd_attach(8, 5, lamps[l]), 0);
+            check_no_pulse();
+            check_only_output(lamps[l]);
+        }
+    }
+}
+
+TEST(attach_puts_a_lit_lamp_out_through_an_input)
+{
+    reset();
+    CHECK_EQ(kbd_attach(8, 5, 6), 0);
+    CHECK_EQ(kbd_lamp(1), 0);
+    CHECK_EQ(model_lamp_pin(6), 0);
+    model_clear_log();
+    CHECK_EQ(kbd_attach(8, 5, 6), 0);
+    CHECK_EQ(model.flipped[1], 0);
+    check_only_output(6);
 }
 
 static void second_attach(int rereport)

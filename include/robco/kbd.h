@@ -78,8 +78,9 @@
 #define KBD_ERR_ID          (-43)   /* a register did not read back as written */
 #define KBD_ERR_DETACHED    (-44)   /* kbd_attach() has not succeeded */
 
-/* Register writes to do, in order. */
-#define KBD_PLAN_MAX        17u
+/* Register writes to do, in order. A register can appear twice: the
+ * later write is the value it keeps. */
+#define KBD_PLAN_MAX        18u
 typedef struct {
     unsigned count;
     uint8_t reg[KBD_PLAN_MAX];
@@ -92,9 +93,11 @@ typedef struct {
  * Plan for kbd_attach(): ROW0 to ROW<rows-1> and COL0 to COL<cols-1> in
  * the matrix, and `lamp_col`, a column from `cols` to 9, as an output that
  * rests high, or KBD_NO_LAMP. Turns debounce and pull-ups on for every pin
- * and writes all three GPIO_DIR registers with full values: every pin but
- * the lamp is an input, whatever the registers held before. The lamp's
- * GPIO_DAT_OUT comes before the directions. 0 or KBD_ERR_ARG.
+ * and writes 0 to all three GPIO_DIR registers, so every pin is an input,
+ * whatever the registers held before. With a lamp, it then writes the
+ * lamp's GPIO_DAT_OUT with the lamp off and last the lamp's GPIO_DIR. No
+ * pin is ever driven to a level it was not already driven to. 0 or
+ * KBD_ERR_ARG.
  */
 int kbd_plan_attach(unsigned rows, unsigned cols, unsigned lamp_col, kbd_plan_t *plan);
 
@@ -115,7 +118,7 @@ int kbd_event_decode(uint8_t byte, unsigned *key, int *down);
 
 /*
  * Probes the chip with a read of CFG, writes the whole plan, reads each
- * planned register back, empties the FIFO and clears INT_STAT. A call
+ * planned register back once, against its last planned value, empties the FIFO and clears INT_STAT. A call
  * while attached starts over. On an error the chip is not attached.
  */
 int kbd_attach(unsigned rows, unsigned cols, unsigned lamp_col);

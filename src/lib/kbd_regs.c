@@ -73,16 +73,17 @@ int kbd_plan_attach(unsigned rows, unsigned cols, unsigned lamp_col, kbd_plan_t 
     plan_add(plan, KBD_REG_GPIO_PULL1, 0);
     plan_add(plan, KBD_REG_GPIO_PULL2, 0);
     plan_add(plan, KBD_REG_GPIO_PULL3, 0);
-    /* Full values: every pin but this lamp is an input, whatever an
-     * earlier attach or boot stage left. Level before direction, so the
-     * lamp never drives low by accident. */
-    lamp_reg(lamp_col, &dat, &dir, &bit);
-    if (lamp_col != KBD_NO_LAMP) {
-        plan_add(plan, dat, bit);
-    }
+    /* Every pin an input first, whatever an earlier attach or boot stage
+     * left. Then the lamp's level, off, then its direction. No pin is
+     * ever driven to a level it was not already driven to. */
     plan_add(plan, KBD_REG_GPIO_DIR1, 0);
-    plan_add(plan, KBD_REG_GPIO_DIR2, dir == KBD_REG_GPIO_DIR2 ? bit : 0);
-    plan_add(plan, KBD_REG_GPIO_DIR3, dir == KBD_REG_GPIO_DIR3 ? bit : 0);
+    plan_add(plan, KBD_REG_GPIO_DIR2, 0);
+    plan_add(plan, KBD_REG_GPIO_DIR3, 0);
+    if (lamp_col != KBD_NO_LAMP) {
+        lamp_reg(lamp_col, &dat, &dir, &bit);
+        plan_add(plan, dat, bit);
+        plan_add(plan, dir, bit);
+    }
     return 0;
 }
 

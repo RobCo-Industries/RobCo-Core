@@ -60,6 +60,18 @@ int kbd_attach(unsigned rows, unsigned cols, unsigned lamp_col)
         return rc;
     }
     for (i = 0; i < plan.count; i++) {
+        unsigned j;
+        int later = 0;
+
+        /* A register written again later keeps the later value. */
+        for (j = i + 1; j < plan.count; j++) {
+            if (plan.reg[j] == plan.reg[i]) {
+                later = 1;
+            }
+        }
+        if (later) {
+            continue;
+        }
         if (kbd_reg_read(plan.reg[i], &val) < 0) {
             return KBD_ERR_BUS;
         }

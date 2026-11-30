@@ -11,7 +11,10 @@
  * clears only while the FIFO is empty; the overflow, which pushes out the
  * oldest event and sets OVR_FLOW_INT only with both CFG bits 3 and 5 set;
  * the false CAD_INT when keys 1 and 11, or 1 and 21, go down together; the
- * level of a column pin that is a GPIO output.
+ * level of a column pin that is a GPIO output. After every register
+ * write it records, for each pin, whether the pin was ever driven low as
+ * an output, and whether it stayed an output across a write and changed
+ * level. model_clear_log() clears that record.
  *
  * Test hooks: `model.absent` makes every transfer fail with no
  * acknowledge, `fail_at` fails one transfer by number with `fail_rc`, a
@@ -45,11 +48,13 @@
 #define M_INT_STAT      0x02u
 #define M_KEY_LCK_EC    0x03u
 #define M_KEY_EVENT_A   0x04u
+#define M_DAT_OUT1      0x17u
 #define M_DAT_OUT2      0x18u
 #define M_DAT_OUT3      0x19u
 #define M_KP_GPIO1      0x1du
 #define M_KP_GPIO2      0x1eu
 #define M_KP_GPIO3      0x1fu
+#define M_DIR1          0x23u
 #define M_DIR2          0x24u
 #define M_DIR3          0x25u
 #define M_CFG_OVR_IEN   0x08u
@@ -79,6 +84,11 @@ typedef struct {
     int fail_rc;
     model_xfer_t log[MODEL_LOG];
     unsigned nlog;
+    /* Per pin group, ROW, COL0 to 7, COL8 and 9: pins ever driven low
+     * as an output, and pins that stayed an output across one write and
+     * changed level. */
+    uint8_t drove_low[3];
+    uint8_t flipped[3];
 } tca8418_model_t;
 
 static tca8418_model_t model;
@@ -87,6 +97,8 @@ static inline void model_clear_log(void)
 {
     model.nlog = 0;
     model.xfers = 0;
+    memset(model.drove_low, 0, sizeof(model.drove_low));
+    memset(model.flipped, 0, sizeof(model.flipped));
 }
 
 static inline void model_power_on(void)
@@ -225,7 +237,24 @@ static inline void model_write_reg(uint8_t reg, uint8_t val)
         model.regs[reg] = (uint8_t)(model.regs[reg] & ~clr);
         return;
     }
-    model.regs[reg] = val;
+    {
+        unsigned g;
+        uint8_t dir0[3];
+        uint8_t dat0[3];
+
+        for (g = 0; g < 3; g++) {
+            dir0[g] = model.regs[M_DIR1 + g];
+            dat0[g] = model.regs[M_DAT_OUT1 + g];
+        }
+        model.regs[reg] = val;
+        for (g = 0; g < 3; g++) {
+            uint8_t dir = model.regs[M_DIR1 + g];
+            uint8_t dat = model.regs[M_DAT_OUT1 + g];
+
+            model.drove_low[g] |= (uint8_t)(dir & ~dat);
+            model.flipped[g] |= (uint8_t)(dir0[g] & dir & (dat0[g] ^ dat));
+        }
+    }
     if (model.rereport && reg >= M_KP_GPIO1 && reg <= M_KP_GPIO3) {
         for (k = 1; k <= MODEL_KEYS; k++) {
             if (model.down[k] && model_in_matrix(k)) {
