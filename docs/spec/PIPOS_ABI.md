@@ -2,7 +2,7 @@
 
 This is the contract between Pip-OS and the code it runs: the Deitrix ROM and holotapes. The ABI version is 2.0, `abi_version = 0x00020000` in the image header.
 
-Pip-OS does not implement 2.0 yet. It implements every version up to 1.6 and reports ABI 1.6. The [change table](#changes) says what it does until then.
+Pip-OS implements 2.0 and reports ABI 2.0, `0x00020000`. It loads images of major 2 only. It has run the controls of 2.0 in QEMU only, and no real board has shown them.
 
 Version rule: a new call, a new button number or a new dial number raises the minor version, because an image may rely on it. A change to a stable row raises the major version. The loader checks only the major. So an image runs on every Pip-OS of its own major and on no other. A Pip-OS of major 2 refuses an image built for 1.x, and a Pip-OS of major 1 refuses an image built for 2.x. The refusal is step 5 of the [validation](./IMAGE_FORMAT.md#validation), `RIMG_E_ABI`. See [Major 1 and major 2](#major-1-and-major-2). An image reads the version it runs on in `pipos_startup_t.abi_version`.
 
@@ -275,7 +275,7 @@ ABI 2.0 follows the control layout of the device. It has seven controls. An imag
 
 [BOARD_SUPPORT.md](./BOARD_SUPPORT.md#pip-boy-controls) has the pin of each control. [System controls](#system-controls) has the rules of the four controls that Pip-OS handles.
 
-Pip-OS does not implement this section and the next one yet. It implements the input of 1.6, see [Input up to 1.6](#input-up-to-16).
+Pip-OS implements this section and the next one, and its own documents list its known limits. It has run these controls in QEMU only. No real board has shown them.
 
 ```c
 /* Buttons: the bit of read_buttons and the code of PIP_EV_BUTTON */
@@ -462,7 +462,7 @@ No call reads the screen state, see [What 2.0 leaves open](#what-20-leaves-open)
 
 ### Input up to 1.6
 
-Pip-OS implements this input today. ABI 2.0 replaces it, and no Pip-OS runs both.
+A Pip-OS of major 1 implements this input. ABI 2.0 replaces it, and no Pip-OS runs both.
 
 | Item | Up to 1.6 | From 2.0 |
 |---|---|---|
@@ -870,7 +870,7 @@ From 1.6, where this document says a sound follows the volume, it follows the ga
 
 #### The volume wheel
 
-From ABI 2.0 the device has a volume wheel, and Pip-OS itself turns it into the master. No image reads the wheel. It is one of the [system controls](#system-controls). Pip-OS does not follow this part yet: it comes with ABI 2.0.
+From ABI 2.0 the device has a volume wheel, and Pip-OS itself turns it into the master. No image reads the wheel. It is one of the [system controls](#system-controls). Pip-OS follows this part.
 
 | Rule | Detail |
 |---|---|
@@ -1361,7 +1361,7 @@ A project states the lowest ABI it needs. The SDK headers hide every call newer 
 
 From ABI 2.0 the target has major 2. The headers of 2.0 describe the input of 2.0 only, and an image built for 1.x does not load on a Pip-OS of major 2. So they refuse a target of major 1. Nothing is newer than 2.0 yet, so they hide nothing: `sample_queue`, `sample_rate` and the three sound calls of 1.6 are always visible.
 
-Pip-OS's headers today are those of ABI 1.6. They follow the rule within major 1: they take a target of 1.0 to 1.6 and hide `sample_queue` below 1.1, `sample_rate` below 1.5 and the three sound calls below 1.6. They move to the table below with ABI 2.0.
+Pip-OS's headers are those of ABI 2.0, and they follow the table below. Its headers of ABI 1.6 followed the rule within major 1: they took a target of 1.0 to 1.6 and hid `sample_queue` below 1.1, `sample_rate` below 1.5 and the three sound calls below 1.6.
 
 The target promises one thing: the code calls nothing newer than the target. On a kernel whose ABI minor is at or above the target, no call the headers expose returns `-PIP_ENOSYS` for being unknown. The loader still accepts the image on an older kernel of the same major, as the [version rule](#pip-os-abi) says. There, a call added after that kernel's minor returns `-PIP_ENOSYS`. A program that must run on such a kernel reads `abi_version` in [`pipos_startup_t`](#entry-state) at start and handles `-PIP_ENOSYS`.
 
@@ -1387,7 +1387,7 @@ The target promises one thing: the code calls nothing newer than the target. On 
 | What it does | `pipos-app.mk` passes `-DPIPOS_ABI_TARGET=<abi>` to the compile of `crt0.S` and to the compile of every file of `SRCS`. `<abi>` is `0x` and 8 lower case hex digits, `(MAJOR << 16) \| MINOR`, such as `0x00020000`. |
 | The library | `libpip.a` is never compiled with the define. It holds the wrapper of every call of the headers' ABI, and it is the same archive for every project and every target. |
 | Not set | No define is passed. The headers use their own ABI, and the tape has the same bytes as before this variable existed. |
-| A bad value | Make stops before it compiles anything, with a message that names `ABI`: a value that is not `MAJOR.MINOR`, a part above 65535, or a major other than 2. Up to ABI 1.6 the one major it takes is 1, and that is what `pipos-app.mk` in Pip-OS does today. |
+| A bad value | Make stops before it compiles anything, with a message that names `ABI`: a value that is not `MAJOR.MINOR`, a part above 65535, or a major other than 2. `pipos-app.mk` in Pip-OS takes major 2 alone. Up to ABI 1.6 the one major it took was 1. |
 | Larger than the headers' ABI | The compile error of the table above |
 | A change of the value | Rebuilds the startup code and every source, as a change of `NAME` or of a flag does |
 
@@ -1422,6 +1422,6 @@ The image tools of this library hold major 2 for `ROM1` and `ROBCO78`. See [Magi
 | 1.4 | Removable holotapes: `[holotape] slot` in `PIPOS.CFG`, `PIP_HW_TAPE`, `flags` in `pip_holo_info_t`, `PIP_EV_TAPE`, the `holo_eject_event` mask, `-PIP_ENODEV` from `holo_launch` |
 | 1.5 | `sample_rate`: `sample` and `sample_queue` play at 8000 or 37500 Hz. `PIP_HW_AUDIO_MID` in `hw_flags`: the audio output rests at its midpoint. |
 | 1.6 | Sound kinds and levels: `sound_kind`, `sound_level` and `sound_store`, numbers `0x28` to `0x2A`. Four levels beside the master, `PIP_LEVEL_MASTER` to read the master, one gain per play, and a level change with no click. The levels are stored in `/PIPBOY/PIPOS.SET`, and `PIPOS.CFG` takes the keys `radio`, `sfx`, `recordings` and `games` under `[audio]`. `volume` from a holotape sets a trim that ends with the holotape. No new `hw_flags` bit. |
-| 2.0 | The input contract follows the device's control layout: a major version. `read_buttons` has one button, `PIP_BTN_PUSH`. `read_dial` takes a dial: `PIP_DIAL_LIST`, `PIP_DIAL_SUB` or `PIP_DIAL_TUNE`. New call `read_mode`, number `0x14`. `PIP_EV_BUTTON` gains `PIP_EV_LONG` and `PIP_EV_CLICK`, timed by Pip-OS, and loses the repeat. `PIP_EV_DIAL` carries the dial in `code`. New events `PIP_EV_MODE` and `PIP_EV_SYSTEM`. Pip-OS itself handles the volume wheel, the flashlight button and the power button: the wheel moves the master by 5 for each detent, the screen has the states off, on and light, and a hold of the power button for 3000 ms halts. A new position of the mode selector ends a holotape that still runs 1000 ms later, and `holo_launch` then returns the new `-PIP_ECANCELED`, 43. `PIP_HW_CONTROLS`, bit 5 of `hw_flags`. `PIPOS.CFG` takes `long_push_ms`, `power_hold_ms` and `volume_step` under `[input]`. The SDK takes a target of major 2 only and drops the names of the seven buttons. Pip-OS implements it in its own repository later. Until then it reports ABI 1.6, loads images of major 1 only, keeps the input of 1.6 and returns `-PIP_ENOSYS` for number `0x14`. |
+| 2.0 | The input contract follows the device's control layout: a major version. `read_buttons` has one button, `PIP_BTN_PUSH`. `read_dial` takes a dial: `PIP_DIAL_LIST`, `PIP_DIAL_SUB` or `PIP_DIAL_TUNE`. New call `read_mode`, number `0x14`. `PIP_EV_BUTTON` gains `PIP_EV_LONG` and `PIP_EV_CLICK`, timed by Pip-OS, and loses the repeat. `PIP_EV_DIAL` carries the dial in `code`. New events `PIP_EV_MODE` and `PIP_EV_SYSTEM`. Pip-OS itself handles the volume wheel, the flashlight button and the power button: the wheel moves the master by 5 for each detent, the screen has the states off, on and light, and a hold of the power button for 3000 ms halts. A new position of the mode selector ends a holotape that still runs 1000 ms later, and `holo_launch` then returns the new `-PIP_ECANCELED`, 43. `PIP_HW_CONTROLS`, bit 5 of `hw_flags`. `PIPOS.CFG` takes `long_push_ms`, `power_hold_ms` and `volume_step` under `[input]`. The SDK takes a target of major 2 only and drops the names of the seven buttons. Pip-OS implements it in its own repository. It reports ABI 2.0 and loads images of major 2 only. |
 
-Pip-OS implements every version up to 1.6 and reports ABI 1.6. It does not implement 2.0 yet.
+Pip-OS implements 2.0 and reports ABI 2.0. It no longer loads an image of major 1.
