@@ -182,3 +182,35 @@ def test_api_topic_files_count(tmp_path):
         f"{check_docs.API_MD}: demo_long() is declared in include/robco but not documented",
         "docs/guide/api/topic.md: demo_gone() is documented but no header declares it",
     ]
+
+
+def anchor_faults(tmp_path, files, rel="links.md"):
+    root = make_tree(tmp_path, files=files)
+    return check_docs.check_anchors(root, [rel], [])
+
+
+def test_setext_level_one_gives_an_anchor(tmp_path):
+    doc = "Title here\n==========\n\nText.\n"
+    assert check_docs.anchors(doc) == {"title-here"}
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": "[a](doc.md#title-here)\n"}) == []
+
+
+def test_setext_level_two_gives_an_anchor(tmp_path):
+    doc = "Intro\n\nSecond part\n---\n"
+    assert check_docs.anchors(doc) == {"second-part"}
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": "[a](doc.md#second-part)\n"}) == []
+
+
+def test_rule_after_a_blank_line_is_not_a_heading():
+    assert check_docs.anchors("Some text\n\n---\n\nMore\n") == set()
+    assert check_docs.anchors("---\n") == set()
+
+
+def test_front_matter_gives_no_heading():
+    doc = "---\ntitle: Doc\n---\n\n# Real\n"
+    assert check_docs.anchors(doc) == {"real"}
+
+
+def test_repeat_counts_across_both_heading_kinds():
+    doc = "Same\n====\n\n## Same\n\nSame\n---\n"
+    assert check_docs.anchors(doc) == {"same", "same-1", "same-2"}

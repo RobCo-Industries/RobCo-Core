@@ -5,7 +5,8 @@
 
 Fails (exit 1) when:
   - a relative link or image in a tracked .md file does not resolve,
-    including #anchor targets, using GitHub's heading anchors;
+    including #anchor targets, using GitHub's heading anchors of #
+    and Setext headings;
   - a function declared in include/robco/*.h is missing from
     docs/guide/API.md and docs/guide/api/*.md, or one of them declares
     a function no header has (docs/guide/pending/ does not count);
@@ -58,6 +59,9 @@ CHECK_MARK = "<!-- check: runs -->"
 FENCE = re.compile(r"^\s*(```+|~~~+)(.*)$")
 LINK = re.compile(r"!?\[(?:[^\[\]]|\[[^\]]*\])*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
+# Lines that open a block a Setext line cannot turn into a heading.
+BLOCK_START = re.compile(r"^ {0,3}([-*+]\s|\d{1,9}[.)]\s|>|\||<)|^ {4}|^\t")
 C_KEYWORDS = {"return", "if", "while", "for", "switch", "else", "case", "sizeof",
               "do", "typedef", "struct", "enum", "union", "_Static_assert",
               "asm", "__asm__", "volatile"}
@@ -114,16 +118,51 @@ def slugify(heading):
     return "".join(out)
 
 
+def front_matter_end(lines):
+    """Index of the first line after a --- front matter block, or 0."""
+    if not lines or lines[0].strip() != "---":
+        return 0
+    for i in range(1, len(lines)):
+        if lines[i].strip() in ("---", "..."):
+            return i + 1
+    return 0
+
+
+def headings(text):
+    """Heading texts in document order: # headings and Setext headings.
+
+    A Setext heading is paragraph text followed by a line of = or -. A
+    line of - after a blank line, a list item, a quote or a table row is a
+    rule. A --- front matter block at the top gives no heading.
+    """
+    out = []
+    para = []      # lines of the open paragraph
+    plain = False  # whether the open block may become a Setext heading
+    skip_to = front_matter_end(text.splitlines())
+    for i, line, in_fence in prose_lines(text):
+        if i <= skip_to or in_fence or not line.strip():
+            para, plain = [], False
+            continue
+        m = HEADING.match(line)
+        if m:
+            out.append(m.group(2))
+            para, plain = [], False
+            continue
+        if para and plain and SETEXT.match(line):
+            out.append(" ".join(p.strip() for p in para))
+            para, plain = [], False
+            continue
+        if not para:
+            plain = not BLOCK_START.match(line)
+        para.append(line)
+    return out
+
+
 def anchors(text):
     seen = {}
     result = set()
-    for _, line, in_fence in prose_lines(text):
-        if in_fence:
-            continue
-        m = HEADING.match(line)
-        if not m:
-            continue
-        slug = slugify(m.group(2))
+    for heading in headings(text):
+        slug = slugify(heading)
         n = seen.get(slug, 0)
         seen[slug] = n + 1
         result.add(slug if n == 0 else f"{slug}-{n}")
