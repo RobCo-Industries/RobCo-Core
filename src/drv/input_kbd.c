@@ -12,9 +12,11 @@
  * A round reads INT_STAT. On an overflow every held named key gets
  * INPUT_LOST first. On a key or overflow flag it reads up to KBD_FIFO
  * events, asking input_room(1) before each one, so a full queue leaves
- * events in the chip. Then it clears the flags it read. After a round the
+ * events in the chip. The room check is only a hint: an interrupt can take
+ * the last slot before the push. A key event the push refuses waits with
+ * the loss events and goes out first, in order, and the round stops there. Then it clears the flags it read. After a round the
  * lamp follows the lock. The repeat runs on every call, in every status
- * but off, and its event is dropped when the queue has no room.
+ * but off, and a repeat the queue refuses is dropped: it changes no state.
  *
  * The guard: for KBD_GUARD_MS after each attach, every chip event is
  * read and dropped before the keymap sees it. The guard ends only in a
@@ -23,9 +25,10 @@
  * held across the start of a later image never types, and its release
  * matches no press.
  *
- * A loss event is never dropped: the INPUT_LOST events the queue has no
- * room for wait, and go out in order before any other keyboard event.
- * While one waits no event leaves the FIFO and the feed refuses.
+ * A loss event is never dropped: an INPUT_LOST event leaves the waiting
+ * list only once its push succeeded, and the list goes out in order before
+ * any other keyboard event. While one waits no event leaves the FIFO and
+ * the feed refuses.
  *
  * KBD_LOST_POLLS failed rounds in a row make the backend lost: the status
  * changes, then every held named key gets INPUT_LOST. While lost, with no
@@ -43,7 +46,9 @@ static uint32_t ikbd_guard_end;     /* chip events before this time are dropped 
 static unsigned ikbd_fails;
 static int ikbd_lamp_level;         /* the lock level the lamp shows */
 static int ikbd_guarding;           /* 1 from an attach to the round that empties the FIFO */
-static input_event_t ikbd_pend[KBD_MAP_LOST_MAX];   /* INPUT_LOST events not pushed yet */
+#define IKBD_PEND_REFUSED_KEYS  1u  /* a round stops at the first refused key event */
+#define IKBD_PEND_MAX   (KBD_MAP_LOST_MAX + IKBD_PEND_REFUSED_KEYS)
+static input_event_t ikbd_pend[IKBD_PEND_MAX];  /* events the queue refused, in order */
 static unsigned ikbd_pend_head, ikbd_pend_n;
 static void (*ikbd_tap)(unsigned key, int down);
 
@@ -53,23 +58,51 @@ static int ikbd_push(input_event_t *e)
     return input_push(e);
 }
 
-/* The keymap, the push. Returns the push's result, or 0 for no event. */
-static int ikbd_deliver(unsigned key, int down)
+/* Moves the waiting events to the front of the buffer. */
+static void ikbd_compact(void)
+{
+    unsigned i, left = ikbd_pend_n - ikbd_pend_head;
+
+    for (i = 0; i < left; i++) {
+        ikbd_pend[i] = ikbd_pend[ikbd_pend_head + i];
+    }
+    ikbd_pend_head = 0;
+    ikbd_pend_n = left;
+}
+
+/* Adds an event to the end of the waiting list. */
+static void ikbd_keep(const input_event_t *e)
+{
+    ikbd_compact();
+    if (ikbd_pend_n < IKBD_PEND_MAX) {
+        ikbd_pend[ikbd_pend_n++] = *e;
+    }
+}
+
+/* The keymap, the push. Returns the push's result, or 0 for no event.
+ * With keep set, an event the push refuses joins the waiting list. */
+static int ikbd_deliver(unsigned key, int down, int keep)
 {
     input_event_t e;
+    int r;
 
     if (kbd_map_key(&ikbd_map, key, down, timer_now_ms(), &e)) {
-        return ikbd_push(&e);
+        r = ikbd_push(&e);
+        if (r < 0 && keep) {
+            ikbd_keep(&e);
+        }
+        return r;
     }
     return 0;
 }
 
-/* Pushes the pending INPUT_LOST events in order while the queue has room.
- * Returns 1 while any is left. */
+/* Pushes the waiting events in order. One leaves only once its push
+ * succeeded. Returns 1 while any is left. */
 static int ikbd_flush(void)
 {
-    while (ikbd_pend_head < ikbd_pend_n && input_room(1)) {
-        ikbd_push(&ikbd_pend[ikbd_pend_head++]);
+    while (ikbd_pend_head < ikbd_pend_n && input_room(1) &&
+           ikbd_push(&ikbd_pend[ikbd_pend_head]) >= 0) {
+        ikbd_pend_head++;
     }
     if (ikbd_pend_head < ikbd_pend_n) {
         return 1;
@@ -83,15 +116,10 @@ static void ikbd_release_all(void)
 {
     input_event_t lost[KBD_MAP_LOST_MAX];
     unsigned n = kbd_map_release_all(&ikbd_map, lost);
-    unsigned i, left = ikbd_pend_n - ikbd_pend_head;
+    unsigned i;
 
-    for (i = 0; i < left; i++) {
-        ikbd_pend[i] = ikbd_pend[ikbd_pend_head + i];
-    }
-    ikbd_pend_head = 0;
-    ikbd_pend_n = left;
-    for (i = 0; i < n && ikbd_pend_n < KBD_MAP_LOST_MAX; i++) {
-        ikbd_pend[ikbd_pend_n++] = lost[i];
+    for (i = 0; i < n; i++) {
+        ikbd_keep(&lost[i]);
     }
     ikbd_flush();
 }
@@ -144,8 +172,8 @@ static int ikbd_round(uint32_t now)
             if (ikbd_tap) {
                 ikbd_tap(key, down);
             }
-            if (!guard) {
-                ikbd_deliver(key, down);
+            if (!guard && ikbd_deliver(key, down, 1) < 0) {
+                break;
             }
         }
     }
@@ -238,7 +266,7 @@ int input_kbd_feed(unsigned key, int down)
     if (ikbd_tap) {
         ikbd_tap(key, down);
     }
-    return ikbd_deliver(key, down);
+    return ikbd_deliver(key, down, 0);
 }
 
 void input_kbd_set_tap(void (*fn)(unsigned key, int down))

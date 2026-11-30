@@ -292,7 +292,7 @@ int input_kbd_feed(unsigned key, int down);
 void input_kbd_set_tap(void (*fn)(unsigned key, int down));
 ```
 
-`input_kbd_feed()` feeds key 1 to 80 going down (1) or up (0) into the path of a chip event after the guard: the tap, the keymap, the push. It works in every started status. It returns what `input_push()` returned for the key's event: 0, `INPUT_ERR_FULL` or `INPUT_DROPPED_OLDEST`. It returns 0 also when the key makes no event. It returns `INPUT_ERR_STATE` before a start, `INPUT_ERR_ARG` for another key, or `INPUT_ERR_FULL` when `input_room(1)` is 0 or a loss event is pending. The keymap does not see the key then. The script line answers `err full` and `ok dropped` from these. Main context.
+`input_kbd_feed()` feeds key 1 to 80 going down (1) or up (0) into the path of a chip event after the guard: the tap, the keymap, the push. It works in every started status. It returns what `input_push()` returned for the key's event: 0, `INPUT_ERR_FULL` or `INPUT_DROPPED_OLDEST`. It returns 0 also when the key makes no event. It returns `INPUT_ERR_STATE` before a start, `INPUT_ERR_ARG` for another key, or `INPUT_ERR_FULL` when `input_room(1)` is 0 or a refused event waits. The keymap does not see the key then. The script line answers `err full` and `ok dropped` from these. Main context.
 
 `input_kbd_set_tap()` sets a function that gets every chip event and every fed key, as a key number and 1 or 0, before the guard and before the keymap. `NULL` removes it. A test screen uses it to show a modifier key, which sends no event.
 
@@ -301,11 +301,11 @@ The rules of the poller:
 - While active it reads the chip when 10 ms or more passed since the last read. It makes one round of reads per call at most and does not catch up after a stall.
 - A round reads `INT_STAT`. With the overflow flag, every event of `kbd_map_release_all()` goes out first. With the key flag or the overflow flag, and no loss event pending, it reads up to 10 events. Then it clears the flags it read, so the false `KBD_INT_CAD` flag is cleared and changes nothing.
 - Each chip event goes to the tap, then through the guard, then to the keymap. An event the keymap makes is pushed.
-- Outside the guard the poller asks `input_room(1)` before each event. With no room it stops the round and leaves the rest in the chip.
+- Outside the guard the poller asks `input_room(1)` before each event. With no room it stops the round and leaves the rest in the chip. The check is only a hint: the tick or the GPIO backend can take the last slot from an interrupt before the push. A key event the push refuses is not lost. It waits with the loss events, goes out first, in order, before any later keyboard event, and the round stops there. Under `INPUT_DROP_OLDEST` a push never refuses.
 - After a round, when the lock differs from the level the lamp shows, one `kbd_lamp()` call. A board with no lamp makes none.
-- On every call, in every status but `off`, the keymap's repeat runs. Its event is pushed when `input_room(1)` allows, and dropped otherwise.
+- On every call, in every status but `off`, the keymap's repeat runs. Its event is pushed when `input_room(1)` allows, and dropped otherwise or when the push refuses it. A repeat changes no state, so dropping one is safe.
 - A round with a failed transfer is a failed poll. A round with none sets the count back to 0. After 5 failed polls in a row the status becomes `lost` first, then every held named key gets an `INPUT_LOST` event. No person let go.
-- A loss event is never dropped. The backend keeps each `INPUT_LOST` event the queue has no room for, then pushes them in order, before any other keyboard event, as room comes. Each call of the poller and each `input_kbd_feed()` tries first. While one is pending the poller reads no event from the FIFO, the repeat sends nothing and `input_kbd_feed()` returns `INPUT_ERR_FULL`.
+- A loss event is never dropped. The backend keeps each `INPUT_LOST` event the queue has no room for, then pushes them in order, before any other keyboard event, as room comes. An event leaves this list only once its push succeeded. The list holds one loss event for every named key and one refused key event, the most the backend can make wait. Each call of the poller and each `input_kbd_feed()` tries first. While one is pending the poller reads no event from the FIFO, the repeat sends nothing and `input_kbd_feed()` returns `INPUT_ERR_FULL`.
 - While lost, with no loss event pending, it calls `kbd_attach()` once a second. So the status stays `lost` until every loss event is out. A success makes it active again, starts the guard again and writes the lamp from the lock at the next round. The lock keeps its state across a loss.
 - While absent it makes no transfer at all.
 

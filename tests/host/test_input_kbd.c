@@ -27,6 +27,7 @@ static uint32_t now_ms;
 static void (*poller)(void);
 static int poller_full;
 static int no_room;
+static unsigned refuse_pushes;  /* pushes an interrupt beats after the room check */
 static input_core_t qcore;
 static input_event_t ev_log[LOG_MAX];
 static int ev_status[LOG_MAX];
@@ -52,6 +53,10 @@ int input_add_poller(void (*fn)(void))
 
 int input_push(const input_event_t *ev)
 {
+    if (refuse_pushes) {
+        refuse_pushes--;
+        return INPUT_ERR_FULL;
+    }
     if (nlog < LOG_MAX) {
         ev_log[nlog] = *ev;
         ev_status[nlog] = input_kbd_status();
@@ -104,6 +109,7 @@ static void restart(void)
     poller = 0;
     poller_full = 0;
     no_room = 0;
+    refuse_pushes = 0;
     nlog = 0;
     ntap = 0;
     script_fn = 0;
@@ -896,4 +902,74 @@ TEST(status_names)
     CHECK(strcmp(input_kbd_status_name(INPUT_KBD_LOST), "lost") == 0);
     CHECK(strcmp(input_kbd_status_name(INPUT_KBD_ABSENT), "absent") == 0);
     CHECK(strcmp(input_kbd_status_name(99), "unknown") == 0);
+}
+
+TEST(a_refused_loss_push_stays_pending)
+{
+    hold_two_named_keys();
+    refuse_pushes = 1;
+    go_lost();
+    CHECK_EQ(nlog, 2u);
+    step(10);
+    CHECK_EQ(nlog, 4u);
+    check_ev(2, INPUT_EV_KEY, INPUT_KEY_SELECT, INPUT_LOST);
+    check_ev(3, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_LOST);
+}
+
+TEST(a_refused_press_goes_out_before_the_next_key)
+{
+    reset();
+    CHECK_EQ(start(0), 0);
+    settle();
+    model_key(KEY_BACK, 1);
+    model_key(KEY_A, 1);
+    refuse_pushes = 1;
+    step(10);
+    CHECK_EQ(nlog, 0u);
+    step(10);
+    CHECK_EQ(nlog, 2u);
+    check_ev(0, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_PRESS);
+    check_ev(1, INPUT_EV_CHAR, 'a', 0);
+}
+
+TEST(a_refused_release_goes_out_before_the_next_key)
+{
+    reset();
+    CHECK_EQ(start(0), 0);
+    settle();
+    model_key(KEY_BACK, 1);
+    step(10);
+    CHECK_EQ(nlog, 1u);
+    model_key(KEY_BACK, 0);
+    model_key(KEY_SELECT, 1);
+    refuse_pushes = 1;
+    step(10);
+    CHECK_EQ(nlog, 1u);
+    step(10);
+    CHECK_EQ(nlog, 3u);
+    check_ev(1, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_RELEASE);
+    check_ev(2, INPUT_EV_KEY, INPUT_KEY_SELECT, INPUT_PRESS);
+}
+
+TEST(order_holds_across_refusals)
+{
+    unsigned i;
+
+    reset();
+    CHECK_EQ(start(0), 0);
+    settle();
+    model_key(KEY_BACK, 1);
+    model_key(KEY_SELECT, 1);
+    model_key(KEY_BACK, 0);
+    model_key(KEY_A, 1);
+    for (i = 0; i < 3; i++) {
+        refuse_pushes = 1;
+        step(10);
+    }
+    steps(3);
+    CHECK_EQ(nlog, 4u);
+    check_ev(0, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_PRESS);
+    check_ev(1, INPUT_EV_KEY, INPUT_KEY_SELECT, INPUT_PRESS);
+    check_ev(2, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_RELEASE);
+    check_ev(3, INPUT_EV_CHAR, 'a', 0);
 }
