@@ -24,7 +24,7 @@ One column pin outside the matrix can drive a lamp. The pin is a GPIO output tha
 | `KBD_EVENT_PRESS`, `KBD_EVENT_KEY`, `KBD_EVENT_NONE` | `0x80`, `0x7f`, `0` | Parts of a FIFO byte, and the byte of an empty FIFO |
 | `KBD_LCK_EC_COUNT` | `0x0f` | Event count in `KEY_LCK_EC` |
 | `KBD_PINS_PER_REG` | `8` | Pins per register of a group |
-| `KBD_PLAN_MAX` | `17` | Writes a plan holds |
+| `KBD_PLAN_MAX` | `18` | Writes a plan holds |
 | `KBD_ERR_ARG` | `-40` | Bad size, lamp column, NULL, or no lamp |
 | `KBD_ERR_ABSENT` | `-41` | Nothing acknowledged the probe |
 | `KBD_ERR_BUS` | `-42` | Any other I2C failure, including a missing `i2c_init()` |
@@ -91,3 +91,54 @@ The data sheet draws a register read with a repeated start. `i2c.h` has none, so
 ### QEMU
 
 QEMU has no model of the chip. The host test `tests/host/test_kbd.c` runs the driver on a model of the chip, `tests/host/tca8418_model.h`, written from the data sheet. The driver is tested against that model only and never ran on hardware.
+
+## Keymap
+
+The keymap engine in `src/lib/kbd_map.c` turns key numbers going down and up into input events: characters and named keys. It handles Shift, Ctrl, a layer key, a lock and key repeat. It is pure code. It calls no driver and reads no clock: the caller passes the time.
+
+```c
+typedef struct {
+    uint16_t base, shift, layer;
+} kbd_key_t;
+
+void kbd_map_init(kbd_map_t *m, const kbd_key_t *layout, uint32_t delay_ms, uint32_t rate_ms,
+                  unsigned flags);
+int kbd_map_key(kbd_map_t *m, unsigned key, int down, uint32_t now_ms, input_event_t *out);
+int kbd_map_tick(kbd_map_t *m, uint32_t now_ms, input_event_t *out);
+unsigned kbd_map_release_all(kbd_map_t *m, input_event_t *out);
+int kbd_map_lock(const kbd_map_t *m);
+```
+
+A layout holds `KBD_KEYS` entries, one per position. The entry of key n is `layout[n - 1]`. The caller keeps the table alive. Each column holds one of these values.
+
+| Macro | Value | Meaning |
+|---|---|---|
+| `KBD_NONE` | `0` | Nothing |
+| `KBD_CHAR(c)` | `c` | A character, `0x01` to `0x7e` |
+| `KBD_KEY(k)` | `0x100 \| k` | A named key, an `INPUT_KEY_*` code |
+| `KBD_MOD(m)` | `0x200 \| m` | A modifier, in `base` only |
+| `KBD_MOD_SHIFT`, `KBD_MOD_CTRL`, `KBD_MOD_LAYER`, `KBD_MOD_LOCK` | `1` to `4` | The modifiers |
+| `KBD_REPEAT_CHARS` | `1` | Flag: characters repeat too |
+| `KBD_MAP_LOST_MAX` | `INPUT_KEY_COUNT` | Events `kbd_map_release_all()` can write |
+
+`kbd_map_init()` clears every held position, the modifiers and the lock. A `delay_ms` or a `rate_ms` of 0 turns the repeat off.
+
+`kbd_map_key()` takes one key going down or up at `now_ms`. It writes at most one event and returns 0 or 1. The event has `source` 0 and `t_ms` 0, and the caller fills them, with `INPUT_SRC_KEYBOARD` as the source. A key outside 1 to `KBD_KEYS`, a NULL pointer, a press of a position already down and a release of a position that is not down send nothing.
+
+A position whose `base` is a modifier is a modifier. Shift, Ctrl and the layer key count the positions that hold them, so two Shift keys work together. The lock flips at each press and does nothing at a release. A modifier sends no event and does not touch the repeat. `kbd_map_lock()` returns 1 while the lock is on.
+
+The engine picks a column at each press. With the layer key held it takes `layer`, whatever else is held. Otherwise it takes `shift` when exactly one of two things is true: Shift is held, or the lock is on and `base` is a small letter. So the lock acts on letters only, and Shift with the lock gives a small letter.
+
+Ctrl acts on a character from `base` or `shift`, never on `layer`. A letter of either case becomes its control code. Another printable character becomes nothing. A character below `0x20` stays as it is. Ctrl with `h` gives the named key BACK, and Ctrl with `j` or `m` gives SELECT, as the console parser does for those bytes.
+
+A position sends nothing and stays up when its column holds `KBD_NONE`, a modifier in `shift` or `layer`, a named key whose code is 0 or at least `INPUT_KEY_COUNT`, or a character above `0x7e`. Such a press leaves the repeat alone.
+
+A character sends one `INPUT_EV_CHAR` with value 0. A named key sends `INPUT_EV_KEY` with `INPUT_PRESS`. The engine counts the positions that hold each named key. Only the first sends a press, and only the last to let go sends `INPUT_RELEASE`. A character sends nothing at its release.
+
+Each position remembers what it sent at its press. Its release ends that, whatever the modifiers are then. So the layer key let go before its key still gives the release of the layer's named key.
+
+`kbd_map_tick()` makes the repeats and returns 0 or 1. Only one position repeats: the newest named key, or the newest character with `KBD_REPEAT_CHARS`. Without the flag, a character press stops the repeat. A second position on a held named key leaves it alone. The first repeat comes `delay_ms` after the press, then one every `rate_ms`. A repeat sends what the position sent at its press, with value `INPUT_REPEAT`. After a stall the next repeat is due one `rate_ms` from now, with no burst. The release of the repeat position stops the repeat. No older held key takes it back. Times wrap at 32 bits.
+
+`kbd_map_release_all()` is for a lost chip or a lost event. For each held named key it writes one `INPUT_EV_KEY` with `INPUT_LOST`, in the order of the key codes, to `out`, which holds `KBD_MAP_LOST_MAX` events. Then every position is up, no modifier is held and the repeat is off. The lock keeps its state. It returns the count.
+
+The held-key state of the input library does not track `INPUT_SRC_KEYBOARD`. So `input_key_down()` never sees a keyboard key, and the library repeat of `input_set_repeat()` never fires for one. The engine makes its own repeat. The host test `tests/host/test_kbd_map.c` covers every rule.

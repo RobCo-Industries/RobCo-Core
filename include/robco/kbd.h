@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include <robco/input.h>
+
 /*
  * TI TCA8418 keypad scanner, through i2c.h. Needs i2c_init(). The chip
  * scans a key matrix of up to 8 rows and 10 columns, debounces it and
@@ -143,5 +145,66 @@ int kbd_lamp(int on);
 
 /* Short text for a KBD_ERR_* code. */
 const char *kbd_strerror(int code);
+
+/* ---- Pure keymap engine, src/lib/kbd_map.c ---- */
+
+/*
+ * One layout entry per key position, index key - 1. Each column holds
+ * KBD_NONE, a character, a named key or, in `base` only, a modifier.
+ */
+typedef struct {
+    uint16_t base, shift, layer;
+} kbd_key_t;
+
+#define KBD_NONE            0u
+#define KBD_CHAR(c)         ((uint16_t)(c))             /* 0x01 to 0x7e */
+#define KBD_KEY(k)          ((uint16_t)(0x100u | (k)))  /* an INPUT_KEY_* code */
+#define KBD_MOD(m)          ((uint16_t)(0x200u | (m)))
+#define KBD_MOD_SHIFT       1u
+#define KBD_MOD_CTRL        2u
+#define KBD_MOD_LAYER       3u
+#define KBD_MOD_LOCK        4u
+
+#define KBD_REPEAT_CHARS    1u      /* flag: characters repeat too, not only named keys */
+#define KBD_MAP_LOST_MAX    INPUT_KEY_COUNT
+
+typedef struct {
+    const kbd_key_t *layout;
+    uint32_t delay_ms, rate_ms, rep_next_ms;
+    uint16_t sent[KBD_KEYS];        /* what each held position sent at its press, 0 while up */
+    uint8_t named[INPUT_KEY_COUNT]; /* positions that hold each named key */
+    uint8_t shift, ctrl, layer;     /* positions that hold each modifier */
+    uint8_t lock;
+    uint8_t rep_key;                /* the position that repeats, 0 for none */
+    uint8_t flags;
+} kbd_map_t;
+
+/*
+ * Clears every held position, the modifiers and the lock. `layout` holds
+ * KBD_KEYS entries and must stay alive. A delay or a rate of 0 turns the
+ * repeat off. `flags`: KBD_REPEAT_CHARS or 0.
+ */
+void kbd_map_init(kbd_map_t *m, const kbd_key_t *layout, uint32_t delay_ms, uint32_t rate_ms,
+                  unsigned flags);
+
+/*
+ * Key 1 to KBD_KEYS going down or up at `now_ms`. Writes at most one
+ * event, with source and t_ms 0, and returns 0 or 1. A release ends what
+ * the position sent at its press.
+ */
+int kbd_map_key(kbd_map_t *m, unsigned key, int down, uint32_t now_ms, input_event_t *out);
+
+/* Writes the repeat that is due at `now_ms`, if any. Returns 0 or 1. */
+int kbd_map_tick(kbd_map_t *m, uint32_t now_ms, input_event_t *out);
+
+/*
+ * Writes one INPUT_LOST key event for each held named key, in code order,
+ * to `out`, which holds KBD_MAP_LOST_MAX events. Then every position is
+ * up and the repeat is off. The lock stays. Returns the count.
+ */
+unsigned kbd_map_release_all(kbd_map_t *m, input_event_t *out);
+
+/* 1 while the lock is on, else 0. */
+int kbd_map_lock(const kbd_map_t *m);
 
 #endif
