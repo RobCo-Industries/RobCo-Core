@@ -38,8 +38,34 @@
 # one, never root itself), the excludes
 # and every directory named .git, .venv, .claude, build, node_modules,
 # vendor or third_party.
-# Exits 0 when every link matches, 1 when one differs or the commit is
-# unknown, 2 on bad usage.
+#
+# The same files are read for section links: an inline link or image
+# [text](file.md#anchor) or [text](#anchor), outside code and HTML comments,
+# needs a # or Setext heading that gives that anchor by GitHub's rule. A fault prints
+# "<file>:<line> no heading for #<anchor> in <target>". A link with a
+# scheme, into the submodule, into a skipped outer submodule or exclude,
+# out of root, or to a missing file, a directory or a file that is not .md
+# is left alone. A symlink is followed before those tests. A skipped file such as CHANGELOG.md is not read but its
+# headings count as a target. This part runs check_docs.py --anchors from
+# this folder with python3 -I; set PYTHON to use another interpreter.
+# When Python cannot run, the script says so and exits 1.
+#
+# Limits of the anchor check: it reads # headings and Setext headings, also
+# inside block quotes. It skips fenced and indented code, code spans and HTML
+# comments, and links on indented lines inside a list. It follows symlinks
+# before its exclusions. A code block inside a list item can still give a
+# heading, so a link to it passes though GitHub shows no such heading. It
+# reads a heading right after a list marker and skips front matter: a
+# block from a --- first line to --- or ... with a key: line and only
+# blank, key:, list item, indented or # lines. Any other block is Markdown,
+# and so is a block of # lines alone. A <!-- in a fence info string opens
+# no comment. It does not see code inside a block quote, so a heading-like
+# line there gives an anchor and a link there is checked. It does not take a
+# line that starts with an HTML tag as a Setext heading. It is not a full
+# Markdown parser: where a construct is unclear, it accepts the link. If it
+# misreads a document, pass that file as an exclude.
+# Exits 0 when every link matches, 1 when one differs, an anchor has no
+# heading or the commit is unknown, 2 on bad usage.
 set -euo pipefail
 
 die() {
@@ -87,6 +113,7 @@ bad() {
     exit 2
 }
 
+here=$(cd "$(dirname "$0")" && pwd) || die "cannot find the folder of $0"
 root=$1
 core=$(rel "$2" submodule) || exit 2
 shift 2
@@ -146,23 +173,35 @@ esac
 
 prune=(-name .git -o -name .venv -o -name .claude -o -name build -o -name node_modules
     -o -name vendor -o -name third_party -o -path "./$core")
+# Paths the anchor check leaves alone: another repository or an exclude.
+skip=(--skip "$core")
 # An outer submodule holds the inner one: skip each parent with a .git entry.
 p=$core
 while [ "${p%/*}" != "$p" ]; do
     p=${p%/*}
-    [ -e "$p/.git" ] && prune+=(-o -path "./$p")
+    if [ -e "$p/.git" ]; then
+        prune+=(-o -path "./$p")
+        skip+=(--skip "$p")
+    fi
 done
 for x in ${excludes[@]+"${excludes[@]}"}; do
     prune+=(-o -path "./$x")
+    skip+=(--skip "$x")
 done
 
 # A bracket expression: ] comes first to be literal, \ is literal inside.
 ref_chars='[^]/)#?[:space:]"'"'"'<>`},;:*|\]*'
 status=0
+# The files both checks read.
+files=()
 while IFS= read -r -d '' f; do
     case "${f##*/}" in
     CHANGELOG.md | CLAUDE.md | AGENTS.md) continue ;;
     esac
+    files+=("$f")
+done < <(find . \( "${prune[@]}" \) -prune -o -name '*.md' -type f -print0)
+
+for f in ${files[@]+"${files[@]}"}; do
     while IFS=: read -r n seg; do
         if [[ $seg =~ ^([0-9a-fA-F]{40})[._]+$ ]]; then
             seg=${BASH_REMATCH[1]}
@@ -182,7 +221,21 @@ while IFS= read -r -d '' f; do
         fi
     done < <(grep -noE "github\.com/$repo_re/(blob|tree|commit)/$ref_chars" "$f" |
         sed -E 's#^([0-9]+):.*/(blob|tree|commit)/#\1:#')
-done < <(find . \( "${prune[@]}" \) -prune -o -name '*.md' -type f -print0)
+done
+
+# Section anchors, with the same files. 0 is no fault, 1 is a fault the
+# Python side printed. Any other code means it could not run.
+python=${PYTHON:-python3}
+# bash 3.2 can give 1 for a command it cannot start: try Python first.
+"$python" -I -c '' 2>/dev/null || die "cannot run the anchor check: $python does not start"
+rc=0
+"$python" -I "$here/check_docs.py" --anchors --root . ${skip[@]+"${skip[@]}"} \
+    < <(printf '%s\0' ${files[@]+"${files[@]}"}) || rc=$?
+case "$rc" in
+0) ;;
+1) status=1 ;;
+*) die "cannot run the anchor check: $python $here/check_docs.py exited $rc" ;;
+esac
 
 [ "$status" -eq 0 ] && echo "check-doc-links: ok ($commit)"
 exit "$status"

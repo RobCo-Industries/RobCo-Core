@@ -143,7 +143,7 @@ It avoids the pins above, GPIO 0 and 1 (ID EEPROM), GPIO 12 and 13 and GPIO 18 t
 | RESET | GPIO 4 |
 | LED | 3.3 V. No backlight GPIO by default. |
 
-GPIO 24, the usual reset pin in panel guides, is Dial B in the input mapping above. GPIO 4 and 25 are the only header pins that the tables above leave free, so they take DC and reset. CE1, GPIO 7, stays free for a second SPI device. The Pip-Boy HAT puts its holotape slot there, see [Holotape slot](../guide/api/holo.md).
+GPIO 24, the usual reset pin in panel guides, is Dial B in the input mapping above. GPIO 4, 19 and 25 are the only header pins that the tables above leave free, so GPIO 4 and 25 take DC and reset. CE1, GPIO 7, stays free for a second SPI device. The Pip-Boy HAT puts its holotape slot there, see [Holotape slot](../guide/api/holo.md).
 
 ### I2C GPIO expanders
 
@@ -158,6 +158,27 @@ GPIO 24, the usual reset pin in panel guides, is Dial B in the input mapping abo
 - A plain matrix shows a fourth key when three pressed keys form a rectangle. The terminal's matrix has one diode per key against that, anode on the row side. The data sheet, SCPS215G, does not mention diodes, so this is not proven.
 - Feed the chip from 3.3 V. Do not pull the bus up to 5 V, as [the I2C master](../guide/api/buses.md#i2c-master-i2ch) says for this bus.
 - The driver is tested against a host model of the chip and never ran on hardware. Two things stay open until a board runs the checklist: whether the chip keeps its register pointer across the STOP that `i2c.h` sends inside a register read, and what the chip does with a key that is down when its registers are written. See [Matrix keyboard](../HARDWARE_VALIDATION.md#matrix-keyboard) in the hardware checklist.
+
+### Terminal knobs
+
+The terminal has two knobs beside its screen: one sets the volume and one sets the screen brightness. Each knob is a rotary encoder with two signals, A and B. The knobs are no part of the key matrix and take nothing from the keypad scanner. This table is the terminal's wiring, not a library default.
+
+| Knob | Signal | Pin |
+|---|---|---|
+| Volume knob | A | GPIO 23 |
+| Volume knob | B | GPIO 24 |
+| Brightness knob | A | GPIO 16 |
+| Brightness knob | B | GPIO 19 |
+
+- The library reads no knob by itself. A stage of the terminal chain adds the two dials only when its configuration turns the knobs on. Software cannot probe an encoder, and a project may use these four pins for something else.
+- A stage adds them with two calls of `input_gpio_add_dial()`, both with `INPUT_GPIO_NO_PIN` as the push and both before `input_gpio_start()`. The volume knob comes first, so it is dial 0 and the brightness knob is dial 1.
+- Each contact ties its line to ground, and the backend turns on the internal pull-ups. If a knob's part has a push switch, it stays unwired.
+- The knobs sit on the SoC's own pins for the reason [Pip-Boy controls](#pip-boy-controls) gives for its encoders.
+- The volume knob uses the pins of the dial in the input example above. `examples/input` reads it with no change.
+- Line A of the brightness knob is on the dial push pin of the input example. A terminal with knobs has no dial push. GPIO 19 is in no other table of this page.
+- A board with these knobs does not carry the Pip-Boy controls, which use the same pins.
+- In QEMU the script line `dial <i> <n>` turns a knob. QEMU models no contact and no pull-up.
+- Nothing here is validated on hardware. See [the knob rows](../HARDWARE_VALIDATION.md#buttons-and-encoder) of the hardware checklist.
 
 ### Pip-Boy controls
 
@@ -185,7 +206,7 @@ The Pip-Boy board has seven controls: a mode selector with five positions, a lis
 | Power button | Press | Expander bit 6 |
 | Spare | | Expander bit 7 |
 
-- The nine GPIO are the pins of the input example above, and no other. The input example stays as it is: `examples/input` and the terminal chain use six buttons and one dial. A board has one of the two wirings, never both.
+- The nine GPIO are the pins of the input example above, and no other. The input example stays as it is: `examples/input` uses six buttons and one dial. The terminal's volume knob sits on the pins of that dial, see [Terminal knobs](#terminal-knobs). A board has one of the two wirings, never both.
 - The four encoders and the list push sit on the SoC's own pins, because the tick samples those at 100 Hz, which an encoder needs. Each line ties its pin to ground through the contact of its part and uses the internal pull-up, as in the input example.
 - The expander is one PCA9554 or one TCA9554 at the I2C address `0x20`, driven by `gpiox.h`, on the bus of GPIO 2 and 3. The Pip-Boy board fits a TCA9554. It is the twin of the PCA9554 and has the same registers, so `gpiox.h`, which names the PCA9554, drives both the same way. The clock chip at `0x68` shares that bus. All eight bits are inputs.
 - Pip-OS reads the expander's port from its main loop, once every 20 ms. That is too slow for an encoder and fast enough for a switch and a button.

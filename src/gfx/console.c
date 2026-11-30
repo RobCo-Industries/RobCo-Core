@@ -34,6 +34,8 @@ static int ready;
 static uint32_t grid_gen;
 /* Pixel words for the active scheme: background, dim, normal, bright. */
 static uint32_t px_bg, px_level[3];
+/* Screen level, 0 to CONSOLE_BRIGHTNESS_MAX. It belongs to the image. */
+static unsigned brightness = CONSOLE_BRIGHTNESS_MAX;
 
 /*
  * Non-zero while the console started on the active framebuffer. Every
@@ -46,15 +48,38 @@ static int con_ready(void)
     return ready && fb_generation() != 0 && fb_generation() == grid_gen;
 }
 
+/* Scales one channel to the screen level, rounding to the nearest value. */
+static uint8_t scale_channel(uint8_t c)
+{
+    return (uint8_t)(((unsigned)c * brightness + 50u) / 100u);
+}
+
+console_rgb_t console_scale_rgb(console_rgb_t c)
+{
+    console_rgb_t out;
+
+    out.r = scale_channel(c.r);
+    out.g = scale_channel(c.g);
+    out.b = scale_channel(c.b);
+    return out;
+}
+
+static uint32_t scaled_px(console_rgb_t c)
+{
+    console_rgb_t s = console_scale_rgb(c);
+
+    return fb_rgb(s.r, s.g, s.b);
+}
+
 static void load_scheme(unsigned scheme)
 {
     const console_scheme_t *s = console_scheme_info(scheme);
 
     cur_scheme = scheme;
-    px_bg = fb_rgb(s->bg.r, s->bg.g, s->bg.b);
-    px_level[CONSOLE_ATTR_NORMAL] = fb_rgb(s->normal.r, s->normal.g, s->normal.b);
-    px_level[CONSOLE_ATTR_DIM] = fb_rgb(s->dim.r, s->dim.g, s->dim.b);
-    px_level[CONSOLE_ATTR_BRIGHT] = fb_rgb(s->bright.r, s->bright.g, s->bright.b);
+    px_bg = scaled_px(s->bg);
+    px_level[CONSOLE_ATTR_NORMAL] = scaled_px(s->normal);
+    px_level[CONSOLE_ATTR_DIM] = scaled_px(s->dim);
+    px_level[CONSOLE_ATTR_BRIGHT] = scaled_px(s->bright);
 }
 
 /* Draws one cell. `invert` swaps foreground and background again. */
@@ -392,6 +417,28 @@ void console_set_scheme(unsigned scheme)
     load_scheme(scheme);
     redraw_all();
     cursor_draw_raw();
+}
+
+void console_set_brightness(unsigned percent)
+{
+    if (percent > CONSOLE_BRIGHTNESS_MAX) {
+        percent = CONSOLE_BRIGHTNESS_MAX;
+    }
+    if (percent == brightness) {
+        return;
+    }
+    brightness = percent;
+    if (!con_ready()) {
+        return;
+    }
+    load_scheme(cur_scheme);
+    redraw_all();
+    cursor_draw_raw();
+}
+
+unsigned console_brightness(void)
+{
+    return brightness;
 }
 
 static void out_str(void (*out)(char), const char *s)

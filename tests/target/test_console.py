@@ -43,6 +43,12 @@ SCHEMES = {
     "4": ("white", (0x12, 0x12, 0x14), (0x80, 0x80, 0x84), (0xd8, 0xd8, 0xdc), (0xff, 0xff, 0xff)),
 }
 
+
+def scale(colour, percent):
+    """A colour at a screen level, with the formula of console_scale_rgb()."""
+    return tuple((c * percent + 50) // 100 for c in colour)
+
+
 BANNER = [
     "ROBCO-CORE CONSOLE EXAMPLE",
     "8x16 cells, four colour schemes.",
@@ -328,3 +334,45 @@ def test_console_reinit_after_fb_init(console):
     head, rows = console.dump()
     assert (head["cols"], head["rows"]) == ("100", "37")
     assert rows[0] == "new mode" and "lost" not in "".join(rows), rows
+
+
+BRIGHTNESS = re.compile(r"@RC stage=console ev=brightness value=(\d+) us=(\S+)\n")
+
+
+def step_brightness(console, want):
+    out = console.cmd("b")
+    m = BRIGHTNESS.search(out)
+    assert m, out
+    assert m.group(1) == str(want), out
+    assert m.group(2).isdigit(), out
+    print(f"brightness value={want} us={m.group(2)}")
+
+
+def test_console_brightness(console):
+    """Each b steps the screen level 100, 80, 20, 100. The text keeps its look."""
+    _, bg, dim, normal, bright = SCHEMES["1"]
+    font = load_font()
+    console.cmd("c")
+    console.cmd("t")
+    head, rows = console.dump()
+
+    for level in (80, 20):
+        step_brightness(console, level)
+        img = console.shot()
+        sbg = scale(bg, level)
+        check_glyph(img, font[ord("A")], 0, 0, scale(normal, level), sbg)
+        check_glyph(img, font[ord("d")], 0, 4, scale(dim, level), sbg)
+        check_glyph(img, font[ord("b")], 11, 4, scale(bright, level), sbg)
+        check_glyph(img, font[ord("i")], 18, 4, sbg, scale(normal, level))
+        check_glyph(img, font[ord(" ")], 0, 5, sbg, scale(normal, level))
+
+    console.cmd("2")
+    _, abg, _adim, anormal, _abright = SCHEMES["2"]
+    check_glyph(console.shot(), font[ord("A")], 0, 0, scale(anormal, 20), scale(abg, 20))
+    head2, rows2 = console.dump()
+    assert head2["scheme"] == "amber"
+    assert rows2 == rows and (head2["cx"], head2["cy"]) == (head["cx"], head["cy"])
+
+    step_brightness(console, 100)
+    console.cmd("1")
+    check_glyph(console.shot(), font[ord("A")], 0, 0, normal, bg)

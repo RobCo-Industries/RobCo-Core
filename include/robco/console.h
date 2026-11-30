@@ -19,7 +19,7 @@
 #define CONSOLE_SCHEME_WHITE    3
 #define CONSOLE_SCHEME_COUNT    4
 
-/* Brightness is one of the first three. INVERSE can be ORed in. */
+/* The level is one of the first three. INVERSE can be ORed in. */
 #define CONSOLE_ATTR_NORMAL     0
 #define CONSOLE_ATTR_DIM        1
 #define CONSOLE_ATTR_BRIGHT     2
@@ -91,7 +91,7 @@ unsigned console_rows(void);
 void console_cursor_show(int on);
 
 /*
- * Applies to characters written after the call. `attr` is a brightness,
+ * Applies to characters written after the call. `attr` is a level,
  * optionally ORed with CONSOLE_ATTR_INVERSE. Any other value is ignored
  * and the attribute stays as it was.
  */
@@ -103,6 +103,25 @@ void console_set_attr(unsigned attr);
 void console_set_scheme(unsigned scheme);
 /* The active scheme id, CONSOLE_SCHEME_GREEN before console_init(). */
 unsigned console_scheme(void);
+
+#define CONSOLE_BRIGHTNESS_MAX  100     /* also the level of a fresh image */
+
+/*
+ * Screen brightness, 0 to CONSOLE_BRIGHTNESS_MAX. Each channel of all four
+ * scheme colours, the background too, scales as (c * percent + 50) / 100.
+ * A value above the maximum is taken as the maximum. At 0 every colour is
+ * black: the library keeps no floor, a caller that lets a person change
+ * the level keeps its own. The level outlasts console_init(),
+ * console_adopt() and console_set_scheme(). A call with the current level
+ * does nothing. A new level on a ready console redraws the grid like
+ * console_set_scheme(), then the cursor; on a console not started or stale
+ * it only keeps the level. Main context.
+ */
+void console_set_brightness(unsigned percent);
+/* The screen level, CONSOLE_BRIGHTNESS_MAX in a fresh image. */
+unsigned console_brightness(void);
+/* `c` with each channel scaled at the current level, as the console draws it. */
+console_rgb_t console_scale_rgb(console_rgb_t c);
 
 /*
  * Test hook. Writes an "@RC ... ev=screen" header, one "|" line per row

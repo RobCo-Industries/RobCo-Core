@@ -96,6 +96,21 @@ def test_missing_anchor(tmp_path):
     assert "#nope" in errors[1]
 
 
+def test_anchor_mode_agrees_with_the_full_check(tmp_path, capsys, monkeypatch):
+    doc = "# Title\n\n## Second part\n"
+    links = "[a](b.md#second-part)\n[b](b.md#gone)\n[c](missing.md#x)\n"
+    root = make_tree(tmp_path, files={"docs/b.md": doc, "docs/a.md": links})
+    full = check_docs.check_links(root, ["docs/a.md"])
+    assert full == ["docs/a.md:2: no heading for #gone in docs/b.md",
+                    "docs/a.md:3: broken link missing.md#x"]
+    assert check_docs.check_anchors(root, ["docs/a.md"], []) == [
+        "docs/a.md:2 no heading for #gone in docs/b.md"]
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO("./docs/a.md\0"))
+    assert check_docs.main(["--anchors", "--root", root]) == 1
+    err = capsys.readouterr().err
+    assert err == "check-doc-links: docs/a.md:2 no heading for #gone in docs/b.md\n"
+
+
 def test_slugify_matches_github():
     assert check_docs.slugify("Boot and entry (`boot.h`)") == "boot-and-entry-booth"
     assert check_docs.slugify("Put it on an SD card") == "put-it-on-an-sd-card"
@@ -167,3 +182,160 @@ def test_api_topic_files_count(tmp_path):
         f"{check_docs.API_MD}: demo_long() is declared in include/robco but not documented",
         "docs/guide/api/topic.md: demo_gone() is documented but no header declares it",
     ]
+
+
+def anchor_faults(tmp_path, files, rel="links.md"):
+    root = make_tree(tmp_path, files=files)
+    return check_docs.check_anchors(root, [rel], [])
+
+
+def test_setext_level_one_gives_an_anchor(tmp_path):
+    doc = "Title here\n==========\n\nText.\n"
+    assert check_docs.anchors(doc) == {"title-here"}
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": "[a](doc.md#title-here)\n"}) == []
+
+
+def test_setext_level_two_gives_an_anchor(tmp_path):
+    doc = "Intro\n\nSecond part\n---\n"
+    assert check_docs.anchors(doc) == {"second-part"}
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": "[a](doc.md#second-part)\n"}) == []
+
+
+def test_rule_after_a_blank_line_is_not_a_heading():
+    assert check_docs.anchors("Some text\n\n---\n\nMore\n") == set()
+    assert check_docs.anchors("---\n") == set()
+
+
+def test_front_matter_gives_no_heading():
+    doc = "---\ntitle: Doc\n---\n\n# Real\n"
+    assert check_docs.anchors(doc) == {"real"}
+
+
+def test_repeat_counts_across_both_heading_kinds():
+    doc = "Same\n====\n\n## Same\n\nSame\n---\n"
+    assert check_docs.anchors(doc) == {"same", "same-1", "same-2"}
+
+
+def test_link_in_a_one_line_comment_is_not_checked(tmp_path):
+    links = "# Links\n\nText <!-- [x](#old) --> and [y](#links).\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+    root = make_tree(tmp_path / "full", files={"links.md": links})
+    assert check_docs.check_links(root, ["links.md"]) == []
+
+
+def test_link_in_a_comment_over_lines_is_not_checked(tmp_path):
+    links = "# Links\n\n<!--\n[x](#old)\n```\n-->\n[y](#gone)\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == ["links.md:7 no heading for #gone in links.md"]
+
+
+def test_heading_in_a_comment_gives_no_anchor(tmp_path):
+    doc = "<!--\n## Hidden\nOld\n---\n-->\n<!-- # Also hidden -->\n# Shown\n"
+    assert check_docs.anchors(doc) == {"shown"}
+    faults = anchor_faults(tmp_path, {"doc.md": doc, "links.md": "[a](doc.md#hidden)\n"})
+    assert faults == ["links.md:1 no heading for #hidden in doc.md"]
+
+
+def test_comment_marker_in_code_is_text():
+    doc = "Uses `<!--` here\n\n# After\n"
+    assert check_docs.anchors(doc) == {"after"}
+
+
+def test_link_in_indented_code_is_not_checked(tmp_path):
+    links = "# Links\n\nText:\n\n    [x](#gone)\n\n\tsee [y](#gone)\n\n[z](#links)\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+    assert check_docs.anchors("    # Code\n\nText\n\n    # More code\n") == set()
+
+
+def test_indented_line_in_a_paragraph_is_still_checked(tmp_path):
+    links = "# Links\n\nText\n    [x](#gone)\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == ["links.md:4 no heading for #gone in links.md"]
+
+
+def test_list_ends_the_setext_candidate():
+    assert check_docs.anchors("Text\n- item\n---\n") == set()
+    assert check_docs.anchors("Text\n> quote\n---\n") == set()
+    assert check_docs.anchors("Text\n***\nMore\n---\n") == {"more"}
+
+
+def test_heading_in_a_block_quote_gives_an_anchor(tmp_path):
+    doc = "> # Quoted title\n\n> > ## Deeper\n\n> Quoted setext\n> ---\n"
+    assert check_docs.anchors(doc) == {"quoted-title", "deeper", "quoted-setext"}
+    links = "[a](doc.md#quoted-title) [b](doc.md#deeper)\n"
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": links}) == []
+
+
+def test_list_continuation_with_a_valid_link_passes(tmp_path):
+    links = "# Links\n\n- item\n\n    more, see [x](#links)\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+
+
+def test_list_continuation_with_a_missing_anchor_is_accepted(tmp_path):
+    links = "# Links\n\n- item\n\n    more, see [x](#gone)\n- next\n    [y](#gone)\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+
+
+def test_heading_in_a_list_item_gives_an_anchor(tmp_path):
+    assert check_docs.anchors("- ## Setup\n") == {"setup"}
+    assert check_docs.anchors("1. ## Build\n") == {"build"}
+    assert check_docs.anchors("> - ## Quoted\n\n- > ## Listed\n") == {"quoted", "listed"}
+    links = "[a](doc.md#setup)\n"
+    assert anchor_faults(tmp_path, {"doc.md": "- ## Setup\n", "links.md": links}) == []
+
+
+def test_link_in_front_matter_is_not_checked(tmp_path):
+    links = '---\nlink: "[x](#gone)"\n---\n\n# Links\n'
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+    root = make_tree(tmp_path / "full", files={"links.md": links})
+    assert check_docs.check_links(root, ["links.md"]) == []
+
+
+def test_markdown_test_uses_the_resolved_target(tmp_path):
+    files = {"plain.txt": "no headings\n", "actual.md": "# Real\n",
+             "links.md": "[a](alias.md#x)\n[b](noext#gone)\n"}
+    root = make_tree(tmp_path, files=files)
+    os.symlink("plain.txt", os.path.join(root, "alias.md"))
+    os.symlink("actual.md", os.path.join(root, "noext"))
+    assert check_docs.check_anchors(root, ["links.md"], []) == [
+        "links.md:2 no heading for #gone in noext"]
+    assert check_docs.check_links(root, ["links.md"]) == [
+        "links.md:2: no heading for #gone in noext"]
+
+
+def test_known_limit_code_in_a_list_item_gives_a_heading(tmp_path):
+    # GitHub renders no heading here; the check accepts the link.
+    doc = "- item\n\n        # Fake\n"
+    assert "fake" in check_docs.anchors(doc)
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": "[a](doc.md#fake)\n"}) == []
+
+
+def test_comment_marker_in_a_fence_info_string_opens_no_comment(tmp_path):
+    doc = "~~~text <!-- note\ncode\n~~~\n\n# After\n"
+    assert check_docs.anchors(doc) == {"after"}
+    links = "[a](doc.md#after)\n"
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": links}) == []
+
+
+def test_comment_after_a_closed_fence_is_still_honoured(tmp_path):
+    doc = "```\ncode\n```\n<!--\n# Hidden\n-->\n# Shown\n"
+    assert check_docs.anchors(doc) == {"shown"}
+
+
+def test_rules_around_markdown_are_not_front_matter(tmp_path):
+    doc = "---\n# Middle\nSome text.\n---\n\n# End\n"
+    assert check_docs.anchors(doc) == {"middle", "some-text", "end"}
+    links = "[a](doc.md#middle)\n"
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": links}) == []
+    assert check_docs.anchors("---\n# Only\n---\n") == {"only"}
+    assert check_docs.anchors("---\nNote: read this.\n# Head\nSee [a](#head).\n\n---\n") == {"head"}
+
+
+def test_yaml_front_matter_with_a_link_value_is_not_scanned(tmp_path):
+    links = ('---\ntitle: Doc\n# a comment\ntags:\n  - "[x](#gone)"\n'
+             'note: >\n  more [y](#gone)\n---\n\n# Links\n')
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+
+
+def test_front_matter_may_end_with_dots(tmp_path):
+    doc = "---\ntitle: Doc\nlink: \"[x](#gone)\"\n...\n\n# Real\n"
+    assert check_docs.anchors(doc) == {"real"}
+    assert anchor_faults(tmp_path, {"links.md": doc}) == []
