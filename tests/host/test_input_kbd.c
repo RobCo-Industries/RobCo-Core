@@ -96,6 +96,8 @@ static void restart(void)
     ikbd_guard_end = 0;
     ikbd_fails = 0;
     ikbd_lamp_level = 0;
+    ikbd_pend_head = 0;
+    ikbd_pend_n = 0;
     ikbd_tap = 0;
     now_ms = 1000;
     poller = 0;
@@ -606,6 +608,155 @@ TEST(feed_rules)
     CHECK_EQ(input_kbd_feed(KEY_A, 1), 0);
     CHECK_EQ(nlog, 1u);
     check_ev(0, INPUT_EV_CHAR, 'a', 0);
+}
+
+/* Fills the queue with DIAL events the backend never sends. */
+static void fill_queue(void)
+{
+    input_event_t e;
+
+    memset(&e, 0, sizeof(e));
+    e.type = INPUT_EV_DIAL;
+    e.value = 1;
+    while (input_core_room(&qcore, 1)) {
+        input_core_push(&qcore, &e, 0);
+    }
+}
+
+/* Pops the queue: the DIAL events go, the first keyboard events land in out. */
+static unsigned drain_queue(input_event_t *out, unsigned max)
+{
+    input_event_t e;
+    unsigned n = 0;
+
+    while (input_queue_pop(&qcore.queue, &e)) {
+        if (e.type != INPUT_EV_DIAL && n < max) {
+            out[n++] = e;
+        }
+    }
+    return n;
+}
+
+/* BACK and SELECT held, both sent. Loss events come in code order: SELECT, BACK. */
+static void hold_two_named_keys(void)
+{
+    reset();
+    CHECK_EQ(start(0), 0);
+    settle();
+    model_key(KEY_BACK, 1);
+    model_key(KEY_SELECT, 1);
+    step(10);
+    CHECK_EQ(nlog, 2u);
+    drain_queue(0, 0);
+}
+
+TEST(a_full_queue_at_an_overflow_keeps_the_loss)
+{
+    unsigned k;
+
+    hold_two_named_keys();
+    model_key(KEY_BACK, 0);
+    for (k = KEY_A; k < KEY_A + 5; k++) {
+        model_key(k, 1);
+        model_key(k, 0);
+    }
+    CHECK(model.regs[M_INT_STAT] & M_INT_OVR);
+    fill_queue();
+    step(10);
+    step(10);
+    /* The FIFO stays in the chip while a loss is pending. */
+    CHECK(model_read_reg(M_KEY_LCK_EC) & 0x0fu);
+    /* Drains in two parts: one slot, then the rest. */
+    {
+        input_event_t e;
+
+        CHECK(input_queue_pop(&qcore.queue, &e));
+        step(10);
+        CHECK_EQ(input_core_room(&qcore, 1), 0);
+    }
+    {
+        input_event_t got[16];
+        unsigned n, i, a = 16, lost = 0;
+
+        n = drain_queue(got, 16);
+        steps(3);
+        n += drain_queue(got + n, 16 - n);
+        for (i = 0; i < n; i++) {
+            if (got[i].type == INPUT_EV_KEY && got[i].value == INPUT_LOST) {
+                CHECK(a == 16);
+                CHECK_EQ(got[i].code, lost == 0 ? INPUT_KEY_SELECT : INPUT_KEY_BACK);
+                lost++;
+            } else if (a == 16) {
+                a = i;
+            }
+        }
+        CHECK_EQ(lost, 2u);
+        CHECK(a < n);
+    }
+}
+
+TEST(a_full_queue_at_the_fifth_failed_poll_keeps_the_loss)
+{
+    hold_two_named_keys();
+    fill_queue();
+    go_lost();
+    model.absent = 0;
+    model_power_on();
+    /* The status stays lost while a loss event waits. */
+    steps(2 * KBD_RETRY_MS / 10);
+    CHECK_EQ(input_kbd_status(), INPUT_KBD_LOST);
+    CHECK_EQ(input_kbd_feed(KEY_A, 1), INPUT_ERR_FULL);
+    {
+        input_event_t got[8];
+        unsigned n = drain_queue(got, 8);
+
+        CHECK_EQ(n, 0u);
+        step(10);
+        n = drain_queue(got, 8);
+        CHECK_EQ(n, 2u);
+        if (n == 2) {
+            CHECK_EQ(got[0].code, INPUT_KEY_SELECT);
+            CHECK_EQ(got[0].value, INPUT_LOST);
+            CHECK_EQ(got[1].code, INPUT_KEY_BACK);
+            CHECK_EQ(got[1].value, INPUT_LOST);
+        }
+        CHECK_EQ(ev_status[nlog - 1], INPUT_KBD_LOST);
+    }
+    find_again();
+}
+
+TEST(loss_events_come_before_a_new_key)
+{
+    hold_two_named_keys();
+    fill_queue();
+    go_lost();
+    model.absent = 0;
+    model_power_on();
+    {
+        input_event_t e;
+
+        /* One slot: one loss goes out, the feed must wait for the second. */
+        CHECK(input_queue_pop(&qcore.queue, &e));
+        step(10);
+        CHECK_EQ(input_kbd_feed(KEY_A, 1), INPUT_ERR_FULL);
+        CHECK(input_queue_pop(&qcore.queue, &e));
+        CHECK(input_queue_pop(&qcore.queue, &e));
+        CHECK_EQ(input_kbd_feed(KEY_A, 1), 0);
+    }
+    {
+        input_event_t got[40];
+        unsigned n = drain_queue(got, 40);
+
+        CHECK_EQ(n, 3u);
+        if (n == 3) {
+            CHECK_EQ(got[0].code, INPUT_KEY_SELECT);
+            CHECK_EQ(got[0].value, INPUT_LOST);
+            CHECK_EQ(got[1].code, INPUT_KEY_BACK);
+            CHECK_EQ(got[1].value, INPUT_LOST);
+            CHECK_EQ(got[2].type, INPUT_EV_CHAR);
+            CHECK_EQ(got[2].code, 'a');
+        }
+    }
 }
 
 TEST(status_names)

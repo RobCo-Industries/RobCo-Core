@@ -270,8 +270,8 @@ int input_kbd_lock(void);
  * Key 1 to KBD_KEYS going down (1) or up (0), as a chip event after the
  * guard: the tap, the keymap, the push. Returns 0, also when the key makes
  * no event, INPUT_ERR_STATE before a start, INPUT_ERR_ARG for another key,
- * or INPUT_ERR_FULL when the queue has no room: the keymap is not touched
- * then. Main context.
+ * or INPUT_ERR_FULL when the queue has no room or a loss event is pending:
+ * the keymap is not touched then. Main context.
  */
 int input_kbd_feed(unsigned key, int down);
 

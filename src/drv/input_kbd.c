@@ -20,9 +20,13 @@
  * read and dropped before the keymap sees it. A key held across the start
  * of a later image never types, and its release matches no press.
  *
+ * A loss event is never dropped: the INPUT_LOST events the queue has no
+ * room for wait, and go out in order before any other keyboard event.
+ * While one waits no event leaves the FIFO and the feed refuses.
+ *
  * KBD_LOST_POLLS failed rounds in a row make the backend lost: the status
- * changes, then every held named key gets INPUT_LOST. While lost it tries
- * an attach every KBD_RETRY_MS. While absent it never touches the bus.
+ * changes, then every held named key gets INPUT_LOST. While lost, with no
+ * loss event waiting, it tries an attach every KBD_RETRY_MS. While absent it never touches the bus.
  * input_kbd_feed() types through the same path in every started status.
  */
 
@@ -35,6 +39,8 @@ static uint32_t ikbd_last_ms;       /* the last round, or the last attach try */
 static uint32_t ikbd_guard_end;     /* chip events before this time are dropped */
 static unsigned ikbd_fails;
 static int ikbd_lamp_level;         /* the lock level the lamp shows */
+static input_event_t ikbd_pend[KBD_MAP_LOST_MAX];   /* INPUT_LOST events not pushed yet */
+static unsigned ikbd_pend_head, ikbd_pend_n;
 static void (*ikbd_tap)(unsigned key, int down);
 
 static void ikbd_push(input_event_t *e)
@@ -53,15 +59,36 @@ static void ikbd_deliver(unsigned key, int down)
     }
 }
 
+/* Pushes the pending INPUT_LOST events in order while the queue has room.
+ * Returns 1 while any is left. */
+static int ikbd_flush(void)
+{
+    while (ikbd_pend_head < ikbd_pend_n && input_room(1)) {
+        ikbd_push(&ikbd_pend[ikbd_pend_head++]);
+    }
+    if (ikbd_pend_head < ikbd_pend_n) {
+        return 1;
+    }
+    ikbd_pend_head = ikbd_pend_n = 0;
+    return 0;
+}
+
+/* Every held named key gets INPUT_LOST, kept until the queue takes it. */
 static void ikbd_release_all(void)
 {
     input_event_t lost[KBD_MAP_LOST_MAX];
     unsigned n = kbd_map_release_all(&ikbd_map, lost);
-    unsigned i;
+    unsigned i, left = ikbd_pend_n - ikbd_pend_head;
 
-    for (i = 0; i < n; i++) {
-        ikbd_push(&lost[i]);
+    for (i = 0; i < left; i++) {
+        ikbd_pend[i] = ikbd_pend[ikbd_pend_head + i];
     }
+    ikbd_pend_head = 0;
+    ikbd_pend_n = left;
+    for (i = 0; i < n && ikbd_pend_n < KBD_MAP_LOST_MAX; i++) {
+        ikbd_pend[ikbd_pend_n++] = lost[i];
+    }
+    ikbd_flush();
 }
 
 static int ikbd_attach(void)
@@ -89,7 +116,7 @@ static int ikbd_round(uint32_t now)
     if (flags & KBD_INT_OVR_FLOW) {
         ikbd_release_all();
     }
-    if (flags & (KBD_INT_K | KBD_INT_OVR_FLOW)) {
+    if ((flags & (KBD_INT_K | KBD_INT_OVR_FLOW)) && !ikbd_flush()) {
         for (i = 0; i < KBD_FIFO; i++) {
             int guard = (int32_t)(now - ikbd_guard_end) < 0;
 
@@ -131,6 +158,7 @@ static void ikbd_poll(void)
     if (!ikbd_started) {
         return;
     }
+    ikbd_flush();
     if (ikbd_status == INPUT_KBD_ACTIVE && now - ikbd_last_ms >= KBD_POLL_MS) {
         ikbd_last_ms = now;
         if (ikbd_round(now) < 0) {
@@ -141,13 +169,14 @@ static void ikbd_poll(void)
         } else {
             ikbd_fails = 0;
         }
-    } else if (ikbd_status == INPUT_KBD_LOST && now - ikbd_last_ms >= KBD_RETRY_MS) {
+    } else if (ikbd_status == INPUT_KBD_LOST && ikbd_pend_n == 0 &&
+               now - ikbd_last_ms >= KBD_RETRY_MS) {
         ikbd_last_ms = now;
         if (ikbd_attach() == 0) {
             ikbd_status = INPUT_KBD_ACTIVE;
         }
     }
-    if (kbd_map_tick(&ikbd_map, now, &e) && input_room(1)) {
+    if (ikbd_pend_n == 0 && kbd_map_tick(&ikbd_map, now, &e) && input_room(1)) {
         ikbd_push(&e);
     }
 }
@@ -188,7 +217,7 @@ int input_kbd_feed(unsigned key, int down)
     if (key < 1 || key > KBD_KEYS) {
         return INPUT_ERR_ARG;
     }
-    if (!input_room(1)) {
+    if (ikbd_flush() || !input_room(1)) {
         return INPUT_ERR_FULL;
     }
     down = down ? 1 : 0;
