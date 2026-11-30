@@ -251,6 +251,7 @@ enum {
  * INPUT_ERR_NO_CHIP when kbd_attach() fails: the status is then absent,
  * the backend never touches the bus again, and input_kbd_feed() still
  * types through the layout. Sets the function of input_script_set_kbd().
+ * The backend copies the board's numbers; the layout must stay alive.
  */
 int input_kbd_start(const kbd_board_t *board, uint32_t delay_ms, uint32_t rate_ms, unsigned flags);
 

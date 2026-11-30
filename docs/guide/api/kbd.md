@@ -266,7 +266,7 @@ The host test `tests/host/test_kbd_terminal.c` drives the engine over this table
 int input_kbd_start(const kbd_board_t *board, uint32_t delay_ms, uint32_t rate_ms, unsigned flags);
 ```
 
-Starts the backend on `board`, with the keymap's delay, rate and flags. `flags` is 0 or `KBD_REPEAT_CHARS`: with 0, named keys repeat and characters do not. Call `i2c_init()` first. Main context. The checks run in this order:
+Starts the backend on `board`, with the keymap's delay, rate and flags. The backend copies the board's numbers. The layout the board names must stay alive. `flags` is 0 or `KBD_REPEAT_CHARS`: with 0, named keys repeat and characters do not. Call `i2c_init()` first. Main context. The checks run in this order:
 
 | Case | Result |
 |---|---|

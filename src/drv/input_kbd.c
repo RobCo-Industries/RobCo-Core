@@ -44,7 +44,7 @@
  */
 
 static kbd_map_t ikbd_map;
-static const kbd_board_t *ikbd_board;
+static kbd_board_t ikbd_board;      /* a copy: the caller's board may go away */
 static int ikbd_status = INPUT_KBD_OFF;
 static int ikbd_started;
 static int ikbd_attach_result;
@@ -135,7 +135,7 @@ static void ikbd_release_all(void)
 
 static int ikbd_attach(void)
 {
-    ikbd_attach_result = kbd_attach(ikbd_board->rows, ikbd_board->cols, ikbd_board->lamp_col);
+    ikbd_attach_result = kbd_attach(ikbd_board.rows, ikbd_board.cols, ikbd_board.lamp_col);
     if (ikbd_attach_result < 0) {
         return ikbd_attach_result;
     }
@@ -199,7 +199,7 @@ static int ikbd_round(uint32_t now)
     if (emptied && (int32_t)(now - ikbd_guard_end) >= 0) {
         ikbd_guarding = 0;  /* the FIFO was emptied at or after the guard's end */
     }
-    if (ikbd_board->lamp_col != KBD_NO_LAMP && kbd_map_lock(&ikbd_map) != ikbd_lamp_level) {
+    if (ikbd_board.lamp_col != KBD_NO_LAMP && kbd_map_lock(&ikbd_map) != ikbd_lamp_level) {
         if (kbd_lamp(kbd_map_lock(&ikbd_map)) < 0) {
             return -1;
         }
@@ -254,7 +254,7 @@ int input_kbd_start(const kbd_board_t *board, uint32_t delay_ms, uint32_t rate_m
         ikbd_status = INPUT_KBD_OFF;
         return INPUT_ERR_SPACE;
     }
-    ikbd_board = board;
+    ikbd_board = *board;
     kbd_map_init(&ikbd_map, board->layout, delay_ms, rate_ms, flags & KBD_REPEAT_CHARS);
     ikbd_started = 1;
     input_script_set_kbd(input_kbd_feed);

@@ -93,7 +93,7 @@ static void restart(void)
     kbd_attached = 0;
     kbd_lamp_col = KBD_NO_LAMP;
     memset(&ikbd_map, 0, sizeof(ikbd_map));
-    ikbd_board = 0;
+    ikbd_board = (kbd_board_t){0};
     ikbd_status = INPUT_KBD_OFF;
     ikbd_started = 0;
     ikbd_attach_result = 0;
@@ -627,6 +627,26 @@ TEST(the_lamp_follows_the_lock)
     CHECK_EQ(model_lamp_pin(LAMP_COL), 1);
     step(10);
     CHECK_EQ(input_kbd_lock(), 1);
+    CHECK_EQ(model_lamp_pin(LAMP_COL), 0);
+}
+
+TEST(the_board_is_copied_at_the_start)
+{
+    kbd_board_t b = kbd_terminal;
+
+    reset();
+    CHECK_EQ(input_kbd_start(&b, DELAY, RATE, 0), 0);
+    /* The caller's board goes away: only the layout must stay alive. */
+    b.rows = 0;
+    b.cols = 0;
+    b.lamp_col = KBD_NO_LAMP;
+    settle();
+    tap_lock();
+    CHECK_EQ(model_lamp_pin(LAMP_COL), 0);
+    go_lost();
+    find_again();
+    CHECK_EQ(model_lamp_pin(LAMP_COL), 1);
+    step(10);
     CHECK_EQ(model_lamp_pin(LAMP_COL), 0);
 }
 
