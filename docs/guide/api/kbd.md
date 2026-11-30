@@ -299,7 +299,7 @@ void input_kbd_set_tap(void (*fn)(unsigned key, int down));
 The rules of the poller:
 
 - While active it reads the chip when 10 ms or more passed since the last read. It makes one round of reads per call at most and does not catch up after a stall.
-- A round reads `INT_STAT`. With the overflow flag, every event of `kbd_map_release_all()` goes out first. With the key flag or the overflow flag, and no loss event pending, it reads up to 10 events. Then it clears the flags it read, so the false `KBD_INT_CAD` flag is cleared and changes nothing.
+- A round reads `INT_STAT`. With the overflow flag, every event of `kbd_map_release_all()` goes out first. With the key flag or the overflow flag, and no loss event pending, it reads up to 10 events. It clears every flag it read but the key flag before it reads any event, so an overflow during the reads sets the flag again and the next round sees it. The false `KBD_INT_CAD` flag is cleared there and changes nothing. It clears the key flag after the reads: the chip keeps that flag while the FIFO holds an event.
 - Each chip event goes to the tap, then through the guard, then to the keymap. An event the keymap makes is pushed.
 - Outside the guard the poller asks `input_room(1)` before each event. With no room it stops the round and leaves the rest in the chip. The check is only a hint: the tick or the GPIO backend can take the last slot from an interrupt before the push. A key event the push refuses is not lost. It waits with the loss events, goes out first, in order, before any later keyboard event, and the round stops there. Under `INPUT_DROP_OLDEST` a push never refuses.
 - After a round, when the lock differs from the level the lamp shows, one `kbd_lamp()` call. A board with no lamp makes none.

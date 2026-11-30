@@ -9,12 +9,14 @@
  * A key matrix keyboard on a TCA8418, read from input_poll() once every
  * KBD_POLL_MS, through the keymap engine. Events carry INPUT_SRC_KEYBOARD.
  *
- * A round reads INT_STAT. On an overflow every held named key gets
- * INPUT_LOST first. On a key or overflow flag it reads up to KBD_FIFO
+ * A round reads INT_STAT and clears every flag it read but K_INT. So an
+ * overflow during the drain sets the flag again and the next round sees
+ * it. On an overflow every held named key gets INPUT_LOST first. On a key or overflow flag it reads up to KBD_FIFO
  * events, asking input_room(1) before each one, so a full queue leaves
  * events in the chip. The room check is only a hint: an interrupt can take
  * the last slot before the push. A key event the push refuses waits with
- * the loss events and goes out first, in order, and the round stops there. Then it clears the flags it read. After a round the
+ * the loss events and goes out first, in order, and the round stops there. Then it clears K_INT, which the chip
+ * keeps while the FIFO holds an event. After a round the
  * lamp follows the lock. The repeat runs on every call, in every status
  * but off, and a repeat the queue refuses is dropped: it changes no state.
  *
@@ -155,6 +157,11 @@ static int ikbd_round(uint32_t now)
     if (kbd_status(&flags) < 0) {
         return -1;
     }
+    /* Every flag but K_INT is cleared before its work, so a flag that comes
+     * back during the drain stays set for the next round. */
+    if ((flags & ~KBD_INT_K) != 0 && kbd_clear((uint8_t)(flags & ~KBD_INT_K)) < 0) {
+        return -1;
+    }
     if (flags & KBD_INT_OVR_FLOW) {
         ikbd_release_all();
     }
@@ -184,7 +191,9 @@ static int ikbd_round(uint32_t now)
             }
         }
     }
-    if (flags != 0 && kbd_clear(flags) < 0) {
+    /* The chip keeps K_INT while the FIFO holds an event, so this clear
+     * hides nothing. */
+    if ((flags & KBD_INT_K) && kbd_clear(KBD_INT_K) < 0) {
         return -1;
     }
     if (emptied && (int32_t)(now - ikbd_guard_end) >= 0) {

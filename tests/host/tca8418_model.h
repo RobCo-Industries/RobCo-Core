@@ -23,7 +23,9 @@
  * key that is down and in the matrix. The press enters the FIFO when the
  * test calls model_settle(), as a key scan does after its debounce time.
  * The data sheet does not say whether the chip does that, so the model
- * has both forms.
+ * has both forms. `on_read`, when set, runs after every read of
+ * KEY_EVENT_A with the count of those reads in `reads`, so a test can add
+ * events, or overflow the FIFO again, in the middle of a drain.
  */
 #ifndef TCA8418_MODEL_H
 #define TCA8418_MODEL_H
@@ -82,6 +84,8 @@ typedef struct {
     unsigned xfers;     /* transfers seen, failed ones included */
     unsigned fail_at;   /* 1-based transfer number to fail, 0 for none */
     int fail_rc;
+    unsigned reads;     /* reads of KEY_EVENT_A */
+    void (*on_read)(unsigned reads);
     model_xfer_t log[MODEL_LOG];
     unsigned nlog;
     /* Per pin group, ROW, COL0 to 7, COL8 and 9: pins ever driven low
@@ -210,12 +214,16 @@ static inline uint8_t model_read_reg(uint8_t reg)
         return model.stuck_val;
     }
     if (reg == M_KEY_EVENT_A) {
-        if (model.fifo_n == 0) {
-            return 0;
+        v = 0;
+        if (model.fifo_n != 0) {
+            v = model.fifo[0];
+            memmove(&model.fifo[0], &model.fifo[1], MODEL_FIFO - 1);
+            model.fifo_n--;
         }
-        v = model.fifo[0];
-        memmove(&model.fifo[0], &model.fifo[1], MODEL_FIFO - 1);
-        model.fifo_n--;
+        model.reads++;
+        if (model.on_read) {
+            model.on_read(model.reads);
+        }
         return v;
     }
     if (reg == M_KEY_LCK_EC) {

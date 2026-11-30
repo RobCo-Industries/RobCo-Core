@@ -392,6 +392,100 @@ TEST(overflow_releases_what_was_held)
     CHECK_EQ(model.regs[M_INT_STAT] & M_INT_OVR, 0u);
 }
 
+/* Eleven events with BACK held: the release of BACK is pushed out. */
+static void overflow_once(void)
+{
+    unsigned k;
+
+    model_key(KEY_BACK, 0);
+    for (k = KEY_A; k < KEY_A + 5; k++) {
+        model_key(k, 1);
+        model_key(k, 0);
+    }
+    CHECK(model.regs[M_INT_STAT] & M_INT_OVR);
+}
+
+/* The FIFO is empty after ten reads. SELECT goes down, the round reads
+ * the press, then its release and ten more events overflow the FIFO. */
+static void overflow_again(unsigned reads)
+{
+    unsigned k;
+
+    if (reads == 10) {
+        model_key(KEY_SELECT, 1);
+    } else if (reads == 11) {
+        model_key(KEY_SELECT, 0);
+        for (k = KEY_A; k < KEY_A + 5; k++) {
+            model_key(k, 1);
+            model_key(k, 0);
+        }
+    }
+}
+
+TEST(a_second_overflow_in_a_round_is_seen_next_round)
+{
+    reset();
+    CHECK_EQ(start(0), 0);
+    settle();
+    model_key(KEY_BACK, 1);
+    step(10);
+    CHECK_EQ(nlog, 1u);
+    overflow_once();
+    model.reads = 0;
+    model.on_read = overflow_again;
+    step(10);
+    model.on_read = NULL;
+    CHECK_EQ(nlog, 8u);
+    check_ev(1, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_LOST);
+    check_ev(7, INPUT_EV_KEY, INPUT_KEY_SELECT, INPUT_PRESS);
+    /* The second overflow is still flagged after the round. */
+    CHECK(model.regs[M_INT_STAT] & M_INT_OVR);
+    step(10);
+    check_ev(8, INPUT_EV_KEY, INPUT_KEY_SELECT, INPUT_LOST);
+    CHECK_EQ(model.regs[M_INT_STAT] & M_INT_OVR, 0u);
+    CHECK_EQ(count_events(INPUT_EV_KEY, INPUT_LOST), 2u);
+    /* No key stays held: both press again and type. */
+    model_key(KEY_BACK, 1);
+    model_key(KEY_SELECT, 1);
+    nlog = 0;
+    step(10);
+    CHECK_EQ(nlog, 2u);
+    check_ev(0, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_PRESS);
+    check_ev(1, INPUT_EV_KEY, INPUT_KEY_SELECT, INPUT_PRESS);
+}
+
+TEST(one_overflow_clears_before_the_drain)
+{
+    unsigned i, ovr_clear = 0, first_key = 0;
+
+    reset();
+    CHECK_EQ(start(0), 0);
+    settle();
+    model_key(KEY_BACK, 1);
+    step(10);
+    overflow_once();
+    model_clear_log();
+    step(10);
+    CHECK_EQ(nlog, 7u);
+    check_ev(1, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_LOST);
+    CHECK_EQ(model.regs[M_INT_STAT], 0u);
+    for (i = 0; i < model.nlog; i++) {
+        if (model.log[i].write && model.log[i].reg == M_INT_STAT &&
+            (model.log[i].val & M_INT_OVR) && ovr_clear == 0) {
+            ovr_clear = i + 1;
+        }
+        if (!model.log[i].write && model.log[i].reg == M_KEY_EVENT_A && first_key == 0) {
+            first_key = i + 1;
+        }
+    }
+    CHECK(ovr_clear != 0 && first_key != 0 && ovr_clear < first_key);
+    /* BACK was released by the loss: a new press types. */
+    model_key(KEY_BACK, 1);
+    step(10);
+    CHECK_EQ(nlog, 8u);
+    check_ev(7, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_PRESS);
+}
+
 TEST(the_false_flag_is_cleared)
 {
     reset();
