@@ -48,7 +48,7 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | Input from GPIO buttons, a dial and serial lines, `input_*()` | Implemented, pending hardware validation |
 | PWM audio with a trace backend, `audio_*()` | Implemented, pending hardware validation |
 | I2C, SPI, DS1307, DS1338 and DS3231 RTC | Implemented, pending hardware validation |
-| Pip-Boy controls: the pin of each control, the mode selector's wiring and what Pip-OS reads from the expander | Specified |
+| Pip-Boy controls: the pin of each control, the mode selector's wiring and what Pip-OS reads from the expander | Specified here. Pip-OS implements it in its own repository, pending hardware validation. |
 
 ### MEMORY_MAP.md
 
@@ -115,7 +115,7 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | ABI 2.0: a new position of the mode selector ends a holotape, and `holo_launch` returns `-PIP_ECANCELED` | Specified |
 | ABI 2.0: the `[input]` keys of `PIPOS.CFG` and a target of major 2 in the SDK | Specified |
 
-Pip-OS, in its own repository, implements the ABI up to 1.6. No code implements ABI 2.0 yet, there or here. The image code and `tools/rimg.py` of this repository take ABI major 2 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).
+Pip-OS, in its own repository, implements ABI 2.0. Its controls have run in QEMU only. A row above says "Specified" because no code of this repository does that part. The image code and `tools/rimg.py` of this repository take ABI major 2 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).
 
 ### TESTING.md
 

@@ -506,6 +506,7 @@ A runner that reaches its end prints exactly one `done` line, and it is the last
 | `bad` | `-PIP_ENOEXEC`, -40 | The file failed a validation step, or it is a data tape |
 | `io` | `-PIP_EIO`, -5 | A read of the card failed |
 | `eject` | `-PIP_ENODEV`, -41 | The slot card was pulled while its tape ran |
+| `mode` | `-PIP_ECANCELED`, -43 | A new position of the mode selector ended the tape. The kernel printed `ev=holo_kill reason=mode` first. See [The mode selector and holotapes](./PIPOS_ABI.md#the-mode-selector-and-holotapes). |
 | `error` | Any other negative value | Such as `-PIP_EINVAL`, -22, for a name the kernel refuses |
 | `config` | Not called | See the steps above. `why` is `open`, `read`, `size`, `parse`, `name` or `rand`. |
 
