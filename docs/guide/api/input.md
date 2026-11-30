@@ -354,7 +354,7 @@ Reads lines from the mini UART from `input_poll()` and answers each on the mini 
 | `text <string>` | One CHAR event per character. An empty string gives none. | `ok` |
 | `wait <ms>` | Holds the next lines for at least `<ms>`, unsigned decimal | `ok` when the time passed |
 | `stats` | None | `ok pushed=<n> dropped=<n>` |
-| `kbd <key> <1\|0>` | Key number `<key>` of a key matrix keyboard goes down on `1` or up on `0`, through the function of `input_script_set_kbd()`. What it pushes is up to that function. | `ok` |
+| `kbd <key> <1\|0>` | Key number `<key>` of a key matrix keyboard goes down on `1` or up on `0`, through the function of `input_script_set_kbd()`. What it pushes is up to that function. | `ok`, `err full` or `ok dropped`, from what the function returns |
 
 Words are separated by runs of blanks. For `text`, the string is the rest of the line after the blanks that follow `text`, so a run of blanks inside it stays. When the queue drops an event of the line, the answer is `err full` under `INPUT_DROP_NEWEST`. Under `INPUT_DROP_OLDEST` every event of the line was queued but older ones were dropped, and the answer is `ok dropped`.
 

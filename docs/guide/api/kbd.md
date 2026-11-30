@@ -292,7 +292,7 @@ int input_kbd_feed(unsigned key, int down);
 void input_kbd_set_tap(void (*fn)(unsigned key, int down));
 ```
 
-`input_kbd_feed()` feeds key 1 to 80 going down (1) or up (0) into the path of a chip event after the guard: the tap, the keymap, the push. It works in every started status. It returns 0, also when the key makes no event, `INPUT_ERR_STATE` before a start, `INPUT_ERR_ARG` for another key, or `INPUT_ERR_FULL` when `input_room(1)` is 0 or a loss event is pending. The keymap does not see the key then. Main context.
+`input_kbd_feed()` feeds key 1 to 80 going down (1) or up (0) into the path of a chip event after the guard: the tap, the keymap, the push. It works in every started status. It returns what `input_push()` returned for the key's event: 0, `INPUT_ERR_FULL` or `INPUT_DROPPED_OLDEST`. It returns 0 also when the key makes no event. It returns `INPUT_ERR_STATE` before a start, `INPUT_ERR_ARG` for another key, or `INPUT_ERR_FULL` when `input_room(1)` is 0 or a loss event is pending. The keymap does not see the key then. The script line answers `err full` and `ok dropped` from these. Main context.
 
 `input_kbd_set_tap()` sets a function that gets every chip event and every fed key, as a key number and 1 or 0, before the guard and before the keymap. `NULL` removes it. A test screen uses it to show a modifier key, which sends no event.
 

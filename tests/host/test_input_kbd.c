@@ -802,6 +802,24 @@ TEST(a_release_after_the_guard_sends_nothing)
     check_ev(0, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_PRESS);
 }
 
+TEST(feed_returns_the_push_result)
+{
+    reset();
+    CHECK_EQ(start(0), 0);
+    fill_queue();
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 1), INPUT_ERR_FULL);
+    CHECK_EQ(nlog, 0u);
+    qcore.policy = INPUT_DROP_OLDEST;
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 1), INPUT_DROPPED_OLDEST);
+    CHECK_EQ(nlog, 1u);
+    /* A modifier makes no event and drops nothing. */
+    CHECK_EQ(input_kbd_feed(KEY_SHIFT, 1), 0);
+    CHECK_EQ(nlog, 1u);
+    input_queue_init(&qcore.queue);
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 0), 0);
+    CHECK_EQ(nlog, 2u);
+}
+
 TEST(status_names)
 {
     CHECK(strcmp(input_kbd_status_name(INPUT_KBD_OFF), "off") == 0);

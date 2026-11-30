@@ -46,20 +46,21 @@ static input_event_t ikbd_pend[KBD_MAP_LOST_MAX];   /* INPUT_LOST events not pus
 static unsigned ikbd_pend_head, ikbd_pend_n;
 static void (*ikbd_tap)(unsigned key, int down);
 
-static void ikbd_push(input_event_t *e)
+static int ikbd_push(input_event_t *e)
 {
     e->source = INPUT_SRC_KEYBOARD;
-    input_push(e);
+    return input_push(e);
 }
 
-/* The tap, the keymap, the push. */
-static void ikbd_deliver(unsigned key, int down)
+/* The keymap, the push. Returns the push's result, or 0 for no event. */
+static int ikbd_deliver(unsigned key, int down)
 {
     input_event_t e;
 
     if (kbd_map_key(&ikbd_map, key, down, timer_now_ms(), &e)) {
-        ikbd_push(&e);
+        return ikbd_push(&e);
     }
+    return 0;
 }
 
 /* Pushes the pending INPUT_LOST events in order while the queue has room.
@@ -231,8 +232,7 @@ int input_kbd_feed(unsigned key, int down)
     if (ikbd_tap) {
         ikbd_tap(key, down);
     }
-    ikbd_deliver(key, down);
-    return 0;
+    return ikbd_deliver(key, down);
 }
 
 void input_kbd_set_tap(void (*fn)(unsigned key, int down))

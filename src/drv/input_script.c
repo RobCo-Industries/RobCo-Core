@@ -202,6 +202,9 @@ static const char *run_kbd(char *arg)
     if (r == INPUT_ERR_FULL) {
         return "err full";
     }
+    if (r == INPUT_DROPPED_OLDEST) {
+        return "ok dropped";
+    }
     return r < 0 ? "err failed" : "ok";
 }
 
