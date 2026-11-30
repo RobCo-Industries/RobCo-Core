@@ -153,7 +153,7 @@ GPIO 24, the usual reset pin in panel guides, is Dial B in the input mapping abo
 
 The Pip-Boy board has seven controls: a mode selector with five positions, a list knob with a push, a submenu wheel, a radio tuner, a volume wheel, a flashlight button and a power button. [PIPOS_ABI.md](./PIPOS_ABI.md#input) says what each one does, from ABI 2.0. This table is their wiring. It is the wiring of that board, not a library default.
 
-`examples/controls` reads every control of this table in QEMU: the four encoders and the list push on these GPIO, and the mode selector and the two buttons on the expander. Pip-OS reads none of these controls yet. Nothing here is validated on hardware.
+`examples/controls` reads every control of this table in QEMU: the four encoders and the list push on these GPIO, and the mode selector and the two buttons on the expander. Pip-OS reads every control of this table too, on the same pins and bits, in QEMU. Nothing here is validated on hardware.
 
 | Control | Signal | Pin |
 |---|---|---|
@@ -177,7 +177,7 @@ The Pip-Boy board has seven controls: a mode selector with five positions, a lis
 
 - The nine GPIO are the pins of the input example above, and no other. The input example stays as it is: `examples/input` and the terminal chain use six buttons and one dial. A board has one of the two wirings, never both.
 - The four encoders and the list push sit on the SoC's own pins, because the tick samples those at 100 Hz, which an encoder needs. Each line ties its pin to ground through the contact of its part and uses the internal pull-up, as in the input example.
-- The expander is one PCA9554 at the I2C address `0x20`, driven by `gpiox.h`, on the bus of GPIO 2 and 3. The clock chip at `0x68` shares that bus. All eight bits are inputs.
+- The expander is one PCA9554 or one TCA9554 at the I2C address `0x20`, driven by `gpiox.h`, on the bus of GPIO 2 and 3. The Pip-Boy board fits a TCA9554. It is the twin of the PCA9554 and has the same registers, so `gpiox.h`, which names the PCA9554, drives both the same way. The clock chip at `0x68` shares that bus. All eight bits are inputs.
 - Pip-OS reads the expander's port from its main loop, once every 20 ms. That is too slow for an encoder and fast enough for a switch and a button.
 - A bit of the expander reads 0 when the contact on its line is closed and 1 when it is open.
 - The flashlight button and the power button each tie their line to ground, and each line has a pull-up to 3.3 V. A press counts after two equal reads, 40 ms. Pip-OS ignores a button that reads 0 at the first read after boot until it has read 1 once.
