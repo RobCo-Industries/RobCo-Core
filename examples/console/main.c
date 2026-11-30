@@ -6,6 +6,7 @@
 #include <robco/fb.h>
 #include <robco/font.h>
 #include <robco/klibc.h>
+#include <robco/timer.h>
 #include <robco/uart.h>
 
 static void banner(void)
@@ -18,6 +19,20 @@ static void banner(void)
     console_puts("Commands: d s t c x p g 1-4\n");
     console_set_attr(CONSOLE_ATTR_NORMAL);
     console_puts("> ");
+}
+
+/* Steps the screen level 100, 80, 20, then back to 100, and times the call. */
+static void step_brightness(void)
+{
+    unsigned now = console_brightness();
+    unsigned next = now == 100 ? 80 : now == 80 ? 20 : 100;
+    uint64_t t0;
+    uint32_t us;
+
+    t0 = timer_now_us();
+    console_set_brightness(next);
+    us = (uint32_t)(timer_now_us() - t0);
+    k_printf("@RC stage=console ev=brightness value=%u us=%u\n", next, (unsigned)us);
 }
 
 static void scroll_lines(void)
@@ -279,6 +294,9 @@ void robco_main(void)
             break;
         case 'r':
             remode();
+            break;
+        case 'b':
+            step_brightness();
             break;
         default:
             continue;

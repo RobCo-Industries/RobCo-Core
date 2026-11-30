@@ -213,6 +213,7 @@ This run does not show: the variants `build/kfault`, `build/ksvc` and `build/kmm
 | Console with caches | All | `examples/demo` variant `build/mmu` | Console text appears as it is written |
 | Spike baseline | All | `spikes/s3-fb-mmu` | The same screen, `ev=fill` times and `smp_write=` on the `ev=mmu` line |
 | VC bus alias | All | `examples/console` | The console draws. The alias in [BOARD_SUPPORT.md](./spec/BOARD_SUPPORT.md#detection-table) is right. |
+| Screen brightness | All | `examples/console`: send `x` for a full screen, then `b` three times | The screen dims in two steps and comes back, with no torn row. Write down the three `us=` values of the `ev=brightness` lines. Not yet validated on any board. |
 
 ## SD card
 
