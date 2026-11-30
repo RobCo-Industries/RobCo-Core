@@ -480,6 +480,14 @@ typedef int (*input_script_handler_t)(int argc, char *argv[], input_script_reply
  */
 void input_script_set_handler(input_script_handler_t fn, void *ctx);
 
+/*
+ * The function the line "kbd <key> <1|0>" calls, with the key number and
+ * 1 for down or 0 for up. NULL removes it: the line then answers
+ * "err no keyboard". The keyboard backend sets it at its start, so the
+ * script backend does not link the keyboard code by itself.
+ */
+void input_script_set_kbd(int (*fn)(unsigned key, int down));
+
 /* ---- Expander backend, src/drv/input_gpiox.c ---- */
 
 /*

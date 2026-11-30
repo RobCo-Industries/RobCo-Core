@@ -352,6 +352,7 @@ Reads lines from the mini UART from `input_poll()` and answers each on the mini 
 | `text <string>` | One CHAR event per character. An empty string gives none. | `ok` |
 | `wait <ms>` | Holds the next lines for at least `<ms>`, unsigned decimal | `ok` when the time passed |
 | `stats` | None | `ok pushed=<n> dropped=<n>` |
+| `kbd <key> <1\|0>` | Key number `<key>` of a key matrix keyboard goes down on `1` or up on `0`, through the function of `input_script_set_kbd()`. What it pushes is up to that function. | `ok` |
 
 Words are separated by runs of blanks. For `text`, the string is the rest of the line after the blanks that follow `text`, so a run of blanks inside it stays. When the queue drops an event of the line, the answer is `err full` under `INPUT_DROP_NEWEST`. Under `INPUT_DROP_OLDEST` every event of the line was queued but older ones were dropped, and the answer is `ok dropped`.
 
@@ -359,14 +360,25 @@ Words are separated by runs of blanks. For `text`, the string is the rest of the
 |---|---|
 | `err unknown command` | First word is not a command and no handler is set |
 | `err unknown key` | `key` with a name `input_key_name()` does not return |
-| `err bad value` | `key` with a third word other than `1` or `0` |
+| `err bad value` | `key` with a third word other than `1` or `0`, or `kbd` with no third word or one other than `1` or `0` |
 | `err bad steps` | `dial` with a value that is not a number, is 0 or is out of range, or with no value |
 | `err bad dial` | `dial` with two arguments and a first one that is not an unsigned number below `INPUT_DIAL_COUNT` |
 | `err bad switch` | `switch` with no index, or one that is not an unsigned number below `INPUT_SWITCH_COUNT` |
 | `err bad position` | `switch` with no position, or one that is not an unsigned number below `INPUT_SWITCH_POSITIONS` |
 | `err one character` | `char` with zero or more than one character |
 | `err bad time` | `wait` with a value that is not an unsigned number |
+| `err bad key` | `kbd` with a key that is not an unsigned number below 256, or one the keyboard refuses |
+| `err no keyboard` | `kbd` while no function is set |
+| `err failed` | `kbd` when the function returns another error |
 | `err line too long` | Line over 127 characters. The backend drops the line and answers once, at its CR or LF. The next line reads normally. |
+
+For `kbd`, `err full` means the keyboard found no room in the queue and took nothing.
+
+```c
+void input_script_set_kbd(int (*fn)(unsigned key, int down));
+```
+
+Sets the function the `kbd` line calls, with the key number and 1 or 0. `NULL` removes it. The keyboard backend sets it at its start, so an image without the keyboard does not carry the keymap. The function runs in the context that polls the script backend: `input_poll()` or `input_wait()` in the main loop.
 
 #### Project commands
 
