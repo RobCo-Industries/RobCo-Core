@@ -36,8 +36,10 @@ lines. Any other block is Markdown, and so is a block of # lines alone.
 A <!-- in a fence info string opens no comment. The .md test uses the target after symlinks. A code
 block inside a list item can still give a heading, so a link to it passes
 though GitHub shows no such heading. It follows symlinks before its
-exclusions. It is not a full Markdown parser: where a construct is unclear,
-it accepts the link.
+exclusions. It does not see code inside a block quote, so a heading-like
+line there gives an anchor and a link there is checked. It does not take a
+line that starts with an HTML tag as a Setext heading. It is not a full
+Markdown parser: where a construct is unclear, it accepts the link.
 """
 
 import argparse

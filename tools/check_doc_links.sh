@@ -59,9 +59,11 @@
 # block from a --- first line to --- or ... with a key: line and only
 # blank, key:, list item, indented or # lines. Any other block is Markdown,
 # and so is a block of # lines alone. A <!-- in a fence info string opens
-# no comment. It is
-# not a full Markdown parser: where a construct
-# is unclear, it accepts the link.
+# no comment. It does not see code inside a block quote, so a heading-like
+# line there gives an anchor and a link there is checked. It does not take a
+# line that starts with an HTML tag as a Setext heading. It is not a full
+# Markdown parser: where a construct is unclear, it accepts the link. If it
+# misreads a document, pass that file as an exclude.
 # Exits 0 when every link matches, 1 when one differs, an anchor has no
 # heading or the commit is unknown, 2 on bad usage.
 set -euo pipefail
