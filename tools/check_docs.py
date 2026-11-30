@@ -63,6 +63,12 @@ HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 SETEXT = re.compile(r"^ {0,3}(=+|-+)\s*$")
 # Lines that open a block a Setext line cannot turn into a heading.
 BLOCK_START = re.compile(r"^ {0,3}([-*+]\s|\d{1,9}[.)]\s|>|\||<)|^ {4}|^\t")
+# Lines that end an open paragraph's Setext candidate.
+PARA_BREAK = re.compile(r"^ {0,3}([-*+]\s|\d{1,9}[.)]\s|>|\||<)")
+RULE = re.compile(r"^ {0,3}([-*_])( *\1){2,} *$")
+LIST_ITEM = re.compile(r"^ {0,3}([-*+]|\d{1,9}[.)])(\s|$)")
+INDENTED = re.compile(r"^( {0,3}\t| {4})")
+QUOTE = re.compile(r"^ {0,3}> ?")
 C_KEYWORDS = {"return", "if", "while", "for", "switch", "else", "case", "sizeof",
               "do", "typedef", "struct", "enum", "union", "_Static_assert",
               "asm", "__asm__", "volatile"}
@@ -159,6 +165,55 @@ def rendered_lines(text):
         yield n, line, fence is not None
 
 
+def block_lines(text):
+    """Yields (line number, line, kind) after rendered_lines.
+
+    kind is "fence" in a fenced block, "code" in an indented code block,
+    "list" for an indented line inside a list, which may be list text or
+    code, and "text" otherwise. Indented code starts after a blank line, a
+    fence or a heading, or at the top, outside a list.
+    """
+    after_break = True  # the line before was blank, a fence or a heading
+    in_list = False
+    in_code = False
+    for n, line, in_fence in rendered_lines(text):
+        if in_fence:
+            after_break, in_code = True, False
+            yield n, line, "fence"
+            continue
+        if not line.strip():
+            after_break = True
+            yield n, line, "text"
+            continue
+        if INDENTED.match(line):
+            if in_code or (after_break and not in_list):
+                in_code = True
+                kind = "code"
+            else:
+                kind = "list" if in_list else "text"
+            after_break = False
+            yield n, line, kind
+            continue
+        in_code = False
+        if LIST_ITEM.match(line):
+            in_list = True
+        elif after_break:
+            in_list = False
+        after_break = bool(HEADING.match(line))
+        yield n, line, "text"
+
+
+def unquote_block(line):
+    """The quote depth of a line and its text without the > markers."""
+    depth = 0
+    while True:
+        m = QUOTE.match(line)
+        if not m:
+            return depth, line
+        line = line[m.end():]
+        depth += 1
+
+
 def slugify(heading):
     """GitHub's anchor for a heading text."""
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)  # links keep their text
@@ -187,14 +242,26 @@ def headings(text):
 
     A Setext heading is paragraph text followed by a line of = or -. A
     line of - after a blank line, a list item, a quote or a table row is a
-    rule. A --- front matter block at the top gives no heading.
+    rule. A list item, a quote, a table row or a rule ends the paragraph a
+    Setext line may turn into a heading. Headings in a block quote count.
+    Indented code gives no heading. A --- front matter block at the top
+    gives no heading.
     """
     out = []
     para = []      # lines of the open paragraph
     plain = False  # whether the open block may become a Setext heading
+    para_depth = 0 # quote depth of the open paragraph
     skip_to = front_matter_end(text.splitlines())
-    for i, line, in_fence in rendered_lines(text):
-        if i <= skip_to or in_fence or not line.strip():
+    for i, line, kind in block_lines(text):
+        if i <= skip_to or kind in ("fence", "code") or not line.strip():
+            para, plain = [], False
+            continue
+        if kind == "list":
+            line = line.lstrip()
+        depth, line = unquote_block(line)
+        if depth != para_depth:
+            para, plain, para_depth = [], False, depth
+        if not line.strip():
             para, plain = [], False
             continue
         m = HEADING.match(line)
@@ -206,6 +273,11 @@ def headings(text):
             out.append(" ".join(p.strip() for p in para))
             para, plain = [], False
             continue
+        if RULE.match(line):
+            para, plain = [], False
+            continue
+        if para and PARA_BREAK.match(line):
+            para = []
         if not para:
             plain = not BLOCK_START.match(line)
         para.append(line)
@@ -259,8 +331,8 @@ def check_anchors(root, files, skip):
         path = os.path.join(root, rel)
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
-        for n, line, in_fence in rendered_lines(text):
-            if in_fence:
+        for n, line, kind in block_lines(text):
+            if kind != "text":
                 continue
             for m in LINK.finditer(strip_inline_code(line)):
                 target = m.group(1)
@@ -298,8 +370,8 @@ def check_links(root, files):
         path = os.path.join(root, rel)
         with open(path, encoding="utf-8") as f:
             text = f.read()
-        for n, line, in_fence in rendered_lines(text):
-            if in_fence:
+        for n, line, kind in block_lines(text):
+            if kind != "text":
                 continue
             for m in LINK.finditer(strip_inline_code(line)):
                 target = m.group(1)

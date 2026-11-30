@@ -238,3 +238,37 @@ def test_heading_in_a_comment_gives_no_anchor(tmp_path):
 def test_comment_marker_in_code_is_text():
     doc = "Uses `<!--` here\n\n# After\n"
     assert check_docs.anchors(doc) == {"after"}
+
+
+def test_link_in_indented_code_is_not_checked(tmp_path):
+    links = "# Links\n\nText:\n\n    [x](#gone)\n\n\tsee [y](#gone)\n\n[z](#links)\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+    assert check_docs.anchors("    # Code\n\nText\n\n    # More code\n") == set()
+
+
+def test_indented_line_in_a_paragraph_is_still_checked(tmp_path):
+    links = "# Links\n\nText\n    [x](#gone)\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == ["links.md:4 no heading for #gone in links.md"]
+
+
+def test_list_ends_the_setext_candidate():
+    assert check_docs.anchors("Text\n- item\n---\n") == set()
+    assert check_docs.anchors("Text\n> quote\n---\n") == set()
+    assert check_docs.anchors("Text\n***\nMore\n---\n") == {"more"}
+
+
+def test_heading_in_a_block_quote_gives_an_anchor(tmp_path):
+    doc = "> # Quoted title\n\n> > ## Deeper\n\n> Quoted setext\n> ---\n"
+    assert check_docs.anchors(doc) == {"quoted-title", "deeper", "quoted-setext"}
+    links = "[a](doc.md#quoted-title) [b](doc.md#deeper)\n"
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": links}) == []
+
+
+def test_list_continuation_with_a_valid_link_passes(tmp_path):
+    links = "# Links\n\n- item\n\n    more, see [x](#links)\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+
+
+def test_list_continuation_with_a_missing_anchor_is_accepted(tmp_path):
+    links = "# Links\n\n- item\n\n    more, see [x](#gone)\n- next\n    [y](#gone)\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
