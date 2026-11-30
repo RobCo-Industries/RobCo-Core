@@ -783,6 +783,75 @@ TEST(the_first_poll_after_the_guard_empties_the_fifo)
     check_ev(0, INPUT_EV_CHAR, 's', 0);
 }
 
+/* A key fed in the guard is held, so an overflow leaves a loss pending. */
+TEST(a_pending_loss_at_the_guard_end_keeps_the_guard)
+{
+    unsigned k;
+    input_event_t got[16];
+    unsigned n, i;
+
+    reset();
+    CHECK_EQ(start(0), 0);
+    steps(2);
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 1), 0);
+    CHECK_EQ(nlog, 1u);
+    fill_queue();
+    for (k = KEY_A; k < KEY_A + 6; k++) {
+        model_key(k, 1);
+        model_key(k, 0);
+    }
+    model_key(KEY_SELECT, 1);
+    CHECK(model.regs[M_INT_STAT] & M_INT_OVR);
+    /* The loss waits, so no round reads the FIFO, past the guard's end. */
+    settle();
+    steps(5);
+    CHECK_EQ(nlog, 1u);
+    CHECK(model_read_reg(M_KEY_LCK_EC) & 0x0fu);
+    /* Room again: the loss goes out, the guarded events are dropped. */
+    n = drain_queue(got, 16);
+    CHECK_EQ(n, 1u);
+    steps(5);
+    CHECK_EQ(nlog, 2u);
+    check_ev(1, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_LOST);
+    CHECK_EQ(model_read_reg(M_KEY_LCK_EC) & 0x0fu, 0u);
+    model_key(KEY_SELECT, 0);
+    steps(5);
+    CHECK_EQ(nlog, 2u);
+    for (i = 0; i < nlog; i++) {
+        CHECK(ev_log[i].type != INPUT_EV_CHAR);
+    }
+    model_key(KEY_BACK, 1);
+    step(10);
+    CHECK_EQ(nlog, 3u);
+    check_ev(2, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_PRESS);
+}
+
+/* A bus error in the round at the guard's end does not end the guard. */
+TEST(a_bus_error_at_the_guard_end_keeps_the_guard)
+{
+    unsigned x;
+
+    reset();
+    CHECK_EQ(start(0), 0);
+    steps(KBD_GUARD_MS / 10 - 1);
+    model_key(KEY_SELECT, 1);
+    model_key(KEY_A, 1);
+    /* The round at the guard's end: INT_STAT reads, the first FIFO read fails. */
+    x = model.xfers;
+    model.fail_at = x + 2;
+    model.fail_rc = -1;
+    step(10);
+    model.fail_at = 0;
+    CHECK_EQ(nlog, 0u);
+    step(10);
+    CHECK_EQ(nlog, 0u);
+    CHECK_EQ(model_read_reg(M_KEY_LCK_EC) & 0x0fu, 0u);
+    model_key(KEY_A + 1, 1);
+    step(10);
+    CHECK_EQ(nlog, 1u);
+    check_ev(0, INPUT_EV_CHAR, 's', 0);
+}
+
 TEST(a_release_after_the_guard_sends_nothing)
 {
     reset();
