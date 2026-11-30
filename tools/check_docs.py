@@ -6,7 +6,8 @@
 Fails (exit 1) when:
   - a relative link or image in a tracked .md file does not resolve,
     including #anchor targets, using GitHub's heading anchors of #
-    and Setext headings;
+    and Setext headings; links and headings inside code or an HTML
+    comment do not count;
   - a function declared in include/robco/*.h is missing from
     docs/guide/API.md and docs/guide/api/*.md, or one of them declares
     a function no header has (docs/guide/pending/ does not count);
@@ -105,6 +106,59 @@ def strip_inline_code(line):
     return re.sub(r"(`+)(.+?)\1", "", line)
 
 
+def cut_comments(line, in_comment):
+    """The line without its HTML comment parts, and whether a comment is open
+    at its end. A <!-- inside a code span is text."""
+    masked = re.sub(r"(`+)(.+?)\1", lambda m: "x" * len(m.group(0)), line)
+    out = []
+    i = 0
+    while i < len(line):
+        if in_comment:
+            j = masked.find("-->", i)
+            if j < 0:
+                return "".join(out), True
+            i = j + 3
+            in_comment = False
+        else:
+            j = masked.find("<!--", i)
+            if j < 0:
+                out.append(line[i:])
+                break
+            out.append(line[i:j])
+            i = j + 4
+            in_comment = True
+    return "".join(out), in_comment
+
+
+def rendered_lines(text):
+    """Like prose_lines, with HTML comments cut out of the prose lines.
+
+    A fence opens only outside a comment. A line that held only a comment
+    comes out empty.
+    """
+    fence = None
+    in_comment = False
+    for n, line in enumerate(text.splitlines(), 1):
+        if fence is None and (in_comment or "<!--" in line):
+            was = in_comment
+            cut, in_comment = cut_comments(line, in_comment)
+            if was or in_comment or cut != line:
+                yield n, cut, False
+                continue
+        m = FENCE.match(line)
+        if m:
+            mark = m.group(1)
+            if fence is None:
+                fence = mark[0] * len(mark)
+                yield n, line, True
+                continue
+            if mark.startswith(fence) and not m.group(2).strip():
+                fence = None
+                yield n, line, True
+                continue
+        yield n, line, fence is not None
+
+
 def slugify(heading):
     """GitHub's anchor for a heading text."""
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)  # links keep their text
@@ -139,7 +193,7 @@ def headings(text):
     para = []      # lines of the open paragraph
     plain = False  # whether the open block may become a Setext heading
     skip_to = front_matter_end(text.splitlines())
-    for i, line, in_fence in prose_lines(text):
+    for i, line, in_fence in rendered_lines(text):
         if i <= skip_to or in_fence or not line.strip():
             para, plain = [], False
             continue
@@ -202,7 +256,7 @@ def check_anchors(root, files, skip):
         path = os.path.join(root, rel)
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
-        for n, line, in_fence in prose_lines(text):
+        for n, line, in_fence in rendered_lines(text):
             if in_fence:
                 continue
             for m in LINK.finditer(strip_inline_code(line)):
@@ -239,7 +293,7 @@ def check_links(root, files):
         path = os.path.join(root, rel)
         with open(path, encoding="utf-8") as f:
             text = f.read()
-        for n, line, in_fence in prose_lines(text):
+        for n, line, in_fence in rendered_lines(text):
             if in_fence:
                 continue
             for m in LINK.finditer(strip_inline_code(line)):

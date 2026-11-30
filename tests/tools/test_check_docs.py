@@ -214,3 +214,27 @@ def test_front_matter_gives_no_heading():
 def test_repeat_counts_across_both_heading_kinds():
     doc = "Same\n====\n\n## Same\n\nSame\n---\n"
     assert check_docs.anchors(doc) == {"same", "same-1", "same-2"}
+
+
+def test_link_in_a_one_line_comment_is_not_checked(tmp_path):
+    links = "# Links\n\nText <!-- [x](#old) --> and [y](#links).\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+    root = make_tree(tmp_path / "full", files={"links.md": links})
+    assert check_docs.check_links(root, ["links.md"]) == []
+
+
+def test_link_in_a_comment_over_lines_is_not_checked(tmp_path):
+    links = "# Links\n\n<!--\n[x](#old)\n```\n-->\n[y](#gone)\n"
+    assert anchor_faults(tmp_path, {"links.md": links}) == ["links.md:7 no heading for #gone in links.md"]
+
+
+def test_heading_in_a_comment_gives_no_anchor(tmp_path):
+    doc = "<!--\n## Hidden\nOld\n---\n-->\n<!-- # Also hidden -->\n# Shown\n"
+    assert check_docs.anchors(doc) == {"shown"}
+    faults = anchor_faults(tmp_path, {"doc.md": doc, "links.md": "[a](doc.md#hidden)\n"})
+    assert faults == ["links.md:1 no heading for #hidden in doc.md"]
+
+
+def test_comment_marker_in_code_is_text():
+    doc = "Uses `<!--` here\n\n# After\n"
+    assert check_docs.anchors(doc) == {"after"}

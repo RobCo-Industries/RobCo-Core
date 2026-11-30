@@ -40,8 +40,8 @@
 # vendor or third_party.
 #
 # The same files are read for section links: an inline link or image
-# [text](file.md#anchor) or [text](#anchor), outside code, needs a heading
-# that gives that anchor by GitHub's rule. A fault prints
+# [text](file.md#anchor) or [text](#anchor), outside code and HTML comments,
+# needs a # or Setext heading that gives that anchor by GitHub's rule. A fault prints
 # "<file>:<line> no heading for #<anchor> in <target>". A link with a
 # scheme, into the submodule, into a skipped outer submodule or exclude,
 # out of root, or to a missing file, a directory or a file that is not .md
