@@ -30,6 +30,11 @@
  * any other keyboard event. While one waits no event leaves the FIFO and
  * the feed refuses.
  *
+ * The keymap is never ahead of the queue. A feed that sees no room or a
+ * waiting event refuses before the tap and the keymap. A fed key event
+ * the push refuses after that waits like a chip event, and the feed
+ * returns 0.
+ *
  * KBD_LOST_POLLS failed rounds in a row make the backend lost: the status
  * changes, then every held named key gets INPUT_LOST. While lost, with no
  * loss event waiting, it tries an attach every KBD_RETRY_MS. While absent it never touches the bus.
@@ -46,7 +51,9 @@ static uint32_t ikbd_guard_end;     /* chip events before this time are dropped 
 static unsigned ikbd_fails;
 static int ikbd_lamp_level;         /* the lock level the lamp shows */
 static int ikbd_guarding;           /* 1 from an attach to the round that empties the FIFO */
-#define IKBD_PEND_REFUSED_KEYS  1u  /* a round stops at the first refused key event */
+/* One refused key event at most: a round stops at it and reads no more
+ * while one waits, and a feed keeps one only with the list empty. */
+#define IKBD_PEND_REFUSED_KEYS  1u
 #define IKBD_PEND_MAX   (KBD_MAP_LOST_MAX + IKBD_PEND_REFUSED_KEYS)
 static input_event_t ikbd_pend[IKBD_PEND_MAX];  /* events the queue refused, in order */
 static unsigned ikbd_pend_head, ikbd_pend_n;
@@ -253,6 +260,8 @@ int input_kbd_start(const kbd_board_t *board, uint32_t delay_ms, uint32_t rate_m
 
 int input_kbd_feed(unsigned key, int down)
 {
+    int r;
+
     if (!ikbd_started) {
         return INPUT_ERR_STATE;
     }
@@ -266,7 +275,8 @@ int input_kbd_feed(unsigned key, int down)
     if (ikbd_tap) {
         ikbd_tap(key, down);
     }
-    return ikbd_deliver(key, down, 0);
+    r = ikbd_deliver(key, down, 1);
+    return r < 0 ? 0 : r;   /* a refused event waits: it is not lost */
 }
 
 void input_kbd_set_tap(void (*fn)(unsigned key, int down))

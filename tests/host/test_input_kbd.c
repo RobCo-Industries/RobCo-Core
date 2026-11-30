@@ -973,3 +973,51 @@ TEST(order_holds_across_refusals)
     check_ev(2, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_RELEASE);
     check_ev(3, INPUT_EV_CHAR, 'a', 0);
 }
+
+TEST(a_fed_press_refused_after_the_room_check_goes_out_once)
+{
+    reset();
+    CHECK_EQ(start(0), 0);
+    settle();
+    refuse_pushes = 1;
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 1), 0);
+    CHECK_EQ(nlog, 0u);
+    /* A retry sends the kept press, and the held key makes no second one. */
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 1), 0);
+    CHECK_EQ(nlog, 1u);
+    check_ev(0, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_PRESS);
+    steps(3);
+    CHECK_EQ(nlog, 1u);
+}
+
+TEST(a_fed_release_follows_its_refused_press)
+{
+    reset();
+    CHECK_EQ(start(0), 0);
+    settle();
+    refuse_pushes = 1;
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 1), 0);
+    CHECK_EQ(nlog, 0u);
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 0), 0);
+    CHECK_EQ(nlog, 2u);
+    check_ev(0, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_PRESS);
+    check_ev(1, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_RELEASE);
+}
+
+TEST(a_feed_refused_beforehand_changes_nothing)
+{
+    reset();
+    CHECK_EQ(start(0), 0);
+    settle();
+    input_kbd_set_tap(tap);
+    no_room = 1;
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 1), INPUT_ERR_FULL);
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 0), INPUT_ERR_FULL);
+    CHECK_EQ(ntap, 0u);
+    no_room = 0;
+    CHECK_EQ(nlog, 0u);
+    CHECK_EQ(input_kbd_feed(KEY_BACK, 1), 0);
+    CHECK_EQ(nlog, 1u);
+    check_ev(0, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_PRESS);
+    input_kbd_set_tap(NULL);
+}
