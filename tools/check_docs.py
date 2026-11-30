@@ -29,8 +29,12 @@ stderr. Exits 0 with no fault, 1 with one, 2 when a file cannot be read.
 Limits of the anchor check, in both modes. It reads # headings and Setext
 headings, also inside block quotes. It skips fenced and indented code, code
 spans and HTML comments. It does not check links on indented lines inside a
-list. It follows symlinks before its exclusions. It is not a full Markdown
-parser: where a construct is unclear, it accepts the link.
+list. A heading right after a list marker counts. Front matter is not
+scanned for links. The .md test uses the target after symlinks. A code
+block inside a list item can still give a heading, so a link to it passes
+though GitHub shows no such heading. It follows symlinks before its
+exclusions. It is not a full Markdown parser: where a construct is unclear,
+it accepts the link.
 """
 
 import argparse
@@ -75,6 +79,7 @@ RULE = re.compile(r"^ {0,3}([-*_])( *\1){2,} *$")
 LIST_ITEM = re.compile(r"^ {0,3}([-*+]|\d{1,9}[.)])(\s|$)")
 INDENTED = re.compile(r"^( {0,3}\t| {4})")
 QUOTE = re.compile(r"^ {0,3}> ?")
+LIST_MARK = re.compile(r"^ {0,3}([-*+]|\d{1,9}[.)])[ \t]+")
 C_KEYWORDS = {"return", "if", "while", "for", "switch", "else", "case", "sizeof",
               "do", "typedef", "struct", "enum", "union", "_Static_assert",
               "asm", "__asm__", "volatile"}
@@ -220,6 +225,17 @@ def unquote_block(line):
         depth += 1
 
 
+def list_heading(line):
+    """The heading match of a heading after one list marker, or None.
+
+    Quote marks may follow the marker, as in "- > ## Title".
+    """
+    m = LIST_MARK.match(line)
+    if not m:
+        return None
+    return HEADING.match(unquote_block(line[m.end():])[1])
+
+
 def slugify(heading):
     """GitHub's anchor for a heading text."""
     text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", heading)  # links keep their text
@@ -270,7 +286,7 @@ def headings(text):
         if not line.strip():
             para, plain = [], False
             continue
-        m = HEADING.match(line)
+        m = HEADING.match(line) or list_heading(line)
         if m:
             out.append(m.group(2))
             para, plain = [], False
@@ -337,8 +353,9 @@ def check_anchors(root, files, skip):
         path = os.path.join(root, rel)
         with open(path, encoding="utf-8", errors="replace") as f:
             text = f.read()
+        skip_to = front_matter_end(text.splitlines())
         for n, line, kind in block_lines(text):
-            if kind != "text":
+            if kind != "text" or n <= skip_to:
                 continue
             for m in LINK.finditer(strip_inline_code(line)):
                 target = m.group(1)
@@ -361,7 +378,7 @@ def check_anchors(root, files, skip):
                     continue
                 if any(real == s or real.startswith(s + "/") for s in real_skip):
                     continue
-                if not dest.endswith(".md") or not os.path.isfile(dest):
+                if not os.path.realpath(dest).endswith(".md") or not os.path.isfile(dest):
                     continue
                 if not has_heading(dest, anchor, cache):
                     errors.append(f"{rel}:{n} no heading for #{anchor} in {dest_rel}")
@@ -376,8 +393,9 @@ def check_links(root, files):
         path = os.path.join(root, rel)
         with open(path, encoding="utf-8") as f:
             text = f.read()
+        skip_to = front_matter_end(text.splitlines())
         for n, line, kind in block_lines(text):
-            if kind != "text":
+            if kind != "text" or n <= skip_to:
                 continue
             for m in LINK.finditer(strip_inline_code(line)):
                 target = m.group(1)
@@ -392,7 +410,8 @@ def check_links(root, files):
                 if not os.path.exists(dest):
                     errors.append(f"{rel}:{n}: broken link {target}")
                     continue
-                if anchor and dest.endswith(".md") and os.path.isfile(dest):
+                if (anchor and os.path.realpath(dest).endswith(".md")
+                        and os.path.isfile(dest)):
                     if not has_heading(dest, anchor, cache):
                         errors.append(f"{rel}:{n}: no heading for #{anchor} in "
                                       f"{os.path.relpath(dest, root)}")

@@ -272,3 +272,37 @@ def test_list_continuation_with_a_valid_link_passes(tmp_path):
 def test_list_continuation_with_a_missing_anchor_is_accepted(tmp_path):
     links = "# Links\n\n- item\n\n    more, see [x](#gone)\n- next\n    [y](#gone)\n"
     assert anchor_faults(tmp_path, {"links.md": links}) == []
+
+
+def test_heading_in_a_list_item_gives_an_anchor(tmp_path):
+    assert check_docs.anchors("- ## Setup\n") == {"setup"}
+    assert check_docs.anchors("1. ## Build\n") == {"build"}
+    assert check_docs.anchors("> - ## Quoted\n\n- > ## Listed\n") == {"quoted", "listed"}
+    links = "[a](doc.md#setup)\n"
+    assert anchor_faults(tmp_path, {"doc.md": "- ## Setup\n", "links.md": links}) == []
+
+
+def test_link_in_front_matter_is_not_checked(tmp_path):
+    links = '---\nlink: "[x](#gone)"\n---\n\n# Links\n'
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+    root = make_tree(tmp_path / "full", files={"links.md": links})
+    assert check_docs.check_links(root, ["links.md"]) == []
+
+
+def test_markdown_test_uses_the_resolved_target(tmp_path):
+    files = {"plain.txt": "no headings\n", "actual.md": "# Real\n",
+             "links.md": "[a](alias.md#x)\n[b](noext#gone)\n"}
+    root = make_tree(tmp_path, files=files)
+    os.symlink("plain.txt", os.path.join(root, "alias.md"))
+    os.symlink("actual.md", os.path.join(root, "noext"))
+    assert check_docs.check_anchors(root, ["links.md"], []) == [
+        "links.md:2 no heading for #gone in noext"]
+    assert check_docs.check_links(root, ["links.md"]) == [
+        "links.md:2: no heading for #gone in noext"]
+
+
+def test_known_limit_code_in_a_list_item_gives_a_heading(tmp_path):
+    # GitHub renders no heading here; the check accepts the link.
+    doc = "- item\n\n        # Fake\n"
+    assert "fake" in check_docs.anchors(doc)
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": "[a](doc.md#fake)\n"}) == []
