@@ -1,6 +1,6 @@
 # API reference
 
-This page and the topic files under [api/](./api/) list every public function, type and constant in `include/robco/`. This page holds the conventions, boot, board, the core drivers, the screen, images, boot info and faults. The topic files hold memory, storage, the holotape slot, input, audio, the buses, the SPI display and the watchdog.
+This page and the topic files under [api/](./api/) list every public function, type and constant in `include/robco/`. This page holds the conventions, boot, board, the core drivers, the screen, images, boot info and faults. The topic files hold memory, storage, the holotape slot, input, audio, the buses, the SPI display, the GPIO expanders, the keypad scanner and the watchdog.
 
 Each function signature is copied from its header. `tools/check_docs.py` fails the build when a header declares a function that neither this page nor a topic file lists, or when one of them lists a function that no header declares.
 
@@ -15,6 +15,7 @@ Each function signature is copied from its header. `tools/check_docs.py` fails t
 | [SPI display](./api/display.md) | `tft.h` |
 | [User mode](./api/umode.md) | `umode.h` |
 | [GPIO expanders](./api/gpiox.md) | `gpiox.h` |
+| [Keypad scanner](./api/kbd.md) | `kbd.h` |
 | [Watchdog](./api/watchdog.md) | `wdog.h` |
 
 ## Contents
@@ -56,6 +57,7 @@ Each function signature is copied from its header. `tools/check_docs.py` fails t
 | `tft.h` | [TFT panel](./api/display.md#tft-panel-tfth) |
 | `umode.h` | [User-mode tasks](./api/umode.md#user-mode-tasks-umodeh) |
 | `gpiox.h` | [PCA9554 expanders](./api/gpiox.md#pca9554-expanders-gpioxh) |
+| `kbd.h` | [TCA8418 keypad scanner](./api/kbd.md#tca8418-keypad-scanner-kbdh) |
 | `crc32.h` | [CRC-32](#crc-32-crc32h) |
 | `rimg.h` | [Image header](#image-header-rimgh) |
 | `bootinfo.h` | [Boot info block](#boot-info-block-bootinfoh) |
