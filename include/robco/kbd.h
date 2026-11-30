@@ -222,4 +222,61 @@ extern const kbd_board_t kbd_terminal;
 /* The legend of a key, or NULL outside 1 to 80 and for a position with no key. */
 const char *kbd_terminal_legend(unsigned key);
 
+/* ---- The input backend, src/drv/input_kbd.c ---- */
+
+/*
+ * Reads the chip from input_poll() and input_wait() in main context and
+ * pushes the keymap's events with the source INPUT_SRC_KEYBOARD. Takes
+ * one poller slot and no tick slot: it makes its repeats in its poller.
+ */
+
+#define KBD_POLL_MS         10u     /* time between two reads of the chip */
+#define KBD_GUARD_MS        100u    /* after each attach, every chip event is dropped */
+#define KBD_LOST_POLLS      5u      /* failed polls in a row before INPUT_KBD_LOST */
+#define KBD_RETRY_MS        1000u   /* time between two attach tries while lost */
+
+enum {
+    INPUT_KBD_OFF = 0,      /* input_kbd_start() not called, or it refused */
+    INPUT_KBD_ACTIVE,
+    INPUT_KBD_LOST,         /* the chip stopped answering, the backend tries again */
+    INPUT_KBD_ABSENT,       /* the chip did not answer at the start */
+};
+
+/*
+ * Starts the backend on `board` with the keymap's delay, rate and flags,
+ * 0 or KBD_REPEAT_CHARS. Call i2c_init() first. Main context. Returns 0
+ * (active), INPUT_ERR_ARG for a NULL board or layout or a matrix
+ * kbd_plan_attach() refuses, INPUT_ERR_STATE after a start that returned
+ * 0 or INPUT_ERR_NO_CHIP, INPUT_ERR_SPACE when no poller slot is free, or
+ * INPUT_ERR_NO_CHIP when kbd_attach() fails: the status is then absent,
+ * the backend never touches the bus again, and input_kbd_feed() still
+ * types through the layout. Sets the function of input_script_set_kbd().
+ */
+int input_kbd_start(const kbd_board_t *board, uint32_t delay_ms, uint32_t rate_ms, unsigned flags);
+
+/* INPUT_KBD_OFF, _ACTIVE, _LOST or _ABSENT. */
+int input_kbd_status(void);
+
+/* "off", "active", "lost", "absent", or "unknown" for another value. */
+const char *input_kbd_status_name(int status);
+
+/* The result of the last kbd_attach(), 0 before a start. */
+int input_kbd_attach_rc(void);
+
+/* 1 while the lock is on, else 0. */
+int input_kbd_lock(void);
+
+/*
+ * Key 1 to KBD_KEYS going down (1) or up (0), as a chip event after the
+ * guard: the tap, the keymap, the push. Returns 0, also when the key makes
+ * no event, INPUT_ERR_STATE before a start, INPUT_ERR_ARG for another key,
+ * or INPUT_ERR_FULL when the queue has no room: the keymap is not touched
+ * then. Main context.
+ */
+int input_kbd_feed(unsigned key, int down);
+
+/* A function that gets every chip event and every fed key before the
+ * guard and the keymap. NULL removes it. */
+void input_kbd_set_tap(void (*fn)(unsigned key, int down));
+
 #endif

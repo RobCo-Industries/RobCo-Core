@@ -1,0 +1,231 @@
+#include <stddef.h>
+#include <stdint.h>
+
+#include <robco/input.h>
+#include <robco/kbd.h>
+#include <robco/timer.h>
+
+/*
+ * A key matrix keyboard on a TCA8418, read from input_poll() once every
+ * KBD_POLL_MS, through the keymap engine. Events carry INPUT_SRC_KEYBOARD.
+ *
+ * A round reads INT_STAT. On an overflow every held named key gets
+ * INPUT_LOST first. On a key or overflow flag it reads up to KBD_FIFO
+ * events, asking input_room(1) before each one, so a full queue leaves
+ * events in the chip. Then it clears the flags it read. After a round the
+ * lamp follows the lock. The repeat runs on every call, in every status
+ * but off, and its event is dropped when the queue has no room.
+ *
+ * The guard: for KBD_GUARD_MS after each attach, every chip event is
+ * read and dropped before the keymap sees it. A key held across the start
+ * of a later image never types, and its release matches no press.
+ *
+ * KBD_LOST_POLLS failed rounds in a row make the backend lost: the status
+ * changes, then every held named key gets INPUT_LOST. While lost it tries
+ * an attach every KBD_RETRY_MS. While absent it never touches the bus.
+ * input_kbd_feed() types through the same path in every started status.
+ */
+
+static kbd_map_t ikbd_map;
+static const kbd_board_t *ikbd_board;
+static int ikbd_status = INPUT_KBD_OFF;
+static int ikbd_started;
+static int ikbd_attach_result;
+static uint32_t ikbd_last_ms;       /* the last round, or the last attach try */
+static uint32_t ikbd_guard_end;     /* chip events before this time are dropped */
+static unsigned ikbd_fails;
+static int ikbd_lamp_level;         /* the lock level the lamp shows */
+static void (*ikbd_tap)(unsigned key, int down);
+
+static void ikbd_push(input_event_t *e)
+{
+    e->source = INPUT_SRC_KEYBOARD;
+    input_push(e);
+}
+
+/* The tap, the keymap, the push. */
+static void ikbd_deliver(unsigned key, int down)
+{
+    input_event_t e;
+
+    if (kbd_map_key(&ikbd_map, key, down, timer_now_ms(), &e)) {
+        ikbd_push(&e);
+    }
+}
+
+static void ikbd_release_all(void)
+{
+    input_event_t lost[KBD_MAP_LOST_MAX];
+    unsigned n = kbd_map_release_all(&ikbd_map, lost);
+    unsigned i;
+
+    for (i = 0; i < n; i++) {
+        ikbd_push(&lost[i]);
+    }
+}
+
+static int ikbd_attach(void)
+{
+    ikbd_attach_result = kbd_attach(ikbd_board->rows, ikbd_board->cols, ikbd_board->lamp_col);
+    if (ikbd_attach_result < 0) {
+        return ikbd_attach_result;
+    }
+    ikbd_guard_end = timer_now_ms() + KBD_GUARD_MS;
+    ikbd_fails = 0;
+    ikbd_lamp_level = 0;    /* the attach leaves the lamp off */
+    return 0;
+}
+
+/* One round of reads. Returns 0, or a negative value when a transfer failed. */
+static int ikbd_round(uint32_t now)
+{
+    uint8_t flags;
+    unsigned i, key;
+    int down, r;
+
+    if (kbd_status(&flags) < 0) {
+        return -1;
+    }
+    if (flags & KBD_INT_OVR_FLOW) {
+        ikbd_release_all();
+    }
+    if (flags & (KBD_INT_K | KBD_INT_OVR_FLOW)) {
+        for (i = 0; i < KBD_FIFO; i++) {
+            int guard = (int32_t)(now - ikbd_guard_end) < 0;
+
+            if (!guard && !input_room(1)) {
+                break;
+            }
+            r = kbd_next(&key, &down);
+            if (r < 0) {
+                return -1;
+            }
+            if (r == 0) {
+                break;
+            }
+            if (ikbd_tap) {
+                ikbd_tap(key, down);
+            }
+            if (!guard) {
+                ikbd_deliver(key, down);
+            }
+        }
+    }
+    if (flags != 0 && kbd_clear(flags) < 0) {
+        return -1;
+    }
+    if (ikbd_board->lamp_col != KBD_NO_LAMP && kbd_map_lock(&ikbd_map) != ikbd_lamp_level) {
+        if (kbd_lamp(kbd_map_lock(&ikbd_map)) < 0) {
+            return -1;
+        }
+        ikbd_lamp_level = kbd_map_lock(&ikbd_map);
+    }
+    return 0;
+}
+
+static void ikbd_poll(void)
+{
+    uint32_t now = timer_now_ms();
+    input_event_t e;
+
+    if (!ikbd_started) {
+        return;
+    }
+    if (ikbd_status == INPUT_KBD_ACTIVE && now - ikbd_last_ms >= KBD_POLL_MS) {
+        ikbd_last_ms = now;
+        if (ikbd_round(now) < 0) {
+            if (++ikbd_fails >= KBD_LOST_POLLS) {
+                ikbd_status = INPUT_KBD_LOST;
+                ikbd_release_all();
+            }
+        } else {
+            ikbd_fails = 0;
+        }
+    } else if (ikbd_status == INPUT_KBD_LOST && now - ikbd_last_ms >= KBD_RETRY_MS) {
+        ikbd_last_ms = now;
+        if (ikbd_attach() == 0) {
+            ikbd_status = INPUT_KBD_ACTIVE;
+        }
+    }
+    if (kbd_map_tick(&ikbd_map, now, &e) && input_room(1)) {
+        ikbd_push(&e);
+    }
+}
+
+int input_kbd_start(const kbd_board_t *board, uint32_t delay_ms, uint32_t rate_ms, unsigned flags)
+{
+    kbd_plan_t plan;
+
+    if (ikbd_started) {
+        return INPUT_ERR_STATE;
+    }
+    if (board == NULL || board->layout == NULL ||
+        kbd_plan_attach(board->rows, board->cols, board->lamp_col, &plan) < 0) {
+        return INPUT_ERR_ARG;
+    }
+    if (input_add_poller(ikbd_poll) != 0) {
+        ikbd_status = INPUT_KBD_OFF;
+        return INPUT_ERR_SPACE;
+    }
+    ikbd_board = board;
+    kbd_map_init(&ikbd_map, board->layout, delay_ms, rate_ms, flags & KBD_REPEAT_CHARS);
+    ikbd_started = 1;
+    input_script_set_kbd(input_kbd_feed);
+    ikbd_last_ms = timer_now_ms();
+    if (ikbd_attach() < 0) {
+        ikbd_status = INPUT_KBD_ABSENT;
+        return INPUT_ERR_NO_CHIP;
+    }
+    ikbd_status = INPUT_KBD_ACTIVE;
+    return 0;
+}
+
+int input_kbd_feed(unsigned key, int down)
+{
+    if (!ikbd_started) {
+        return INPUT_ERR_STATE;
+    }
+    if (key < 1 || key > KBD_KEYS) {
+        return INPUT_ERR_ARG;
+    }
+    if (!input_room(1)) {
+        return INPUT_ERR_FULL;
+    }
+    down = down ? 1 : 0;
+    if (ikbd_tap) {
+        ikbd_tap(key, down);
+    }
+    ikbd_deliver(key, down);
+    return 0;
+}
+
+void input_kbd_set_tap(void (*fn)(unsigned key, int down))
+{
+    ikbd_tap = fn;
+}
+
+int input_kbd_status(void)
+{
+    return ikbd_status;
+}
+
+const char *input_kbd_status_name(int status)
+{
+    switch (status) {
+    case INPUT_KBD_OFF:    return "off";
+    case INPUT_KBD_ACTIVE: return "active";
+    case INPUT_KBD_LOST:   return "lost";
+    case INPUT_KBD_ABSENT: return "absent";
+    default:               return "unknown";
+    }
+}
+
+int input_kbd_attach_rc(void)
+{
+    return ikbd_attach_result;
+}
+
+int input_kbd_lock(void)
+{
+    return ikbd_started ? kbd_map_lock(&ikbd_map) : 0;
+}

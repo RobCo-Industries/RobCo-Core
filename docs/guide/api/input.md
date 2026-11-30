@@ -19,6 +19,7 @@ This page covers the input event queue with its GPIO, console and script backend
 | Console backend | `src/drv/input_serial.c` | PL011 |
 | Script backend | `src/drv/input_script.c` | Mini UART |
 | Expander backend | `src/drv/input_gpiox.c` | PCA9554 through `gpiox.h` |
+| Keyboard backend | `src/drv/input_kbd.c` | TCA8418 through `kbd.h`. See [Keypad scanner](./kbd.md#the-input-backend). |
 
 ### Events
 
@@ -39,7 +40,7 @@ typedef struct {
 | `INPUT_EV_CHAR` | `3` | A printable character, Tab or another control code | `0` |
 | `INPUT_EV_SWITCH` | `4` | Switch index | Position, `0` up |
 
-`INPUT_LOST` means the key is no longer held because its source was lost. No person let it go. The input core treats it as a release: the key goes up and its repeat stops. Only the expander backend pushes it. The serial and script backends never do.
+`INPUT_LOST` means the key is no longer held because its source was lost. No person let it go. The input core treats it as a release: the key goes up and its repeat stops. Only the expander and keyboard backends push it. The serial and script backends never do.
 
 The script backend pushes a SWITCH event with its `switch` command. A project pushes one with `input_push()`.
 
@@ -77,7 +78,7 @@ The script backend pushes a SWITCH event with its `switch` command. A project pu
 | `INPUT_ERR_SPACE` | `-5` | A fixed table or the tick callback slots are full |
 | `INPUT_ERR_STATE` | `-6` | Wrong call order, or already started |
 | `INPUT_ERR_NO_UART` | `-7` | The UART the backend reads is not initialised |
-| `INPUT_ERR_NO_CHIP` | `-8` | The expander is not attached or did not answer |
+| `INPUT_ERR_NO_CHIP` | `-8` | The expander or the keypad scanner is not attached or did not answer |
 
 ### Init order
 
@@ -93,6 +94,7 @@ The script backend pushes a SWITCH event with its `switch` command. A project pu
 | 8 | `input_serial_start(mode)` | Step 1 |
 | 9 | `input_script_start()` | Step 2 |
 | 10 | `i2c_init()`, `gpiox_attach()`, `input_gpiox_add_switch()`, `input_gpiox_add_button()`, `input_gpiox_start(chip, period_ms, debounce_ms)` | Step 4. Only for the expander backend. |
+| 11 | `i2c_init()`, `input_kbd_start(board, delay_ms, rate_ms, flags)` | Step 4. Only for the keyboard backend. |
 
 The GPIO backend, auto-repeat and the console backend in tick mode each take one of the `TICK_MAX_CALLBACKS` (4) tick callback slots. All three together leave one slot for the project.
 
@@ -114,7 +116,7 @@ Copies the event into the queue and stamps `t_ms` with `timer_now_ms()`. For a K
 int input_poll(input_event_t *ev);
 ```
 
-Runs the main-loop backends (the console backend in `INPUT_SERIAL_MAIN` mode and the script backend), then takes the oldest event. Returns `1` with the event in `*ev`, or `0`. Never blocks. Main context only. A nested call from inside a poller skips the pollers.
+Runs the main-loop backends (the console backend in `INPUT_SERIAL_MAIN` mode, the script, expander and keyboard backends), then takes the oldest event. Returns `1` with the event in `*ev`, or `0`. Never blocks. Main context only. A nested call from inside a poller skips the pollers.
 
 ```c
 #define INPUT_WAIT_FOREVER  0xffffffffu

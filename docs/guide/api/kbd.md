@@ -92,6 +92,8 @@ The data sheet draws a register read with a repeated start. `i2c.h` has none, so
 
 QEMU has no model of the chip. The host test `tests/host/test_kbd.c` runs the driver on a model of the chip, `tests/host/tca8418_model.h`, written from the data sheet. The driver is tested against that model only and never ran on hardware.
 
+A QEMU test types through the script line `kbd <key> <1|0>` instead. The input backend below sets that line up at its start, also when the chip is absent, so a key number goes through the real layout and the keymap. See [the input backend](#the-input-backend).
+
 ## Keymap
 
 The keymap engine in `src/lib/kbd_map.c` turns key numbers going down and up into input events: characters and named keys. It handles Shift, Ctrl, a layer key, a lock and key repeat. It is pure code. It calls no driver and reads no clock: the caller passes the time.
@@ -241,3 +243,77 @@ The table lists what each key sends plain, with Shift, with Ctrl and with the la
 - The layout and the legends are two separate objects. An image that never names `kbd_terminal_legend()` does not carry the legends.
 
 The host test `tests/host/test_kbd_terminal.c` drives the engine over this table. It checks that the keys reach all 95 printable characters and every named key above, and it pins the legend of each key number. The tool test `tests/tools/test_kbd_terminal_table.py` checks that the source keeps one line per key.
+
+## The input backend
+
+`src/drv/input_kbd.c` joins the driver and the keymap to the input queue. It reads the chip from a poller of `input_poll()` and `input_wait()` in main context, runs each key through the keymap engine and pushes the events with the source `INPUT_SRC_KEYBOARD`. It takes one poller slot and no tick slot: it makes its repeats in its poller. It does not use the library debouncer, because the chip debounces its matrix itself. Nothing here ran on hardware.
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `KBD_POLL_MS` | `10` | Time between two reads of the chip |
+| `KBD_GUARD_MS` | `100` | After each attach, every chip event is dropped for this long |
+| `KBD_LOST_POLLS` | `5` | Failed polls in a row before the backend is lost |
+| `KBD_RETRY_MS` | `1000` | Time between two attach tries while lost |
+
+| Status | Name | Meaning |
+|---|---|---|
+| `INPUT_KBD_OFF` | `off` | Not started, or the start refused |
+| `INPUT_KBD_ACTIVE` | `active` | Events flow |
+| `INPUT_KBD_LOST` | `lost` | The chip stopped answering. The backend tries again. |
+| `INPUT_KBD_ABSENT` | `absent` | The chip did not answer at the start |
+
+```c
+int input_kbd_start(const kbd_board_t *board, uint32_t delay_ms, uint32_t rate_ms, unsigned flags);
+```
+
+Starts the backend on `board`, with the keymap's delay, rate and flags. `flags` is 0 or `KBD_REPEAT_CHARS`: with 0, named keys repeat and characters do not. Call `i2c_init()` first. Main context. The checks run in this order:
+
+| Case | Result |
+|---|---|
+| A NULL board, a NULL layout, or rows, columns and lamp that `kbd_plan_attach()` refuses | `INPUT_ERR_ARG`. Nothing starts and no transfer is made. |
+| A call after a start that returned 0 or `INPUT_ERR_NO_CHIP` | `INPUT_ERR_STATE` |
+| No poller slot | `INPUT_ERR_SPACE`. The status stays `off` and no transfer is made. |
+| `kbd_attach()` returns 0 | 0. The status is `active`. |
+| `kbd_attach()` fails | `INPUT_ERR_NO_CHIP`. The status is `absent`. The backend never touches the bus again. |
+
+In the last two cases the backend is started: the keymap runs, the poller is registered and the script line `kbd` gets `input_kbd_feed()` through `input_script_set_kbd()`. So with no chip a script line still types through the layout, and a held key still repeats. An absent chip costs the transfers of one failed attach, which is one when nothing acknowledges. The start never waits and never retries.
+
+```c
+int input_kbd_status(void);
+const char *input_kbd_status_name(int status);
+int input_kbd_attach_rc(void);
+int input_kbd_lock(void);
+```
+
+`input_kbd_status_name()` returns `"unknown"` for any other value. `input_kbd_attach_rc()` returns the result of the last `kbd_attach()`, 0 before a start. `input_kbd_lock()` returns 1 while the lock is on, 0 otherwise and before a start.
+
+```c
+int input_kbd_feed(unsigned key, int down);
+void input_kbd_set_tap(void (*fn)(unsigned key, int down));
+```
+
+`input_kbd_feed()` feeds key 1 to 80 going down (1) or up (0) into the path of a chip event after the guard: the tap, the keymap, the push. It works in every started status. It returns 0, also when the key makes no event, `INPUT_ERR_STATE` before a start, `INPUT_ERR_ARG` for another key, or `INPUT_ERR_FULL` when `input_room(1)` is 0. The keymap does not see the key then. Main context.
+
+`input_kbd_set_tap()` sets a function that gets every chip event and every fed key, as a key number and 1 or 0, before the guard and before the keymap. `NULL` removes it. A test screen uses it to show a modifier key, which sends no event.
+
+The rules of the poller:
+
+- While active it reads the chip when 10 ms or more passed since the last read. It makes one round of reads per call at most and does not catch up after a stall.
+- A round reads `INT_STAT`. With the overflow flag, every event of `kbd_map_release_all()` goes out first. With the key flag or the overflow flag, it reads up to 10 events. Then it clears the flags it read, so the false `KBD_INT_CAD` flag is cleared and changes nothing.
+- Each chip event goes to the tap, then through the guard, then to the keymap. An event the keymap makes is pushed.
+- Outside the guard the poller asks `input_room(1)` before each event. With no room it stops the round and leaves the rest in the chip.
+- After a round, when the lock differs from the level the lamp shows, one `kbd_lamp()` call. A board with no lamp makes none.
+- On every call, in every status but `off`, the keymap's repeat runs. Its event is pushed when `input_room(1)` allows, and dropped otherwise.
+- A round with a failed transfer is a failed poll. A round with none sets the count back to 0. After 5 failed polls in a row the status becomes `lost` first, then every held named key gets an `INPUT_LOST` event. No person let go.
+- While lost it calls `kbd_attach()` once a second. A success makes it active again, starts the guard again and writes the lamp from the lock at the next round. The lock keeps its state across a loss.
+- While absent it makes no transfer at all.
+
+### The guard
+
+Three stages of a boot chain may each start this backend in turn, on a chip the stage before left configured. A key held across that handoff must not type into the next stage. So for the first 100 ms after each attach, at the start and after a loss, the poller takes every chip event out of the chip and drops it, press or release. The keymap never sees it. A key that was down before the attach therefore never types, whether the chip reports it again or not, and its release later matches no press. `kbd_attach()` writes its whole plan and empties the FIFO, so events typed before the start are gone too. The backend keeps nothing from an earlier image. The cost: a press in the first 100 ms after an attach is lost.
+
+### Cost
+
+While nothing is pressed the backend reads one register every 10 ms from the main loop. On a dead bus each transfer can block for about 20 ms. The backend reads only inside `input_poll()` and `input_wait()`. While the main loop is away, the chip keeps 10 events, and an overflow releases what was held. `input_key_down()` does not see a keyboard key.
+
+The host test `tests/host/test_input_kbd.c` runs the backend and the driver on the chip model. `examples/kbd` boots it, and `tests/target/test_kbd.py` drives it in QEMU through the script line.
