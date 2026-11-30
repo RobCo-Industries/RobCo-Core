@@ -53,7 +53,10 @@
 # Limits of the anchor check: it reads # headings and Setext headings, also
 # inside block quotes. It skips fenced and indented code, code spans and HTML
 # comments, and links on indented lines inside a list. It follows symlinks
-# before its exclusions. It is not a full Markdown parser: where a construct
+# before its exclusions. A code block inside a list item can still give a
+# heading, so a link to it passes though GitHub shows no such heading. It
+# reads a heading right after a list marker and skips front matter. It is
+# not a full Markdown parser: where a construct
 # is unclear, it accepts the link.
 # Exits 0 when every link matches, 1 when one differs, an anchor has no
 # heading or the commit is unknown, 2 on bad usage.
