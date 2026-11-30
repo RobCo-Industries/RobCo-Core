@@ -25,6 +25,9 @@
 #define INPUT_SRC_SERIAL    1
 #define INPUT_SRC_SCRIPT    2
 #define INPUT_SRC_GPIOX     3   /* buttons and a switch on a port expander */
+#define INPUT_SRC_KEYBOARD  4   /* a key matrix keyboard, see kbd.h. The held-key state does not
+                               track it: input_key_down() never sees its keys and the
+                               library repeat never fires for them. */
 
 /* Logical key codes. 0 is no key. */
 #define INPUT_KEY_NONE      0

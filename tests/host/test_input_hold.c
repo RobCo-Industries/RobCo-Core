@@ -156,3 +156,14 @@ TEST(hold_lost_ends_hold)
     CHECK(!input_hold_down(&h, K));
     CHECK_EQ(h.rep_code, 0);
 }
+
+TEST(hold_ignores_the_keyboard_source)
+{
+    input_hold_t h;
+
+    CHECK_EQ(INPUT_SRC_KEYBOARD, 4);
+    input_hold_init(&h);
+    CHECK_EQ(ev(&h, INPUT_SRC_KEYBOARD, K, INPUT_PRESS), 0);
+    CHECK(!input_hold_down(&h, K));
+    CHECK_EQ(h.rep_code, 0);
+}

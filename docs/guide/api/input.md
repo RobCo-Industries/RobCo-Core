@@ -55,6 +55,7 @@ The script backend pushes a SWITCH event with its `switch` command. A project pu
 | `INPUT_SRC_SERIAL` | `1` |
 | `INPUT_SRC_SCRIPT` | `2` |
 | `INPUT_SRC_GPIOX` | `3` |
+| `INPUT_SRC_KEYBOARD` | `4` |
 
 | Key | Value | | Key | Value |
 |---|---|---|---|---|
@@ -505,7 +506,7 @@ int input_hold_update(input_hold_t *h, const input_event_t *ev);
 int input_hold_down(const input_hold_t *h, unsigned code);
 ```
 
-The held-key state behind `input_key_down()` and auto-repeat. It keeps one bit per key code below 32 for each of the sources 0 to 3 (`INPUT_HOLD_SOURCES`). `input_hold_init()` clears the held keys and the repeat key. `input_hold_update()` applies a KEY event and ignores other events, codes above 31 and sources above 3. A press marks the key held by its source, makes it the repeat key and returns `1`, so the caller restarts the repeat delay. A release or `INPUT_LOST` clears only that source's hold and returns `0`. If another source still holds the repeat key, the repeat goes on from that source. A release from a source that did not hold the key changes nothing. `input_hold_down()` returns non-zero while any source holds `code`. No locking: `src/drv/input.c` masks IRQs around it.
+The held-key state behind `input_key_down()` and auto-repeat. It keeps one bit per key code below 32 for each of the sources 0 to 3 (`INPUT_HOLD_SOURCES`). `input_hold_init()` clears the held keys and the repeat key. `input_hold_update()` applies a KEY event and ignores other events, codes above 31 and sources above 3. A press marks the key held by its source, makes it the repeat key and returns `1`, so the caller restarts the repeat delay. A release or `INPUT_LOST` clears only that source's hold and returns `0`. If another source still holds the repeat key, the repeat goes on from that source. A release from a source that did not hold the key changes nothing. `input_hold_down()` returns non-zero while any source holds `code`. The keyboard source, `INPUT_SRC_KEYBOARD`, is not in this state, so `input_key_down()` never sees a keyboard key and the library repeat never fires for one. No locking: `src/drv/input.c` masks IRQs around it.
 
 ```c
 void input_line_init(input_line_t *l);
