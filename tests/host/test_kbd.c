@@ -103,7 +103,15 @@ TEST(attach_writes_the_plan_and_nothing_else)
     CHECK_EQ(model.regs[0x20], 0);
     CHECK_EQ(model.regs[0x21], 0);
     CHECK_EQ(model.regs[0x22], 0);
+    CHECK_EQ(model.regs[0x29], 0);
+    CHECK_EQ(model.regs[0x2a], 0);
+    CHECK_EQ(model.regs[0x2b], 0);
+    CHECK_EQ(model.regs[0x2c], 0);
+    CHECK_EQ(model.regs[0x2d], 0);
+    CHECK_EQ(model.regs[0x2e], 0);
     CHECK_EQ(model.regs[0x19], 0x02);
+    CHECK_EQ(model.regs[0x23], 0);
+    CHECK_EQ(model.regs[0x24], 0);
     CHECK_EQ(model.regs[0x25], 0x02);
     CHECK(kbd_present());
 }
@@ -116,7 +124,7 @@ TEST(attach_survives_a_bus_error_at_every_transfer)
     reset();
     CHECK_EQ(attach(), 0);
     n = model.xfers;
-    CHECK_EQ(n, 21);
+    CHECK_EQ(n, 37);
     for (i = 1; i <= n; i++) {
         reset();
         model.fail_at = i;
@@ -276,6 +284,64 @@ TEST(calls_while_detached_touch_no_bus)
     model_clear_log();
     CHECK_EQ(kbd_status(&f), KBD_ERR_DETACHED);
     CHECK_EQ(model.xfers, 0);
+}
+
+/* Checks that `lamp` is the only driven pin, high, or that none is. */
+static void check_only_output(unsigned lamp)
+{
+    unsigned c;
+
+    CHECK_EQ(model.regs[0x23], 0);
+    for (c = 0; c < 10; c++) {
+        if (c == lamp) {
+            CHECK_EQ(model_lamp_pin(c), 1);
+        } else if (model_lamp_pin(c) != -1) {
+            RC_FAIL("column %u is still an output", c);
+        }
+    }
+}
+
+TEST(a_new_attach_without_a_lamp_lets_go_of_the_old_one)
+{
+    reset();
+    CHECK_EQ(kbd_attach(8, 5, 6), 0);
+    CHECK_EQ(kbd_lamp(1), 0);
+    CHECK_EQ(model_lamp_pin(6), 0);
+    CHECK_EQ(kbd_attach(8, 5, KBD_NO_LAMP), 0);
+    check_only_output(KBD_NO_LAMP);
+}
+
+TEST(a_new_attach_moves_the_lamp_to_another_register)
+{
+    reset();
+    CHECK_EQ(kbd_attach(8, 5, 6), 0);
+    CHECK_EQ(kbd_lamp(1), 0);
+    CHECK_EQ(kbd_attach(8, 5, 9), 0);
+    check_only_output(9);
+    CHECK_EQ(kbd_lamp(1), 0);
+    CHECK_EQ(kbd_attach(8, 5, 6), 0);
+    check_only_output(6);
+}
+
+TEST(attach_overwrites_what_an_earlier_stage_left)
+{
+    uint8_t r;
+
+    reset();
+    for (r = 0x17; r <= 0x19; r++) {
+        model.regs[r] = 0x00;           /* every output low */
+    }
+    for (r = 0x23; r <= 0x25; r++) {
+        model.regs[r] = 0xff;           /* every pin an output */
+    }
+    for (r = 0x29; r <= 0x2e; r++) {
+        model.regs[r] = 0xff;           /* no debounce, no pull-up */
+    }
+    CHECK_EQ(attach(), 0);
+    check_only_output(LAMP);
+    for (r = 0x29; r <= 0x2e; r++) {
+        CHECK_EQ(model.regs[r], 0);
+    }
 }
 
 static void second_attach(int rereport)

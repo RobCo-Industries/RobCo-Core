@@ -39,6 +39,12 @@
 #define KBD_REG_GPIO_DIR1   0x23u
 #define KBD_REG_GPIO_DIR2   0x24u
 #define KBD_REG_GPIO_DIR3   0x25u
+#define KBD_REG_DEBOUNCE_DIS1 0x29u
+#define KBD_REG_DEBOUNCE_DIS2 0x2au
+#define KBD_REG_DEBOUNCE_DIS3 0x2bu
+#define KBD_REG_GPIO_PULL1  0x2cu
+#define KBD_REG_GPIO_PULL2  0x2du
+#define KBD_REG_GPIO_PULL3  0x2eu
 
 /* Bits of CFG. Bit 7, auto-increment, stays 0. */
 #define KBD_CFG_KE_IEN       0x01u
@@ -73,7 +79,7 @@
 #define KBD_ERR_DETACHED    (-44)   /* kbd_attach() has not succeeded */
 
 /* Register writes to do, in order. */
-#define KBD_PLAN_MAX        9u
+#define KBD_PLAN_MAX        17u
 typedef struct {
     unsigned count;
     uint8_t reg[KBD_PLAN_MAX];
@@ -85,7 +91,10 @@ typedef struct {
 /*
  * Plan for kbd_attach(): ROW0 to ROW<rows-1> and COL0 to COL<cols-1> in
  * the matrix, and `lamp_col`, a column from `cols` to 9, as an output that
- * rests high, or KBD_NO_LAMP. 0 or KBD_ERR_ARG.
+ * rests high, or KBD_NO_LAMP. Turns debounce and pull-ups on for every pin
+ * and writes all three GPIO_DIR registers with full values: every pin but
+ * the lamp is an input, whatever the registers held before. The lamp's
+ * GPIO_DAT_OUT comes before the directions. 0 or KBD_ERR_ARG.
  */
 int kbd_plan_attach(unsigned rows, unsigned cols, unsigned lamp_col, kbd_plan_t *plan);
 

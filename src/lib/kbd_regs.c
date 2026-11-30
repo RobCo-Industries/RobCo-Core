@@ -25,10 +25,16 @@ static uint8_t span(unsigned first, unsigned n, unsigned base)
     return (uint8_t)m;
 }
 
-/* The GPIO_DAT_OUT register and bit of a column pin. */
+/* The GPIO_DAT_OUT and GPIO_DIR registers and bit of a column pin, or 0
+ * for each when `col` is above 9. */
 static void lamp_reg(unsigned col, uint8_t *dat, uint8_t *dir, uint8_t *bit)
 {
-    if (col < KBD_PINS_PER_REG) {
+    if (col >= KBD_COLS) {
+        /* No lamp: no register and no bit. */
+        *dat = 0;
+        *dir = 0;
+        *bit = 0;
+    } else if (col < KBD_PINS_PER_REG) {
         *dat = KBD_REG_GPIO_DAT_OUT2;
         *dir = KBD_REG_GPIO_DIR2;
         *bit = (uint8_t)(1u << col);
@@ -60,12 +66,23 @@ int kbd_plan_attach(unsigned rows, unsigned cols, unsigned lamp_col, kbd_plan_t 
     plan_add(plan, KBD_REG_GPI_EM1, 0);
     plan_add(plan, KBD_REG_GPI_EM2, 0);
     plan_add(plan, KBD_REG_GPI_EM3, 0);
+    /* Debounce on and pull-ups on for every pin, whatever was there. */
+    plan_add(plan, KBD_REG_DEBOUNCE_DIS1, 0);
+    plan_add(plan, KBD_REG_DEBOUNCE_DIS2, 0);
+    plan_add(plan, KBD_REG_DEBOUNCE_DIS3, 0);
+    plan_add(plan, KBD_REG_GPIO_PULL1, 0);
+    plan_add(plan, KBD_REG_GPIO_PULL2, 0);
+    plan_add(plan, KBD_REG_GPIO_PULL3, 0);
+    /* Full values: every pin but this lamp is an input, whatever an
+     * earlier attach or boot stage left. Level before direction, so the
+     * lamp never drives low by accident. */
+    lamp_reg(lamp_col, &dat, &dir, &bit);
     if (lamp_col != KBD_NO_LAMP) {
-        /* Level before direction: the pin never drives low by accident. */
-        lamp_reg(lamp_col, &dat, &dir, &bit);
         plan_add(plan, dat, bit);
-        plan_add(plan, dir, bit);
     }
+    plan_add(plan, KBD_REG_GPIO_DIR1, 0);
+    plan_add(plan, KBD_REG_GPIO_DIR2, dir == KBD_REG_GPIO_DIR2 ? bit : 0);
+    plan_add(plan, KBD_REG_GPIO_DIR3, dir == KBD_REG_GPIO_DIR3 ? bit : 0);
     return 0;
 }
 
