@@ -30,7 +30,10 @@ Limits of the anchor check, in both modes. It reads # headings and Setext
 headings, also inside block quotes. It skips fenced and indented code, code
 spans and HTML comments. It does not check links on indented lines inside a
 list. A heading right after a list marker counts. Front matter is not
-scanned for links. The .md test uses the target after symlinks. A code
+scanned for links. Front matter runs from a --- first line to --- or ...,
+holds a key: line, and has only blank, key:, list item, indented or #
+lines. Any other block is Markdown, and so is a block of # lines alone.
+A <!-- in a fence info string opens no comment. The .md test uses the target after symlinks. A code
 block inside a list item can still give a heading, so a link to it passes
 though GitHub shows no such heading. It follows symlinks before its
 exclusions. It is not a full Markdown parser: where a construct is unclear,
@@ -150,19 +153,20 @@ def cut_comments(line, in_comment):
 def rendered_lines(text):
     """Like prose_lines, with HTML comments cut out of the prose lines.
 
-    A fence opens only outside a comment. A line that held only a comment
-    comes out empty.
+    A fence opens only outside a comment. A fence opener is read before a
+    comment on its line, so a <!-- in its info string is text. A line that
+    held only a comment comes out empty.
     """
     fence = None
     in_comment = False
     for n, line in enumerate(text.splitlines(), 1):
-        if fence is None and (in_comment or "<!--" in line):
+        m = FENCE.match(line)
+        if fence is None and (in_comment or ("<!--" in line and not m)):
             was = in_comment
             cut, in_comment = cut_comments(line, in_comment)
             if was or in_comment or cut != line:
                 yield n, cut, False
                 continue
-        m = FENCE.match(line)
         if m:
             mark = m.group(1)
             if fence is None:
@@ -249,13 +253,30 @@ def slugify(heading):
     return "".join(out)
 
 
+YAML_KEY = re.compile(r"^[A-Za-z0-9_][\w .-]*:(\s|$)")
+YAML_ITEM = re.compile(r"^\s*-(\s|$)")
+
+
 def front_matter_end(lines):
-    """Index of the first line after a --- front matter block, or 0."""
+    """Index of the first line after a --- front matter block, or 0.
+
+    The block starts at the first line and ends at --- or .... It counts
+    only when it holds a key: line and every other line is blank, a key:
+    line, a list item, an indented line or a # comment. Otherwise it is
+    Markdown, so a block of # lines alone is Markdown.
+    """
     if not lines or lines[0].strip() != "---":
         return 0
+    has_key = False
     for i in range(1, len(lines)):
-        if lines[i].strip() in ("---", "..."):
-            return i + 1
+        line = lines[i]
+        if line.strip() in ("---", "..."):
+            return i + 1 if has_key else 0
+        if YAML_KEY.match(line):
+            has_key = True
+        elif not (not line.strip() or line[0] in " \t" or YAML_ITEM.match(line)
+                  or line.startswith("#")):
+            return 0
     return 0
 
 

@@ -306,3 +306,36 @@ def test_known_limit_code_in_a_list_item_gives_a_heading(tmp_path):
     doc = "- item\n\n        # Fake\n"
     assert "fake" in check_docs.anchors(doc)
     assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": "[a](doc.md#fake)\n"}) == []
+
+
+def test_comment_marker_in_a_fence_info_string_opens_no_comment(tmp_path):
+    doc = "~~~text <!-- note\ncode\n~~~\n\n# After\n"
+    assert check_docs.anchors(doc) == {"after"}
+    links = "[a](doc.md#after)\n"
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": links}) == []
+
+
+def test_comment_after_a_closed_fence_is_still_honoured(tmp_path):
+    doc = "```\ncode\n```\n<!--\n# Hidden\n-->\n# Shown\n"
+    assert check_docs.anchors(doc) == {"shown"}
+
+
+def test_rules_around_markdown_are_not_front_matter(tmp_path):
+    doc = "---\n# Middle\nSome text.\n---\n\n# End\n"
+    assert check_docs.anchors(doc) == {"middle", "some-text", "end"}
+    links = "[a](doc.md#middle)\n"
+    assert anchor_faults(tmp_path, {"doc.md": doc, "links.md": links}) == []
+    assert check_docs.anchors("---\n# Only\n---\n") == {"only"}
+    assert check_docs.anchors("---\nNote: read this.\n# Head\nSee [a](#head).\n\n---\n") == {"head"}
+
+
+def test_yaml_front_matter_with_a_link_value_is_not_scanned(tmp_path):
+    links = ('---\ntitle: Doc\n# a comment\ntags:\n  - "[x](#gone)"\n'
+             'note: >\n  more [y](#gone)\n---\n\n# Links\n')
+    assert anchor_faults(tmp_path, {"links.md": links}) == []
+
+
+def test_front_matter_may_end_with_dots(tmp_path):
+    doc = "---\ntitle: Doc\nlink: \"[x](#gone)\"\n...\n\n# Real\n"
+    assert check_docs.anchors(doc) == {"real"}
+    assert anchor_faults(tmp_path, {"links.md": doc}) == []
