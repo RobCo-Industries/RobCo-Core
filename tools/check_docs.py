@@ -22,7 +22,7 @@ paths, relative to DIR, on standard input and checks only their #anchor
 links. A link into a --skip path, relative to DIR, is left alone, and so
 is a link to a missing file. It never calls git. Each fault prints
 "check-doc-links: <file>:<line> no heading for #<anchor> in <target>" on
-stderr. Exits 0 with no fault, 1 with one.
+stderr. Exits 0 with no fault, 1 with one, 2 when a file cannot be read.
 """
 
 import argparse
@@ -176,7 +176,10 @@ def check_anchors(root, files, skip):
                 file_part = unquote(file_part)
                 if file_part.startswith("/"):
                     continue
-                dest = os.path.normpath(os.path.join(os.path.dirname(path), file_part))
+                if file_part:
+                    dest = os.path.normpath(os.path.join(os.path.dirname(path), file_part))
+                else:
+                    dest = path
                 dest_rel = os.path.relpath(dest, root).replace(os.sep, "/")
                 if dest_rel == ".." or dest_rel.startswith("../"):
                     continue
@@ -378,8 +381,12 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     if args.anchors:
-        files = [f for f in sys.stdin.read().split("\0") if f]
-        errors = check_anchors(args.root, files, args.skip)
+        try:
+            files = [f for f in sys.stdin.read().split("\0") if f]
+            errors = check_anchors(args.root, files, args.skip)
+        except OSError as e:
+            print(f"check-doc-links: {e}", file=sys.stderr)
+            return 2
         for e in errors:
             print(f"check-doc-links: {e}", file=sys.stderr)
         return 1 if errors else 0

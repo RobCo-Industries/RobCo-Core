@@ -397,3 +397,167 @@ def test_two_argument_form_unchanged(tmp_path, no_git):
     r = subprocess.run(["bash", str(SCRIPT), str(proj), SUB], capture_output=True, text=True, env=no_git)
     assert r.returncode == 1
     assert f"a.md:1 links RobCo-Core at {OLD}, the submodule is at {COMMIT}" in r.stderr
+
+
+# Section anchors: [text](file.md#anchor) and [text](#anchor).
+
+OK_LINE = f"check-doc-links: ok ({COMMIT})"
+
+
+def anchor_lines(r):
+    return [l for l in r.stderr.splitlines() if " no heading for #" in l]
+
+
+def test_good_anchor_passes(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/a.md", "# Top\n\n[b](b.md#second-part) [t](#top)\n")
+    write(proj, "docs/b.md", "# B\n\n## Second part\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+    assert OK_LINE in r.stdout
+
+
+def test_missing_anchor_fails_with_file_and_line(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/a.md", "# A\n\n[x](b.md#gone)\n")
+    write(proj, "docs/b.md", "# B\n")
+    r = run(proj, no_git)
+    assert r.returncode == 1
+    assert "check-doc-links: docs/a.md:3 no heading for #gone in docs/b.md" in r.stderr
+    assert "ok (" not in r.stdout
+
+
+def test_missing_anchor_in_the_same_file(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/a.md", "# A\n[x](#nope)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 1
+    assert "no heading for #nope in docs/a.md" in r.stderr
+
+
+def test_repeated_heading_gets_a_number(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/b.md", "## Same\n\n## Same\n\n## Same\n")
+    write(proj, "docs/a.md", "[a](b.md#same) [b](b.md#same-1) [c](b.md#same-2)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+    write(proj, "docs/a.md", "[d](b.md#same-3)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 1
+    assert anchor_lines(r) == ["check-doc-links: docs/a.md:1 no heading for #same-3 in docs/b.md"]
+
+
+def test_heading_with_code_and_punctuation(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/b.md", "## Boot and entry (`boot.h`)\n\n## config.txt\n\n## CRC-32: what, why?\n")
+    write(proj, "docs/a.md", "[a](b.md#boot-and-entry-booth) [b](b.md#configtxt) [c](b.md#crc-32-what-why)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+    write(proj, "docs/a.md", "[d](b.md#boot-and-entry-boot.h)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 1
+    assert "no heading for #boot-and-entry-boot.h in docs/b.md" in r.stderr
+
+
+def test_link_to_another_repository_is_left_alone(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, SUB + "/docs/x.md", "# X\n")
+    write(proj, "docs/a.md", f"[a]({link(COMMIT)}#no-such-heading)\n"
+          "[b](https://example.com/x.md#x)\n"
+          "[c](../external/robco-core/docs/x.md#gone)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+    assert OK_LINE in r.stdout
+
+
+def test_nested_submodule_targets_are_left_alone(tmp_path, no_git):
+    proj = make_nested(tmp_path)
+    write(proj, OUTER + "/docs/x.md", "# X\n")
+    write(proj, "README.md", "[x](external/pip-os/docs/x.md#gone)\n")
+    r = run(proj, no_git, sub=INNER)
+    assert r.returncode == 0, r.stderr
+    r = run_repo(proj, no_git, PIPOS, OUTER)
+    assert r.returncode == 0, r.stderr
+
+
+def test_excludes_hold_for_anchors(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/gen/x.md", "[x](#nope)\n")
+    write(proj, "docs/gen/y.md", "# Y\n")
+    write(proj, "docs/a.md", "[y](gen/y.md#gone)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 1
+    assert len(anchor_lines(r)) == 2, r.stderr
+    r = run(proj, no_git, "docs/gen")
+    assert r.returncode == 0, r.stderr
+
+
+def test_code_is_not_read_for_anchors(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/a.md", "```\n[x](#nope)\n# Not a heading\n```\n\nSee `[x](#nope)`.\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+    write(proj, "docs/a.md", "```\n# Not a heading\n```\n\n[x](#not-a-heading)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 1
+    assert anchor_lines(r) == ["check-doc-links: docs/a.md:5 no heading for #not-a-heading in docs/a.md"]
+
+
+def test_missing_file_and_other_targets_pass(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "Makefile", "a:\n\ttrue\nb:\n")
+    write(proj, "docs/b.md", "# B\n")
+    write(proj, "docs/sub/c.md", "# C\n")
+    write(proj, "docs/a.md", "[a](gone.md#x) [b](../Makefile#L3) [c](sub#x) [d](b.md#)\n"
+          "[e](b.md) [f](/docs/b.md#gone)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+
+
+def test_anchor_case_and_percent_encoding(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/b.md", "## Second part\n")
+    write(proj, "docs/a.md", "[a](b.md#Second-Part) [b](b.md#second%2Dpart)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+
+
+def test_skipped_files_are_targets_only(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "CHANGELOG.md", "# Changelog\n\n## Unreleased\n\n[x](#nope)\n")
+    write(proj, "docs/a.md", "[c](../CHANGELOG.md#unreleased)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 0, r.stderr
+    write(proj, "docs/a.md", "[c](../CHANGELOG.md#gone)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 1
+    assert anchor_lines(r) == ["check-doc-links: docs/a.md:1 no heading for #gone in CHANGELOG.md"]
+
+
+def test_stale_pin_and_missing_anchor_are_both_reported(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/a.md", f"[old]({link(OLD)})\n[x](#nope)\n")
+    r = run(proj, no_git)
+    assert r.returncode == 1
+    assert r.stderr.count("links RobCo-Core") == 1, r.stderr
+    assert len(anchor_lines(r)) == 1, r.stderr
+    assert "ok (" not in r.stdout
+
+
+def test_script_called_by_a_relative_path(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/a.md", "[x](#nope)\n")
+    r = subprocess.run(["bash", "tools/check_doc_links.sh", str(proj.resolve()), SUB],
+                       capture_output=True, text=True, env=no_git, cwd=ROOT)
+    assert r.returncode == 1
+    assert anchor_lines(r) == ["check-doc-links: docs/a.md:1 no heading for #nope in docs/a.md"]
+
+
+def test_no_python_is_a_clear_error(tmp_path, no_git):
+    proj = make_project(tmp_path)
+    write(proj, "docs/a.md", "# A\n[x](#a)\n")
+    env = minimal_env(PATH=no_git["PATH"], PYTHON="/nonexistent/python3")
+    r = run(proj, env)
+    assert r.returncode == 1
+    assert "cannot run the anchor check" in r.stderr
+    assert "ok (" not in r.stdout
