@@ -55,7 +55,11 @@
 # comments, and links on indented lines inside a list. It follows symlinks
 # before its exclusions. A code block inside a list item can still give a
 # heading, so a link to it passes though GitHub shows no such heading. It
-# reads a heading right after a list marker and skips front matter. It is
+# reads a heading right after a list marker and skips front matter: a
+# block from a --- first line to --- or ... with a key: line and only
+# blank, key:, list item, indented or # lines. Any other block is Markdown,
+# and so is a block of # lines alone. A <!-- in a fence info string opens
+# no comment. It is
 # not a full Markdown parser: where a construct
 # is unclear, it accepts the link.
 # Exits 0 when every link matches, 1 when one differs, an anchor has no
