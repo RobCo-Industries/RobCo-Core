@@ -17,8 +17,10 @@
  * but off, and its event is dropped when the queue has no room.
  *
  * The guard: for KBD_GUARD_MS after each attach, every chip event is
- * read and dropped before the keymap sees it. A key held across the start
- * of a later image never types, and its release matches no press.
+ * read and dropped before the keymap sees it. The first round at or after
+ * the guard's end empties the FIFO once more and drops what it held. A key
+ * held across the start of a later image never types, and its release
+ * matches no press.
  *
  * A loss event is never dropped: the INPUT_LOST events the queue has no
  * room for wait, and go out in order before any other keyboard event.
@@ -39,6 +41,7 @@ static uint32_t ikbd_last_ms;       /* the last round, or the last attach try */
 static uint32_t ikbd_guard_end;     /* chip events before this time are dropped */
 static unsigned ikbd_fails;
 static int ikbd_lamp_level;         /* the lock level the lamp shows */
+static int ikbd_guarding;           /* 1 from an attach to the round that empties the FIFO */
 static input_event_t ikbd_pend[KBD_MAP_LOST_MAX];   /* INPUT_LOST events not pushed yet */
 static unsigned ikbd_pend_head, ikbd_pend_n;
 static void (*ikbd_tap)(unsigned key, int down);
@@ -98,6 +101,7 @@ static int ikbd_attach(void)
         return ikbd_attach_result;
     }
     ikbd_guard_end = timer_now_ms() + KBD_GUARD_MS;
+    ikbd_guarding = 1;
     ikbd_fails = 0;
     ikbd_lamp_level = 0;    /* the attach leaves the lamp off */
     return 0;
@@ -118,7 +122,7 @@ static int ikbd_round(uint32_t now)
     }
     if ((flags & (KBD_INT_K | KBD_INT_OVR_FLOW)) && !ikbd_flush()) {
         for (i = 0; i < KBD_FIFO; i++) {
-            int guard = (int32_t)(now - ikbd_guard_end) < 0;
+            int guard = ikbd_guarding;
 
             if (!guard && !input_room(1)) {
                 break;
@@ -140,6 +144,9 @@ static int ikbd_round(uint32_t now)
     }
     if (flags != 0 && kbd_clear(flags) < 0) {
         return -1;
+    }
+    if ((int32_t)(now - ikbd_guard_end) >= 0) {
+        ikbd_guarding = 0;  /* the FIFO was emptied at or after the guard's end */
     }
     if (ikbd_board->lamp_col != KBD_NO_LAMP && kbd_map_lock(&ikbd_map) != ikbd_lamp_level) {
         if (kbd_lamp(kbd_map_lock(&ikbd_map)) < 0) {

@@ -96,6 +96,7 @@ static void restart(void)
     ikbd_guard_end = 0;
     ikbd_fails = 0;
     ikbd_lamp_level = 0;
+    ikbd_guarding = 0;
     ikbd_pend_head = 0;
     ikbd_pend_n = 0;
     ikbd_tap = 0;
@@ -757,6 +758,48 @@ TEST(loss_events_come_before_a_new_key)
             CHECK_EQ(got[2].code, 'a');
         }
     }
+}
+
+TEST(the_first_poll_after_the_guard_empties_the_fifo)
+{
+    reset();
+    CHECK_EQ(start(0), 0);
+    /* Every round until the last one inside the guard. */
+    steps(KBD_GUARD_MS / 10 - 1);
+    CHECK_EQ(nlog, 0u);
+    model_key(KEY_SELECT, 1);
+    model_key(KEY_A, 1);
+    /* This round is at the guard's end. */
+    step(10);
+    CHECK_EQ(nlog, 0u);
+    CHECK_EQ(model_read_reg(M_KEY_LCK_EC) & 0x0fu, 0u);
+    model_key(KEY_SELECT, 0);
+    model_key(KEY_A, 0);
+    steps(60);
+    CHECK_EQ(nlog, 0u);
+    model_key(KEY_A + 1, 1);
+    step(10);
+    CHECK_EQ(nlog, 1u);
+    check_ev(0, INPUT_EV_CHAR, 's', 0);
+}
+
+TEST(a_release_after_the_guard_sends_nothing)
+{
+    reset();
+    CHECK_EQ(start(0), 0);
+    steps(2);
+    model_key(KEY_BACK, 1);
+    model_key(KEY_SELECT, 1);
+    settle();
+    CHECK_EQ(nlog, 0u);
+    model_key(KEY_BACK, 0);
+    model_key(KEY_SELECT, 0);
+    steps(60);
+    CHECK_EQ(nlog, 0u);
+    model_key(KEY_BACK, 1);
+    step(10);
+    CHECK_EQ(nlog, 1u);
+    check_ev(0, INPUT_EV_KEY, INPUT_KEY_BACK, INPUT_PRESS);
 }
 
 TEST(status_names)
