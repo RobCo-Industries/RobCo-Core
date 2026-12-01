@@ -111,7 +111,7 @@ Rule 4 holds on every system, also where the running system would take the name.
 
 No two paths of the source list may differ only in case, in any component, by [Names that differ only in case](./SDK_PACKAGE.md#names-that-differ-only-in-case). The folders above a source count like the file names: `src/Draw.c` with `src/draw.c`, and `Src/a.c` with `src/b.c`, fail with `manifest: sources`. Only a file system that keeps case apart can hold either pair. A tool that builds makes this check on the whole source list, after every pattern is expanded.
 
-State: RobCo-Studio holds rules 1 to 7, the six steps of a match and the case rule of the source list. One reading differs: it checks a pattern with `a` in the place of each `*`, and not yet with `_`, so it refuses `*ux.c`.
+State: RobCo-Studio holds rules 1, 2, 3, 5 and 7. It has no plain name rule, so it does not hold rule 4. It does not compare the case of the icon with its folder. A source pattern matches the names of a folder listing, byte for byte. Of the six steps of a match it holds 1, 2 and 3, and the `.c` check of step 5. It passes over a file whose name is not valid Unicode text, holds no name rule in step 5, and makes no case check of the source list.
 
 ### Format version
 
@@ -159,7 +159,7 @@ For `pipos`, MAJOR must be the Pip-OS ABI major in [PIPOS_ABI.md](./PIPOS_ABI.md
 
 `abi` has the form of the `abi` of a package in [sdk.json](./SDK_PACKAGE.md#sdkjson): `1.3`, never `1.03` or `01.3`. So one ABI has one spelling in the manifest, in a package, in the `ABI` of a Makefile and in the `abi` key of a `result` line, and a job can compare them as text. `project.version` is another matter: it allows leading zeros, as the `VERSION` of `pipos-app.mk` does.
 
-State: RobCo-Studio refuses a leading zero in `abi`.
+State: RobCo-Studio accepts a leading zero in `abi`: it drops the zeros before it reads a part. It takes major 1 only.
 
 `abi` does three things:
 
@@ -262,7 +262,7 @@ So every project name is a [plain name](./SDK_PACKAGE.md#plain-names).
 
 This is the stem rule of [Files on the SD card](./IMAGE_FORMAT.md#files-on-the-sd-card), less `~` and less the device names. The tool refuses `~` because FAT short names use it for generated names. It refuses a device name because the name becomes a folder and the files `build/NAME.HTP` and `build/NAME.elf`: on Windows a file named `NUL.HTP` is the null device, so the build would report a tape and write none. Any other name fails with `manifest: name` and the reason. Lower case letters fail too. The tool does not change the case. `robco new` holds its `NAME` to the same rules, with `new: name`.
 
-State: RobCo-Studio refuses the device names, in `robco build` and in `robco new`.
+State: RobCo-Studio checks the length and the characters of a name, in `robco build` and in `robco new`. It knows no device name, so a project named `NUL` passes.
 
 The header's 16-byte `name` field holds the name, NUL-padded.
 

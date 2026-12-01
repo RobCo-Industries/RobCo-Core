@@ -658,7 +658,7 @@ These vectors in `tests/vectors/rimg/` check the rule. Each vector is a seal of 
 
 Vectors 1 to 5 are the five rows of the table before them. Vector 6 repeats the first row for the height, and vector 7 is a form that both tools always read. So the table has five rows and the list has seven vectors.
 
-A third reader exists: RobCo-Studio decodes the icon of a project itself before it seals. It must follow this section like the two tools. State: it reads a width or a height as 1 to 9 ASCII digits, as this section asks.
+A third reader exists: RobCo-Studio decodes the icon of a project itself before it seals. It must follow this section like the two tools. State: it reads a width or a height with the number parser of its language. A leading `+` and a number of ten digits with leading zeros pass.
 
 ### Seal steps
 

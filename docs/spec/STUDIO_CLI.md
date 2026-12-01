@@ -41,7 +41,7 @@ Before it looks, and right after the check of the cache, the command checks the 
 
 `robco new` needs no project and makes the same check on the same folder, with the same code: the folder it writes is `NAME` in the current folder, and `NAME` is ASCII, so the path of the new project is valid Unicode text exactly when the path of the current folder is. [robco new](#robco-new) has its place among the checks of that command.
 
-State: RobCo-Studio makes this check with `project: path`, in `robco build` and in `robco new`.
+State: `robco build` makes this check and fails with `manifest: path`, not `project: path`. `robco new` does not make it.
 
 ### Output streams
 
@@ -376,7 +376,7 @@ So the words "an empty folder" cover one entry only: the one spelled `NAME`. An 
 
 Check 9 gives one answer on every file system. With a folder `Pipes` in the current folder, empty or not, `robco new holotape-c PIPES` fails with `new: exists` everywhere. On a file system that folds case, `Pipes` is the entry that `PIPES` names, and the project root would keep the spelling of the older folder. On one that keeps case, the two folders would lie side by side, and no disk that folds case could hold a copy of both.
 
-State: RobCo-Studio makes all nine checks in this order. In check 7 it reads the tokens, `robco.toml` and the icon. It has no `robco test`, so it reads no scenario file and no golden image of a template.
+State: RobCo-Studio makes seven checks: 2 to 6, the tokens of check 7, and the part of check 9 that looks at `NAME` itself. It does not make checks 1 and 8. In check 7 it reads no `robco.toml` and no icon of the template. In check 9 it looks for no entry that differs from `NAME` only in case. It has no `robco test`, so it reads no scenario file and no golden image of a template.
 
 Which names the command refuses:
 
@@ -451,7 +451,7 @@ Step 4, said plainly. A tool makes the check of that row with the reader of scen
 
 The folder that the command leaves is spelled `NAME`, byte for byte, in the listing of the current folder. Check 9 refused every other spelling, an empty folder included, and the command renames its new folder to `NAME`.
 
-State: RobCo-Studio makes every check of the fourth column but the one of step 4. It has no `robco test` yet.
+State: RobCo-Studio makes the checks of the fourth column for the name, for steps 3 and 5, and for two paths that differ only in case. It holds the paths of a template to its own path rules, not to the plain name rule. It reads no `robco.toml` and no icon of a template, so it makes none of the checks of check 7. It has no `robco test` yet.
 
 ## The steps of update, build, run and test
 

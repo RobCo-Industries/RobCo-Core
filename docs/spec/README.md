@@ -21,6 +21,8 @@ Spots marked "pending hardware validation" may change after tests on real boards
 
 Each table lists the parts of one document. "Implemented" means the code in this repo does it today. "Specified" means the document defines it and no code of this repo does it. Where another repository of the suite does it, the row says so.
 
+A sentence that starts with "State" in these documents, and a row below that names another repository, says what the default branch of that repository does. They were read at RobCo-Studio `a4d4ac7`, Pip-OS `da00306` and RobCo-Reel `14734d3`.
+
 ### BOARD_SUPPORT.md
 
 | Part | State |
@@ -154,7 +156,7 @@ Pip-OS, in its own repository, implements ABI 2.0. Its controls have run in QEMU
 |---|---|
 | `robco.toml`, and `robco.lock` as `robco build` reads and writes it | Specified. RobCo-Studio implements it. |
 | `robco update` | Specified |
-| Plain names in the paths of a manifest and in the files a pattern matches, the spelling rule for folders and for the icon, device names refused as a project name, `target.abi` with no leading zero | Specified. RobCo-Studio implements them. It checks a `*` of a pattern as `a` and not yet as `_`. |
+| Plain names in the paths of a manifest and in the files a pattern matches, the spelling rule for folders and for the icon, device names refused as a project name, `target.abi` with no leading zero | Specified. RobCo-Studio holds none of the four yet. Of the path rules it holds 1, 2, 3, 5 and 7. |
 
 ### SDK_PACKAGE.md
 
@@ -162,10 +164,10 @@ Pip-OS, in its own repository, implements ABI 2.0. Its controls have run in QEMU
 |---|---|
 | The `pipos` package, `sdk.json` and `flags.json` | Specified. Pip-OS builds the package. RobCo-Studio installs it and builds against it. |
 | The licences of `pipos`: the list and the two `LicenseRef-` texts | Specified. Pip-OS still writes MIT alone, so no `pipos` package is published yet. |
-| The closed lists of `flags.json` | Specified. RobCo-Studio holds them at an install and at every build. The checker holds them. |
+| The closed lists of `flags.json` | Specified. RobCo-Studio holds them at every build, not at an install. The checker holds them. |
 | The runner ROM, `RUNNER.CFG`, the key of a run and the runner's markers | Specified. Pip-OS builds the runner. |
 | The `templates` package, `templates.json` and the `holotape-c` template | Specified. RobCo-Reel builds the package. RobCo-Studio installs it and reads it in `robco new`. |
-| What the files of a template must hold, and `flags.json` and `boot.json` read at an install | Specified. RobCo-Studio reads the tokens, `robco.toml` and the icon of a template, at an install and in `robco new`, and `flags.json` and `boot.json` at an install. It reads no scenario file yet. The checker reads all of them. It does not yet read `robco.toml` with a name in the place of the token, or refuse an icon or a golden image that is a `substitute` file. |
+| What the files of a template must hold, and `flags.json` and `boot.json` read at an install | Specified. RobCo-Studio reads the tokens of a template in `robco new`, and no other file of a template. An install asks that a `pipos` package lists `flags.json` and `boot.json`, and reads neither. The checker holds all four rows of what a template must hold. |
 | The package checker, `tools/sdk_check.py` | Implemented, with its tests in `tests/tools/`. Pip-OS and RobCo-Reel still run the older copy, `tools/sdk_package.py check` of Pip-OS. The State lines of the spec name the rules it does not hold yet. |
 | The index | Specified. RobCo-Studio reads a local or an `https` index. No public index exists. |
 
@@ -175,8 +177,8 @@ Pip-OS, in its own repository, implements ABI 2.0. Its controls have run in QEMU
 |---|---|
 | `robco --version`, `robco sdk list`, `robco sdk install`, `robco new` and `robco build` | Specified. RobCo-Studio implements them. |
 | `robco update`, `robco run` and `robco test` | Specified |
-| The code `project: path`, and the cache checks in every command | Specified. RobCo-Studio implements them. |
-| What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio makes the nine checks. It reads no scenario file of a template, since it has no `robco test` yet. |
+| The code `project: path`, and the cache checks in every command | Specified. RobCo-Studio checks that the cache path is absolute in every command. It has no `project: path`. |
+| What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio makes seven checks. It lacks checks 1 and 8, the reading of `robco.toml` and the icon, and the case check of `NAME`. It reads no scenario file of a template, since it has no `robco test` yet. |
 | The environment of a program the tool starts: one closed table per system, for `gcc`, `objcopy` and QEMU | Specified. RobCo-Studio passes the environment of the person on to `gcc` and `objcopy` today. The rows for QEMU are not verified on a real start. |
 | The size of a golden image: 640 by 480, checked on the header before anything is inflated | Specified. The checker holds it. RobCo-Studio reads no golden image. |
 

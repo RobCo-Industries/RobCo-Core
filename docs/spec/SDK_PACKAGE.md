@@ -128,7 +128,7 @@ So `nul`, `Nul.txt`, `aux.c`, `COM1.tar.gz` and `con .h` are refused, and `null`
 
 A portable name may hold any other character. So two portable names can still name one file where a file system folds case or normalization. Only a tool archive holds such names, and [Tool archives](#tool-archives) says what a tool does then.
 
-State: RobCo-Studio and the checker hold both classes as written, with the whole list of device names.
+State: the checker holds both classes as written, with the whole list of device names. RobCo-Studio has no plain name rule yet. Its portable name check knows `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9`, and not `COM0`, `LPT0` or the names that end in `¹`, `²` or `³`.
 
 #### Names that differ only in case
 
@@ -151,7 +151,7 @@ The reason for the rule: the default file systems of macOS and Windows fold case
 
 The same four rows hold wherever a Studio spec says that no two paths differ only in case: the entries of an archive, `files` of `sdk.json`, the paths of one template, the entries of a `templates` package, and the source list of a project. A folder counts whether or not the list holds an entry for it: every path stands for itself and for each folder above it. So a template whose `id` is `licenses` is refused beside the `LICENSES` folder of its package.
 
-State: RobCo-Studio and the checker hold all four rows. The checker folds `A` to `Z` as written, in every component of every path.
+State: the checker holds all four rows, and folds `A` to `Z` as written, in every component of every path. RobCo-Studio holds the four rows with another fold: it compares the full Unicode lower case and upper case forms, not `A` to `Z` alone.
 
 #### Names in a project
 
@@ -198,7 +198,7 @@ A size that a file states for its own content is never a bound. A reader reserve
 | The width and the height of a PBM icon | A tool that builds, the check of a template, the checker | 32 by 32, by [Icon decoding](./IMAGE_FORMAT.md#icon-decoding). The result is always 128 bytes. |
 | `file_size` and `mem_size` of the header of a tape | A tool that seals | [Seal steps](./IMAGE_FORMAT.md#seal-steps) 5 and 12: `file_size` equals the length of the image the tool holds, and `load_addr + mem_size` stays inside the slot. A tool reserves nothing by either field. |
 
-State: RobCo-Studio and the checker hold every limit of the first table but its last row. RobCo-Studio has no `robco test` and reads no golden image. The checker holds the last row too: it refuses a golden image of another size before it inflates anything.
+State: the checker holds every limit of the first table. At an install RobCo-Studio holds every row but the last, and it reads no `flags.json` or `boot.json` there. A build reads `sdk.json` and `flags.json` of the installed package with no limit of its own. RobCo-Studio has no `robco test` and reads no golden image. The checker refuses a golden image of another size before it inflates anything.
 
 ### The cache folder
 
@@ -219,7 +219,7 @@ Two more cases fail with `cache: path`, at the same place:
 | `ROBCO_CACHE` is not set, and the variable of the table for the running system is unset, empty or not an absolute path: `HOME` on Linux and macOS, `LOCALAPPDATA` on Windows | The tool has no folder to use, and it never guesses one |
 | The path of `<cache>` is not valid Unicode text: bytes that are not UTF-8 on Linux and macOS, an unpaired surrogate on Windows | A build passes the package and toolchain folders to the compiler as text, in the [path maps](#path-maps) too, and they must spell the folder as the compiler sees it |
 
-State: RobCo-Studio makes both checks in every command of the table of commands.
+State: every command of the table of commands checks that `<cache>` is an absolute path, and fails with `cache: path` when the variable of the system is missing. No command checks there that the path is valid Unicode text. `robco build` checks it later, before it reads the project.
 
 | Folder | Content |
 |---|---|
@@ -478,7 +478,7 @@ Both files cross the same boundary: their strings become the program and the arg
 
 The two tables are those of [What a tool accepts in boot.json](./TESTING.md#what-a-tool-accepts-in-bootjson). An install starts no QEMU. It holds the forms so that a refused package never enters the cache, and a run holds them again, since the cache is a folder that a person can change.
 
-State: RobCo-Studio reads both files at the install. It holds `flags.json` to the lists its build uses. It holds `boot.json` to the reader rules of its boot reader, and not yet to the closed forms.
+State: at an install, RobCo-Studio asks that the package lists `boot.json` and `flags.json`, and reads neither. It reads `flags.json` at every build, by the lists its build uses. No command reads `boot.json` yet.
 
 What Pip-OS's package job does for the layout:
 
@@ -693,7 +693,7 @@ A change to a list of this section is a change to this spec. A package whose `fl
 
 Every flag that Pip-OS writes today passes: the `cflags` and `ldflags` of the [example](#examples), which are those of `pipos-app.mk`.
 
-State: RobCo-Studio makes one check of `flags.json`, at the install and at every build, with the three keys a tool requires. The checker reads `flags.json` by the same lists and holds the keys of format 1.
+State: RobCo-Studio checks `flags.json` at every build, and not at an install. It requires the two keys the project looks up: `holotape` and the `crt0_defines` key of its subtype. So a build of a game does not fail when `holotape-utility` is missing. The checker reads `flags.json` by the same lists and holds the keys of format 1.
 
 ### Reading flags.json
 
@@ -1030,7 +1030,7 @@ The Pi firmware files are never part of a package. The `pipos` package carries t
 
 Every field is required. A value outside its form fails with `package: manifest` and names the field.
 
-State: RobCo-Studio and the checker hold every field of the table to its form.
+State: the checker holds every field of the table to its form. RobCo-Studio holds `repo`, `commit` and `files` to theirs. It reads `tag` and `base_url` as strings and holds neither to a form.
 
 No command of version 1 of [STUDIO_CLI.md](./STUDIO_CLI.md) downloads a firmware file: [the simulator card](./STUDIO_CLI.md#the-simulator-card) holds none, and `robco sdk install` fetches none. A later command that writes a card for a real device downloads each file, checks its SHA-256 and keeps it in `<cache>/firmware/<tag>/`. A mismatch deletes the file and fails with `firmware: hash`. That command checks the SHA-256 of a file that the folder already holds too, before each use. So two tags that a file system takes for one folder never pass a wrong file. The tool never puts a firmware file into a package, an index or a release of its own.
 
@@ -1181,7 +1181,7 @@ So until a tool has `robco test`, the scenario files of a new project rest on th
 
 Every file of `holotape-c` passes these rules: its icon and its golden image are no `substitute` files, and its manifest writes the token as six bytes.
 
-State: RobCo-Studio holds the first two rows, at an install and in `robco new`, with the three readings and the rule of the icon. It has no `robco test`, so it reads no scenario file and no golden image. The checker holds all four rows, with a TOML 1.0 parser. It makes the three readings, so it refuses a name written through an escape, and it refuses an icon or a golden image with `substitute` set to `true`.
+State: RobCo-Studio holds the first row, at an install and in `robco new`. `robco new` reads the tokens of each `substitute` file and nothing else of a template's files. An install checks the list of the template and reads none of its files. So RobCo-Studio does not hold the second row yet, and it has no `robco test`. The checker holds all four rows, with a TOML 1.0 parser. It makes the three readings, so it refuses a name written through an escape, and it refuses an icon or a golden image with `substitute` set to `true`.
 
 #### The one check
 
@@ -1379,7 +1379,7 @@ An archive object:
 
 A tool checks `root` and every relative path twice: where it reads the index, with `index: entry`, and again where it joins the value to a folder, where it proves that the result stays inside that folder.
 
-State: RobCo-Studio holds both forms, reads a tool version as a plain name where it reads the index, and compares two versions of one tool for case.
+State: RobCo-Studio takes an `https` URL that holds any character but one below U+0020 and U+007F, so a space and a character outside ASCII pass. It holds a relative path to its portable name check, not to the plain name rule. It reads a tool version as 1 to 64 characters from U+0021 to U+007E but `"` and `\`, and compares two versions of one tool byte for byte.
 
 A host name has 1 to 32 characters from `a` to `z`, `0` to `9` and `-`, and starts with a letter. This spec defines five: `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64` and `windows-x64`. A tool finds its own host among them.
 

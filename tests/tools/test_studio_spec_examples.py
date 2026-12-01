@@ -1772,3 +1772,36 @@ def test_environment_tables_are_closed():
     assert anchor in section(CLI, "Starting QEMU")
     assert "STUDIO_CLI.md#the-environment-of-a-program-the-tool-starts" in section(
         PACKAGE, "What must be equal")
+
+
+# Each text is a claim about RobCo-Studio that was false of its default
+# branch when it was removed. It leaves the list when the tool holds the rule.
+FALSE_STATES = [
+    ("SDK_PACKAGE.md", "RobCo-Studio and the checker hold both classes as written"),
+    ("SDK_PACKAGE.md", "RobCo-Studio and the checker hold all four rows"),
+    ("SDK_PACKAGE.md", "RobCo-Studio makes both checks in every command"),
+    ("SDK_PACKAGE.md", "RobCo-Studio reads both files at the install"),
+    ("SDK_PACKAGE.md", "RobCo-Studio makes one check of `flags.json`, at the install"),
+    ("SDK_PACKAGE.md", "RobCo-Studio holds both forms"),
+    ("STUDIO_CLI.md", "RobCo-Studio makes this check with `project: path`"),
+    ("STUDIO_CLI.md", "RobCo-Studio makes all nine checks"),
+    ("STUDIO_PROJECT.md", "RobCo-Studio holds rules 1 to 7"),
+    ("STUDIO_PROJECT.md", "RobCo-Studio refuses a leading zero"),
+    ("STUDIO_PROJECT.md", "RobCo-Studio refuses the device names"),
+    ("IMAGE_FORMAT.md", "State: it reads a width or a height as 1 to 9 ASCII digits"),
+    ("README.md", "RobCo-Studio makes the nine checks"),
+    ("README.md", "It checks a `*` of a pattern as `a`"),
+]
+
+
+@pytest.mark.parametrize("name,text", FALSE_STATES,
+                         ids=[f"{n}-{i}" for i, (n, _) in enumerate(FALSE_STATES)])
+def test_state_sentences_claim_nothing_the_tool_lacks(name, text):
+    assert text not in (SPEC / name).read_text(encoding="utf-8")
+
+
+def test_the_index_says_where_the_states_were_read():
+    index = (SPEC / "README.md").read_text(encoding="utf-8")
+    pattern = re.compile(r"RobCo-Studio `[0-9a-f]{7}`.*Pip-OS `[0-9a-f]{7}`.*"
+                         r"RobCo-Reel `[0-9a-f]{7}`")
+    assert len([line for line in index.splitlines() if pattern.search(line)]) == 1

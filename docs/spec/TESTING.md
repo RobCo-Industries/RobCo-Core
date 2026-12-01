@@ -399,7 +399,7 @@ So a later file of format 1 may add a key to the top object or to a board entry,
 
 A change to a table of this section is a change to this spec, and it needs a higher `format`. A reader refuses a `format` it does not know, by the rules above. A package with such a file names the higher value under `boot` in `formats` of its `sdk.json`. A tool that does not know that value passes the package over when it resolves, by rule 4 of [Version and ABI rules](./SDK_PACKAGE.md#version-and-abi-rules).
 
-State today: the checker holds every table of this section, as `BOOT_TABLE` and `BOOT_ARGS` of `tools/sdk_check.py`. The writer makes no check of the forms of its own: `boot_args()` produces them. `tests/tools/test_sdk_check.py` holds the tables of this section to the checker's, and holds every argument the writer makes, for every board and mode, to a row of the argument table. RobCo-Studio reads the file by the reader rules above. It does not hold the closed forms yet.
+State today: the checker holds every table of this section, as `BOOT_TABLE` and `BOOT_ARGS` of `tools/sdk_check.py`. The writer makes no check of the forms of its own: `boot_args()` produces them. `tests/tools/test_sdk_check.py` holds the tables of this section to the checker's, and holds every argument the writer makes, for every board and mode, to a row of the argument table. RobCo-Studio has a reader of the file by the reader rules above, and no command calls it yet. It does not hold the closed forms yet.
 
 ### Guest state on timeout
 
