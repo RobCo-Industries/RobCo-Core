@@ -172,6 +172,11 @@ def test_nightly_steps_are_rows_with_their_keys():
     assert checked >= 10, checked
 
 
+def test_third_stage_section_says_what_exists():
+    text = section(SPEC.read_text(), "## Third-stage markers")
+    assert "They are being implemented" not in text
+
+
 def test_holo_kill_names_the_mode_reason():
     row = events_row("holo_kill")
     for word in ("`mode`", "`eject`"):

@@ -1022,4 +1022,4 @@ Version 1 does not edit a config file, format the card, repair a file system, ch
 
 ## Third-stage markers
 
-UOS prints its markers as `stage=uos`. Its events are the rows of [Events](#events) with `uos` in `Printed by`. Its design reserves them. They are being implemented, so the keys of the rows that `uos` alone prints, and of its `config`, may still change. Its `handoff` has the key of its row and no other. Its `boot`, `mount`, `panic` and `halt` differ from the other stages, as their rows say.
+UOS prints its markers as `stage=uos`. Its events in this document are the rows of [Events](#events) with `uos` in `Printed by`. It prints them today: its code prints 66 event names, and 42 of them are outside the table, by the first sentence after the heading of [Events](#events). The keys of the rows that `uos` alone prints, and of its `config`, are a draft until a release freezes them. Its `handoff` adds `prev flags` to the key of its row. Its `boot`, `mount`, `panic` and `halt` differ from the other stages, as their rows say.
