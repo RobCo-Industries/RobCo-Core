@@ -155,7 +155,7 @@ A version string has no leading `+` or `-`, no spaces and no fourth part. Leadin
 | `platform` | string | Yes | | `pipos` | The operating system the output runs on |
 | `abi` | string | Yes | | `MAJOR.MINOR`, decimal. MAJOR from 0 to 65535, MINOR from 0 to 65535, each with no leading zero. | The lowest ABI the project needs |
 
-For `pipos`, MAJOR must be 1, the Pip-OS ABI major in [PIPOS_ABI.md](./PIPOS_ABI.md). Another major fails with `manifest: abi`.
+For `pipos`, MAJOR must be the Pip-OS ABI major in [PIPOS_ABI.md](./PIPOS_ABI.md). That major is 2 from ABI 2.0, and it was 1 up to ABI 1.6. Another major fails with `manifest: abi`. The image tools of this repository take major 2. No `pipos` package of major 2 exists yet. The examples in this document, in [SDK_PACKAGE.md](./SDK_PACKAGE.md) and in [STUDIO_CLI.md](./STUDIO_CLI.md) still show targets and packages of major 1. They show the rules of these documents, which hold for every major, and they move with the first `pipos` package of major 2.
 
 `abi` has the form of the `abi` of a package in [sdk.json](./SDK_PACKAGE.md#sdkjson): `1.3`, never `1.03` or `01.3`. So one ABI has one spelling in the manifest, in a package, in the `ABI` of a Makefile and in the `abi` key of a `result` line, and a job can compare them as text. `project.version` is another matter: it allows leading zeros, as the `VERSION` of `pipos-app.mk` does.
 

@@ -143,11 +143,96 @@ It avoids the pins above, GPIO 0 and 1 (ID EEPROM), GPIO 12 and 13 and GPIO 18 t
 | RESET | GPIO 4 |
 | LED | 3.3 V. No backlight GPIO by default. |
 
-GPIO 24, the usual reset pin in panel guides, is Dial B in the input mapping above. GPIO 4 and 25 are the only header pins that the tables above leave free, so they take DC and reset. CE1, GPIO 7, stays free for a second SPI device. The Pip-Boy HAT puts its holotape slot there, see [Holotape slot](../guide/api/holo.md).
+GPIO 24, the usual reset pin in panel guides, is Dial B in the input mapping above. GPIO 4, 19 and 25 are the only header pins that the tables above leave free, so GPIO 4 and 25 take DC and reset. CE1, GPIO 7, stays free for a second SPI device. The Pip-Boy HAT puts its holotape slot there, see [Holotape slot](../guide/api/holo.md).
 
 ### I2C GPIO expanders
 
 `gpiox.h` drives PCA9554 chips at `0x20` to `0x27` and PCA9554A chips at `0x38` to `0x3F`, up to four at once. They share the I2C bus on GPIO 2 and 3 with the clock chip. Each adds eight pins. The driver is tested only against QEMU's model, not on hardware.
+
+### Matrix keyboard
+
+`kbd.h` drives one TI TCA8418 keypad scanner at the fixed address `0x34`, on the I2C bus of GPIO 2 and 3. It shares that bus with the expanders and the clock chip. `0x34` is outside both expander ranges and is not the clock's `0x68`.
+
+- The keyboard takes no pin of the SoC. The chip's interrupt output is not wired. The input backend reads the chip every 10 ms from the main loop.
+- The terminal's keyboard has 65 keys on a matrix of 8 rows and 9 columns. Column 9 stays out of the matrix and drives the caps lock lamp: an LED and a resistor from 3.3 V to the pin, lit when the pin is low. `src/lib/kbd_terminal.c` holds the layout. See [The terminal's layout](../guide/api/kbd.md#the-terminals-layout).
+- A plain matrix shows a fourth key when three pressed keys form a rectangle. The terminal's matrix has one diode per key against that, anode on the row side. The data sheet, SCPS215G, does not mention diodes, so this is not proven.
+- Feed the chip from 3.3 V. Do not pull the bus up to 5 V, as [the I2C master](../guide/api/buses.md#i2c-master-i2ch) says for this bus.
+- The driver is tested against a host model of the chip and never ran on hardware. Two things stay open until a board runs the checklist: whether the chip keeps its register pointer across the STOP that `i2c.h` sends inside a register read, and what the chip does with a key that is down when its registers are written. See [Matrix keyboard](../HARDWARE_VALIDATION.md#matrix-keyboard) in the hardware checklist.
+
+### Terminal knobs
+
+The terminal has two knobs beside its screen: one sets the volume and one sets the screen brightness. Each knob is a rotary encoder with two signals, A and B. The knobs are no part of the key matrix and take nothing from the keypad scanner. This table is the terminal's wiring, not a library default.
+
+| Knob | Signal | Pin |
+|---|---|---|
+| Volume knob | A | GPIO 23 |
+| Volume knob | B | GPIO 24 |
+| Brightness knob | A | GPIO 16 |
+| Brightness knob | B | GPIO 19 |
+
+- The library reads no knob by itself. A stage of the terminal chain adds the two dials only when its configuration turns the knobs on. Software cannot probe an encoder, and a project may use these four pins for something else.
+- A stage adds them with two calls of `input_gpio_add_dial()`, both with `INPUT_GPIO_NO_PIN` as the push and both before `input_gpio_start()`. The volume knob comes first, so it is dial 0 and the brightness knob is dial 1.
+- Each contact ties its line to ground, and the backend turns on the internal pull-ups. If a knob's part has a push switch, it stays unwired.
+- The knobs sit on the SoC's own pins for the reason [Pip-Boy controls](#pip-boy-controls) gives for its encoders.
+- The volume knob uses the pins of the dial in the input example above. `examples/input` reads it with no change.
+- Line A of the brightness knob is on the dial push pin of the input example. A terminal with knobs has no dial push. GPIO 19 is in no other table of this page.
+- A board with these knobs does not carry the Pip-Boy controls, which use the same pins.
+- In QEMU the script line `dial <i> <n>` turns a knob. QEMU models no contact and no pull-up.
+- Nothing here is validated on hardware. See [the knob rows](../HARDWARE_VALIDATION.md#buttons-and-encoder) of the hardware checklist.
+
+### Pip-Boy controls
+
+The Pip-Boy board has seven controls: a mode selector with five positions, a list knob with a push, a submenu wheel, a radio tuner, a volume wheel, a flashlight button and a power button. [PIPOS_ABI.md](./PIPOS_ABI.md#input) says what each one does, from ABI 2.0. This table is their wiring. It is the wiring of that board, not a library default.
+
+`examples/controls` reads every control of this table in QEMU: the four encoders and the list push on these GPIO, and the mode selector and the two buttons on the expander. Pip-OS reads every control of this table too, on the same pins and bits, in QEMU. Nothing here is validated on hardware.
+
+| Control | Signal | Pin |
+|---|---|---|
+| List knob | A | GPIO 23 |
+| List knob | B | GPIO 24 |
+| List knob | Push | GPIO 16 |
+| Submenu wheel | A | GPIO 17 |
+| Submenu wheel | B | GPIO 27 |
+| Radio tuner | A | GPIO 5 |
+| Radio tuner | B | GPIO 6 |
+| Volume wheel | A | GPIO 22 |
+| Volume wheel | B | GPIO 26 |
+| Mode selector | Position 0, STAT | Expander bit 0 |
+| Mode selector | Position 1, INV | Expander bit 1 |
+| Mode selector | Position 2, DATA | Expander bit 2 |
+| Mode selector | Position 3, MAP | Expander bit 3 |
+| Mode selector | Position 4, RADIO | Expander bit 4 |
+| Flashlight button | Press | Expander bit 5 |
+| Power button | Press | Expander bit 6 |
+| Spare | | Expander bit 7 |
+
+- The nine GPIO are the pins of the input example above, and no other. The input example stays as it is: `examples/input` uses six buttons and one dial. The terminal's volume knob sits on the pins of that dial, see [Terminal knobs](#terminal-knobs). A board has one of the two wirings, never both.
+- The four encoders and the list push sit on the SoC's own pins, because the tick samples those at 100 Hz, which an encoder needs. Each line ties its pin to ground through the contact of its part and uses the internal pull-up, as in the input example.
+- The expander is one PCA9554 or one TCA9554 at the I2C address `0x20`, driven by `gpiox.h`, on the bus of GPIO 2 and 3. The Pip-Boy board fits a TCA9554. It is the twin of the PCA9554 and has the same registers, so `gpiox.h`, which names the PCA9554, drives both the same way. The clock chip at `0x68` shares that bus. All eight bits are inputs.
+- Pip-OS reads the expander's port from its main loop, once every 20 ms. That is too slow for an encoder and fast enough for a switch and a button.
+- A bit of the expander reads 0 when the contact on its line is closed and 1 when it is open.
+- The flashlight button and the power button each tie their line to ground, and each line has a pull-up to 3.3 V. A press counts after two equal reads, 40 ms. Pip-OS ignores a button that reads 0 at the first read after boot until it has read 1 once.
+- Bit 7 is spare. It has a pull-up, and Pip-OS ignores it.
+
+#### Mode selector wiring
+
+The mode selector is a rotary switch with one pole and five positions. The pole goes to ground. Each position has its own line to one bit of the expander, bits 0 to 4, and each line has a pull-up to 3.3 V. So while the selector rests in a position, the bit of that position reads 0 and the four others read 1.
+
+The selector has one line for each position and not a binary code on three lines. With a code, a broken wire or a knob between two stops reads as a position, the wrong one. With one line each they read as no position, and Pip-OS keeps the last one.
+
+| Bits 0 to 4 | When | What Pip-OS reads |
+|---|---|---|
+| One bit 0 and four bits 1, the same in three reads in a row | The selector rests in a position | That position. Three reads take 60 ms. |
+| One bit 0 and four bits 1 at the first read after boot | The selector rests in a position at power-on | That position, at once. So the ROM starts with it. |
+| One bit 0 and four bits 1 for fewer than three reads in a row | Contact bounce, or a position the selector passes without resting | No position. Pip-OS keeps the last one. |
+| All five bits 1 | The selector is between two positions, with a switch that opens one contact before it closes the next | No position. Pip-OS keeps the last one. |
+| All five bits 1 | The wire from the pole to ground is broken | No position, wherever the selector rests. Pip-OS keeps the last one. With none since boot, it knows no position. |
+| All five bits 1 | The line of one position is broken, and the selector rests there | No position. Pip-OS keeps the one before. The four other positions still read. |
+| Two bits or more 0 | The selector is between two positions, with a switch that closes the next contact before it opens the last. Also two lines shorted together. | No position. Pip-OS keeps the last one. |
+| No answer at boot | No expander, or a dead bus | No selector and no button. Pip-OS leaves `PIP_HW_CONTROLS` clear, knows no position and does not try the expander again until the next power-on. |
+| No answer later, in five reads in a row | A lost chip or a bus fault | Pip-OS keeps the last position and drops a button press in progress. It tries the expander again once a second and reads it as before when it answers. |
+
+"Pip-OS knows no position" means that `read_mode` returns `-PIP_ENODEV`, as [Mode selector](./PIPOS_ABI.md#mode-selector) says.
 
 ### SD card pin routing
 

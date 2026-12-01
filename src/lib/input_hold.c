@@ -33,7 +33,9 @@ int input_hold_update(input_hold_t *h, const input_event_t *ev)
         h->rep_source = ev->source;
         return 1;
     }
-    if (ev->value != INPUT_RELEASE || !(h->held[ev->source] & bit)) {
+    /* INPUT_LOST ends the hold like a release. */
+    if ((ev->value != INPUT_RELEASE && ev->value != INPUT_LOST) ||
+        !(h->held[ev->source] & bit)) {
         return 0;
     }
     h->held[ev->source] &= ~bit;

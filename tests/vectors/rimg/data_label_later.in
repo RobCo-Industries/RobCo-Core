@@ -1,0 +1,8 @@
+version = 2
+
+[tape]
+start = not a name
+
+[items]
+1 = A.HTP
+2 = a.htp

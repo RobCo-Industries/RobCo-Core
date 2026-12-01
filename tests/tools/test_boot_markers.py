@@ -110,6 +110,42 @@ def test_every_event_a_stage_must_emit_has_that_stage_in_printed_by():
                 assert stage in by[ev], f"Must emit of {stage}: {ev} lacks {stage} in Printed by"
 
 
+
+def events_row(event):
+    """The row of `event` in the Events table."""
+    text = section(SPEC.read_text(), "### Events")
+    text = text[:text.index("| Stage | Must emit |")]
+    rows = re.findall(rf"^\| `{event}` \|.*$", text, re.M)
+    assert len(rows) == 1, f"{event}: {len(rows)} rows"
+    return rows[0]
+
+
+def test_keyboard_is_printed_by_the_five_terminal_images():
+    assert printed_by()["keyboard"] == {"bios", "bootagent", "maint", "diag", "uos"}
+
+
+def test_holo_kill_names_the_mode_reason():
+    row = events_row("holo_kill")
+    for word in ("`mode`", "`eject`"):
+        assert word in row, f"holo_kill lacks {word}"
+
+
+def test_shell_request_names_the_keyboard_source():
+    row = events_row("shell_request")
+    for word in ("`console`", "`keyboard`", "`maint`"):
+        assert word in row, f"shell_request lacks {word}"
+
+
+def test_every_events_row_has_four_cells():
+    text = section(SPEC.read_text(), "### Events")
+    text = text[:text.index("| Stage | Must emit |")]
+    rows = re.findall(r"^\| `\w+` \|.*$", text, re.M)
+    assert rows
+    for row in rows:
+        cells = re.split(r"(?<!\\)\|", row)[1:-1]
+        assert len(cells) == 4, f"{len(cells)} cells: {row[:60]}"
+
+
 def test_whose_line_tables_name_only_stages_that_print_the_event():
     by = printed_by()
     stages = stage_names()

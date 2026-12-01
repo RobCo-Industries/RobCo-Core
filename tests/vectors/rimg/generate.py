@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the rimg seal and pack test vectors. See docs/spec/IMAGE_FORMAT.md.
+"""Write the rimg seal, pack and data test vectors. See docs/spec/IMAGE_FORMAT.md.
 
     generate.py [OUT_DIR]
 
@@ -27,7 +27,7 @@ def pattern(n, seed):
 
 
 def raw_image(magic="ROBCO78", subtype=0, load_addr=0x00800000, meta=True, code=0x40,
-              file_size=0, mem_size=None, abi=0x00010003, flags=None, hdr_version=1,
+              file_size=0, mem_size=None, abi=0x00020000, flags=None, hdr_version=1,
               hdr_size=64, word0=None, name=b"", icon_fill=0, length=None):
     """An image as objcopy leaves it: stub, header from the startup code, code."""
     start = rimg.HDR_END + (rimg.META_SIZE if meta else 0)
@@ -81,6 +81,20 @@ ICONS = {
 
 PAYLOAD = pattern(0x40, 1)
 SHORT_PAYLOAD = pattern(8, 2)
+LABEL = (b"version = 1\n\n[tape]\nstart = INTRO.HTP\n\n[items]\n"
+         b"1 = INTRO.HTP\n2 = SIDE_A.HTP\n3 = SIDE_B.HTP\n")
+
+
+def text_of(n):
+    """n bytes of text: lines of 37 printable characters and a line feed."""
+    line = bytes(0x20 + i % 0x5F for i in range(37)) + b"\n"
+    return (line * (n // len(line) + 1))[:n]
+
+
+def label_of(n):
+    """A label of n bytes: the version key, then comment lines."""
+    return (b"version = 1\n" + b"# pad\n" * (n // 6 + 1))[:n - 1] + b"\n"
+
 
 # (name, op, input bytes, options). Options are the vector keys.
 CASES = [
@@ -96,7 +110,7 @@ CASES = [
     ("seal_holo_name_16", "seal", raw_image(name=b"OLDNAME"), {"name": "ABCDEFGHIJKLMNOP"}),
     ("seal_holo_name_empty", "seal", raw_image(name=b"OLDNAME"), {"name": ""}),
     ("seal_holo_version_max", "seal", raw_image(), {"image_version": "65535.255.255"}),
-    ("seal_rom", "seal", raw_image("ROM1", 0, 0x00400000, abi=0x00010000),
+    ("seal_rom", "seal", raw_image("ROM1", 0, 0x00400000, abi=0x00020000),
      {"name": "DEITRIX", "title": "Deitrix", "icon": "icon_p1.pbm"}),
     ("seal_boot", "seal", raw_image("BOOT", 7, 0x8000, meta=False, abi=0x00020000),
      {"name": "robco"}),
@@ -120,7 +134,7 @@ CASES = [
     ("seal_err_load_addr", "seal", raw_image(load_addr=0x00810000), {}),
     ("seal_err_mem_size", "seal", raw_image(mem_size=0x00400001), {}),
     ("seal_err_mem_small", "seal", raw_image(mem_size=0x100), {}),
-    ("seal_err_abi", "seal", raw_image(abi=0x00020000), {}),
+    ("seal_err_abi", "seal", raw_image(abi=0x00010006), {}),
     ("seal_err_icon_16", "seal", raw_image(), {"icon": "icon_16.pbm"}),
     ("seal_err_icon_char", "seal", raw_image(), {"icon": "icon_badchar.pbm"}),
     ("seal_err_icon_raw_len", "seal", raw_image(), {"icon": "icon_100.bin", "icon_format": "raw"}),
@@ -136,7 +150,7 @@ CASES = [
      {"magic": "ROBCO78", "subtype": "0", "load_addr": "0x00800000"}),
     ("pack_holo_full", "pack", PAYLOAD,
      {"magic": "ROBCO78", "subtype": "1", "load_addr": "0x00800000", "name": "HOLO",
-      "image_version": "0.9.1", "abi_version": "1.4", "mem_size": "0x10000", "entry": "0x8",
+      "image_version": "0.9.1", "abi_version": "2.1", "mem_size": "0x10000", "entry": "0x8",
       "title": "Holo utility", "icon": "icon_p4.pbm"}),
     ("pack_rom", "pack", PAYLOAD,
      {"magic": "ROM1", "subtype": "0", "load_addr": "0x00400000", "name": "DEITRIX",
@@ -166,7 +180,7 @@ CASES = [
     ("pack_err_mem_small", "pack", SHORT_PAYLOAD,
      {"magic": "BOOT", "subtype": "7", "load_addr": "0x8000", "mem_size": "0x40"}),
     ("pack_err_abi", "pack", PAYLOAD,
-     {"magic": "ROM1", "subtype": "0", "load_addr": "0x00400000", "abi_version": "2.0"}),
+     {"magic": "ROM1", "subtype": "0", "load_addr": "0x00400000", "abi_version": "1.6"}),
     ("pack_err_name_17", "pack", PAYLOAD,
      {"magic": "BOOT", "subtype": "7", "load_addr": "0x8000", "name": "ABCDEFGHIJKLMNOPQ"}),
     ("pack_err_magic", "pack", PAYLOAD,
@@ -186,11 +200,56 @@ CASES = [
      {"magic": "BOOT", "subtype": "7", "load_addr": "0x8000", "mem_size": "-1"}),
     ("pack_err_mem_size_big", "pack", PAYLOAD,
      {"magic": "BOOT", "subtype": "7", "load_addr": "0x8000", "mem_size": "0x100000000"}),
+    ("data_raw", "data", b"\x5a", {"subtype": "2", "name": "ASSETS"}),
+    ("data_raw_full", "data", pattern(0x40, 9),
+     {"subtype": "2", "name": "ASSETS", "image_version": "1.2.3", "title": "Level data",
+      "icon": "icon_p1.pbm"}),
+    ("data_audio_8000", "data", pattern(8000, 5),
+     {"subtype": "3", "name": "VOICE", "title": "Field recording"}),
+    ("data_audio_hi_loop", "data", pattern(37500, 6),
+     {"subtype": "3", "name": "MUSIC", "rate": "37500", "loop": "yes"}),
+    ("data_text", "data", b"Line one.\n\tTabbed line.\r\nLast line, no line end",
+     {"subtype": "4", "name": "NOTE", "title": "A note"}),
+    ("data_text_max", "data", text_of(32768), {"subtype": "4", "name": "LONG"}),
+    ("data_label", "data", LABEL,
+     {"subtype": "5", "name": "TAPE", "title": "Field journal", "icon": "icon_p4.pbm"}),
+    ("data_label_min", "data", b"version = 1\n", {"subtype": "5", "name": "TAPE"}),
+    ("data_label_later", "data",
+     b"version = 2\n\n[tape]\nstart = not a name\n\n[items]\n1 = A.HTP\n2 = a.htp\n",
+     {"subtype": "5", "name": "TAPE"}),
+    ("data_label_max", "data", label_of(2048), {"subtype": "5", "name": "TAPE"}),
+    ("data_err_icon_first", "data", b"\x5a",
+     {"subtype": "9", "name": "X", "icon": "icon_16.pbm"}),
+    ("data_err_kind_program", "data", b"\x5a", {"subtype": "1", "name": "X"}),
+    ("data_err_kind_6", "data", b"\x5a", {"subtype": "6", "name": "X"}),
+    ("data_err_rate", "data", pattern(8000, 5),
+     {"subtype": "3", "name": "X", "rate": "44100"}),
+    ("data_err_rate_text", "data", b"", {"subtype": "4", "name": "X", "rate": "8000"}),
+    ("data_err_loop_label", "data", LABEL, {"subtype": "5", "name": "X", "loop": "yes"}),
+    ("data_err_empty", "data", b"", {"subtype": "2", "name": "X"}),
+    ("data_err_audio_short", "data", pattern(7999, 5), {"subtype": "3", "name": "X"}),
+    ("data_err_audio_short_hi", "data", pattern(8000, 5),
+     {"subtype": "3", "name": "X", "rate": "37500"}),
+    ("data_err_text_long", "data", text_of(32768) + b"\x80", {"subtype": "4", "name": "X"}),
+    ("data_err_text_high", "data", b"caf\xc3\xa9\n", {"subtype": "4", "name": "X"}),
+    ("data_err_text_ctrl", "data", b"bell\x07\n", {"subtype": "4", "name": "X"}),
+    ("data_err_text_cr", "data", b"lone\rreturn\n", {"subtype": "4", "name": "X"}),
+    ("data_err_label_long", "data", label_of(2049), {"subtype": "5", "name": "X"}),
+    ("data_err_label_syntax", "data", b"version = 1\nthis line is no key\n",
+     {"subtype": "5", "name": "X"}),
+    ("data_err_label_start", "data", b"version = 1\n[tape]\nstart = INTRO.TXT\n",
+     {"subtype": "5", "name": "X"}),
+    ("data_err_label_item", "data", b"version = 1\n[items]\n1 = TOOLONGNAME.HTP\n",
+     {"subtype": "5", "name": "X"}),
+    ("data_err_label_twice", "data",
+     b"version = 1\n[items]\n1 = SIDE_A.HTP\n2 = side_a.htp\n",
+     {"subtype": "5", "name": "X"}),
+    ("data_err_name_17", "data", b"\x5a", {"subtype": "2", "name": "ABCDEFGHIJKLMNOPQ"}),
 ]
 
 KEY_ORDER = ("op", "input", "magic", "subtype", "load_addr", "name", "image_version",
              "abi_version", "mem_size", "entry", "meta", "title", "icon", "icon_format",
-             "expect", "output")
+             "rate", "loop", "expect", "output")
 
 
 def run_case(op, data, opts, icons):
@@ -203,6 +262,12 @@ def run_case(op, data, opts, icons):
         version = None if version is None else rimg.parse_version(version)
         if op == "seal":
             out = rimg.seal(data, opts.get("name"), version, opts.get("title"), icon)
+        elif op == "data":
+            rate = opts.get("rate")
+            out = rimg.data_item(data, int(opts["subtype"], 0), opts.get("name"),
+                                 version or 0, opts.get("title"), icon,
+                                 None if rate is None else int(rate, 0),
+                                 opts.get("loop") == "yes")
         else:
             meta = {"yes": True, "no": False}.get(opts.get("meta"))
             abi = opts.get("abi_version")
@@ -230,7 +295,7 @@ def main(argv):
     for name, data in ICONS.items():
         with open(os.path.join(out_dir, name), "wb") as f:
             f.write(data)
-    lines = ["# rimg seal and pack vectors. Written by generate.py, do not edit.",
+    lines = ["# rimg seal, pack and data vectors. Written by generate.py, do not edit.",
              "# See docs/spec/IMAGE_FORMAT.md, section Test vectors.", ""]
     for name, op, data, opts in CASES:
         assert len(name) <= 24, name  # ini.h: 31 bytes per section name

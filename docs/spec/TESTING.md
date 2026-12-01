@@ -6,11 +6,11 @@ Every repo in the suite tests with the same harness from RobCo-Core. QEMU 10.1.2
 
 | Layer | What runs | Where |
 |---|---|---|
-| 1. Host tests | C unit tests built for the host from the real sources: klibc, CRC, `rimg`, boot info, tick maths, allocator, partitions, FatFs over a file, input queue and decoders, audio notes, sequencer and PCM engine, date and time, INI, the SD protocol over SPI and the holotape slot against a card model. 18 files, about 180 tests. Later: game logic, UI layout. | `tests/host/` |
+| 1. Host tests | C unit tests built for the host from the real sources: klibc, CRC, `rimg`, boot info, tick maths, allocator, partitions, FatFs over a file, input queue and decoders, audio notes, sequencer and PCM engine, date and time, INI, the SD protocol over SPI, the holotape slot against a card model, and the keypad scanner driver, its keymap and its input backend against a model of the chip. 64 files, 895 tests. Later: game logic, UI layout. | `tests/host/` |
 | 2. Tool tests | pytest for the host tools, the Makefile, the docs checker, and the file system against mtools | `tests/tools/` |
 | 3. Serial tests | Boot an image in QEMU and assert on `@RC` markers and text. 17 files, each run on every board. | `tests/target/` |
 | 4. Screen tests | Console cell grid dumped over the UART, plus QMP `screendump` compared with golden images | `tests/target/`, `tests/golden/` |
-| 5. Input tests | Key input over the console backend on the PL011 and the script backend on the mini UART. GPIO buttons and the dial with levels driven through qtest. | `tests/target/test_input.py`, `tests/target/test_input_gpio.py` |
+| 5. Input tests | Key input over the console backend on the PL011 and the script backend on the mini UART. GPIO buttons and the dial with levels driven through qtest. Keyboard keys through the `kbd` script line. | `tests/target/test_input.py`, `tests/target/test_input_gpio.py`, `tests/target/test_kbd.py` |
 | 6. Fault tests | Bad magic, bad CRC, out-of-slot images, a missing next stage, an undefined instruction, MMU faults. Later: truncated file, oversized file, crashing holotape. | `tests/target/` |
 
 The harness is Python with pytest and Pillow in a venv. `tests/harness/` holds the shared code:
@@ -76,6 +76,7 @@ Some tests attach more devices:
 |---|---|---|
 | `test_sdraw.py` | SD card image on the EMMC controller | `-drive if=sd,format=raw,file=sd.img` |
 | `test_input.py` | Mini UART as a second serial port | `boot(..., serial2=True)` |
+| `test_kbd.py` | Mini UART as a second serial port, for the `kbd` script line | `boot(..., serial2=True)` |
 | `test_rtc.py` | DS1338 RTC model, DS1307 registers, on I2C bus 1 | `-device ds1338,bus=i2c-bus.1,address=0x68` |
 | `test_spi.py` | W25Q32 SPI flash on the SPI0 bus | `-device w25q32,bus=spi` |
 | `test_gpiox.py` | Two PCA9554 GPIO expanders on I2C bus 1, inputs driven through qtest | `-device pca9554,bus=i2c-bus.1,address=0x20` and `0x21`, `boot(..., qtest=True)` |
@@ -434,11 +435,14 @@ Pi 2 runs only in QEMU. Real hardware is the authority for BCM2837, GPIO input, 
 
 | Gap | Fact | Coverage |
 |---|---|---|
-| GPIO input | An undriven pin reads 0 and pulls change nothing (V12, V19). There are no input lines, edge and level events are not modelled and no GPIO interrupt comes. A qtest write to GPSET0/1 or GPCLR0/1 sets the level of any pin (V19). | `test_input_gpio.py` drives buttons and the dial through `pigpio.py` on every board, and checks the stuck-line guard with every line low. Real contacts, pulls and edges run on the hardware checklist. |
+| GPIO input | An undriven pin reads 0 and pulls change nothing (V12, V19). There are no input lines, edge and level events are not modelled and no GPIO interrupt comes. A qtest write to GPSET0/1 or GPCLR0/1 sets the level of any pin (V19). | `test_input_gpio.py` drives buttons and the dial through `pigpio.py` on every board, and checks the stuck-line guard with every line low and with only the dial high. `test_controls.py` checks it on `examples/controls` with the push held and with every line low, and the host test `test_input_gpio.c` runs the guard on fake pins. Real contacts, pulls and edges run on the hardware checklist. |
+| Expander inputs | The `pca9554` model answers every transfer at once, has no bounce and cannot go silent. | `test_controls.py` drives the switch and the two buttons of `examples/controls` through `pigpiox.py`, and sets lines before the guest starts. To make every read fail it detaches the chip in the guest, which gives `GPIOX_ERR_DETACHED` where a dead chip gives `GPIOX_ERR_BUS`. The backend treats every failed read alike, and the host test `test_input_gpiox.c` covers the bus error. A dead bus, the pull-ups and real contacts run on the hardware checklist. |
+| Keypad scanner | No TCA8418 model. A transfer to `0x34` is not acknowledged, so the keyboard backend starts absent. | `test_kbd.py` types through the `kbd` script line, which runs the real layout and keymap. The host tests `test_kbd.c` and `test_input_kbd.c` run the driver and the backend on a model of the chip. Bounce, ghosting, the lamp and the bus timing need hardware. So do the register read with a STOP in it, the 10-event limit under a real stall, a pulled cable and a key held across a restart. See [Matrix keyboard](../HARDWARE_VALIDATION.md#matrix-keyboard). |
 | PWM audio | Not modelled. Reading PWM data-aborts on `raspi0` and `raspi1ap` (V7). On `raspi2b` and `raspi3b` writes are dropped. | Host tests for the notes, the sequencer and the PCM engine. The audio driver probes PWM and falls back to the trace backend, which the target test checks. PCM on the trace backend runs the real timer channel 3 IRQ. Sound runs on the hardware checklist. |
 | Real SPI signalling | QEMU ignores the rate, the mode and chip select. | `test_spi.py` checks the data path with the flash model. Rates, modes and chip select levels run on the hardware checklist. |
 | SD card in SPI mode | No SD card model attaches to SPI0 (V20). SPI0 has no chip select lines (V21). | A host-side card model tests the driver. See [SD card over SPI](#sd-card-over-spi). |
 | Watchdog countdown | `bcm2835_powermgt` resets at the PM_RSTC write and does not count PM_WDOG. A reset clears PM_RSTS to `0x1000`. | `tests/host/test_wdog.c` checks every register write. `test_wdog.py` checks that an armed watchdog resets the board and skips the kick, stop, reboot and halt cases by name. They run on the hardware checklist. |
+| RNG warm-up | `bcm2835_rng` has a word on every status read and counts no warm-up. | `tests/host/test_rng.c` runs the driver on a fake generator that gives no word for a set time. `test_gpio.py` checks the read path. The real warm-up time runs on the hardware checklist. |
 | SPI TFT | No model | The display interface is the same for HDMI and TFT, so HDMI goldens cover drawing. The TFT runs on the hardware checklist. |
 | I2C timing | Every transfer finishes at once. No clock stretching. | The bus rate, timeouts and clock stretching run on the hardware checklist. |
 | Cache and timing | QEMU does not model caches, memory types or the SMP bit | `test_mmu.py` checks the map, the faults and that every component still works. Speed and coherence run on the hardware checklist. |
@@ -446,11 +450,17 @@ Pi 2 runs only in QEMU. Real hardware is the authority for BCM2837, GPIO input, 
 
 ### GPIO buttons and dials in project tests
 
-A project test can drive the Pi's own button and dial lines. Boot with `qtest=True` and list every active-low line in `gpio_high=`, so it reads released before the guest starts. Then use `PiGpio` from `tests/harness/pigpio.py`: `press()`, `release()` and `tap()` for buttons, `bounce()` for chatter, `turn()` for a dial with 4 transitions per detent. Timing follows the host clock. Hold a press for several ticks of the guest, and use `slip()` on `io.log` to check how late the host was. Lines on an I2C expander use `set_irq_in` instead, as `test_gpiox.py` does.
+A project test can drive the Pi's own button and dial lines. Boot with `qtest=True` and list every active-low line in `gpio_high=`, so it reads released before the guest starts. Then use `PiGpio` from `tests/harness/pigpio.py`: `press()`, `release()` and `tap()` for buttons, `bounce()` for chatter, `turn()` for a dial with 4 transitions per detent. Timing follows the host clock. Hold a press for several ticks of the guest, and use `slip()` on `io.log` to check how late the host was. Lines on an I2C expander use `set_irq_in` instead, through `PiGpiox` from `tests/harness/pigpiox.py`. Add the model with `device_args()` and set lines the guest reads first with `pre_start=`.
 
 | Function | What it does |
 |---|---|
 | `boot(..., qtest=True, gpio_high=pins)` | Drives `pins` high before the guest starts |
+| `boot(..., pre_start=fn)` | Calls `fn(qemu)` once after the `gpio_high` writes, before the guest starts (V24) |
+| `device_args(addr=0x20, dev_id="xpad")`, `device_path(dev_id="xpad")` | QEMU arguments for one `pca9554` model on I2C bus 1, and its QOM path |
+| `PiGpiox(target, dev_id="xpad", names=None, active_low=True)` | Wraps the qtest socket for that model's input lines. Takes a `Vm` or a `Qemu`. |
+| `PiGpiox.set(pin, level)`, `press(pin)`, `release(pin)`, `tap(pin, hold_s)` | Line levels through `set_irq_in`, buttons active low unless `active_low=False` |
+| `PiGpiox.port(mask, bits)` | Sets each pin in `mask` to its bit |
+| `PiGpiox.select(lines, pos)`, `one_of(lines, pos)` | A one-of-N switch at `pos`: the other lines go high first, then the line of `pos` low. `None` leaves every line high. |
 | `PiGpio(vm, board, names=None, active_low=True)` | Wraps the qtest socket. `names` maps button names to pins. |
 | `set(pin, level)`, `get(pin)` | Writes a level through GPSET or GPCLR, reads the GPLEV bit |
 | `press(pin)`, `release(pin)`, `tap(pin, hold_s)` | Button levels, active low unless `active_low=False` |
@@ -494,6 +504,10 @@ A wait gives up after 2 s, so a lost event fails the check that follows. A stall
 A bad run can still change the guest's state. A dial turn tried again may have lost or added a step, and that step stays in the dial total. So a check of the whole total leaves out the change of each run tried again, and still fails on a step outside every run. The next run starts clean: each turn ends at the rest state, and the decoder clears its partial count there. `quad_rest_clears_any_history` in `tests/host/test_input_quad.c` proves that rule.
 
 `tests/target/conftest.py` counts host timing skips per board in each session. A skip counts against its test's board parameter. Tests with no board share one bucket. Each board allows 1 skip. A session fails when any one board goes over, even if the other boards skip none. Its summary lists each counted skip with its board and numbers, and names the boards over the limit. Other skips, such as a board QEMU lacks, do not count. On a loaded machine, `--timing-skips-max=N` allows N skips per board. `make test-target` passes `-rs`, so the log shows every skip reason. Project tests get this rule only by copying the target conftest, since `harness.plugin` does not include it.
+
+### The keyboard in project tests
+
+A stage's test types through `kbd <key> <1|0>` on the stage's script port. The line works with no chip, because the keyboard backend sets it up at its start. Before that start the line answers `err no keyboard`. Key numbers come from [the terminal's layout](../guide/api/kbd.md#the-terminals-layout). `wait <ms>` holds a key for guest time. Lines that must keep a guest-time gap go out in one write, as `tests/target/test_kbd.py` does. In QEMU a stage's start finds the chip absent, so no stage test reads a chip. The handoff between two stages is proved on the chip model, in `tests/host/test_input_kbd.c`.
 
 ### SD card over SPI
 
@@ -555,6 +569,7 @@ What stays for hardware: real cards and their timing, the slow start and the off
 | V21 | SPI0 drives no chip select lines. Every device on bus `spi` gets every byte, whatever the CS field says, and the replies are ORed. Each device needs its own `cs=` index. | Never putting two devices on the bus in one test |
 | V22 | A read-only drive is refused as an SD card. QMP `eject` and `blockdev-change-medium` work on the `sd0` drive, and EMMC present state bits 16 and 18 follow them. | Card removal tests on the EMMC path |
 | V23 | Guest code moves 2 MiB through the SPI0 FIFO, one byte at a time, in about 2 s on every board | Test time budgets for SPI drivers |
+| V24 | A `pca9554` input level set with qtest `set_irq_in` on a stopped machine stays when the guest starts | `boot(..., pre_start=fn)` and the expander position at power-on |
 
 V4 and V8 are not checked.
 
@@ -580,16 +595,17 @@ CI runs in the `robco-ci` container, built from `ci/Dockerfile` in RobCo-Core. I
 
 The image tag is a content tag. It is the first 12 hex characters of the SHA-256 of `ci/Dockerfile`. `ci/IMAGE_TAG` stores it. CI fails if `ci/image-tag.sh` gives a different value. The image is `ghcr.io/robco-industries/robco-ci:<tag>`. A new Dockerfile gives a new tag, so a repo never runs on a container it did not pin.
 
-RobCo-Core's own `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests. It has four jobs:
+RobCo-Core's own `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests. It has five jobs:
 
 | Job | What it runs |
 |---|---|
+| `workflows` | `make check-workflows`, the workflow guard below |
 | `image` | Checks that `ci/IMAGE_TAG` equals `ci/image-tag.sh`, then builds and pushes the container if that tag does not exist yet |
 | `host` | `make test-host HOST_SANITIZE=require` |
 | `canary` | `make venv && make test-canary` |
 | `test` | `make venv && make test-tools test-docs test-spikes test-examples test-target` |
 
-`host`, `canary` and `test` run inside the container and need `image`. Together they run every target `make test` runs. The container runs as root, and socket paths stay under the system temporary directory.
+`image` needs `workflows`: the job that can write packages starts only after the guard passed. `host`, `canary` and `test` run inside the container and need `image`. With `workflows`, they run every target `make test` runs. The container runs as root, and socket paths stay under the system temporary directory.
 
 Each sibling repo calls the reusable workflow `.github/workflows/robco-ci.yml` from RobCo-Core with the tag from `ci/IMAGE_TAG` in its RobCo-Core submodule. It checks out with `submodules: recursive` and runs two jobs in the container:
 
@@ -597,6 +613,77 @@ Each sibling repo calls the reusable workflow `.github/workflows/robco-ci.yml` f
 |---|---|
 | `build` | `make CI=1 <make-targets>`, default `all`. Uploads `artifact-path` as the `build` artifact when it is set. |
 | `test` | `make CI=1 <test-targets> BOARD=<board>` once per board in `boards`, default `raspi0` and `raspi2b`. Skipped when `test-targets` is empty. |
+
+### Workflow guard
+
+`tools/check_workflow_exprs.py` reads workflow files line by line and fails closed. It needs Python 3 and no YAML library. It has two rules.
+
+- A `${{ }}` expression passes only on a plain `KEY: value` line, closed on that line, under a bare `KEY:` line. The key must not be `run`, `script`, `shell`, `args` or `entrypoint`. The value holds no quote outside the expression and is not a flow value. An expression in block text fails, and so does an anchor or an alias. A script reads the value from `env:`, so a branch or tag name cannot run as shell code.
+- Each `uses:` names a full 40 hex digit commit. An action adds its tag in a comment, as in `uses: actions/checkout@<commit> # v4.4.0`. A reusable workflow called by path needs the commit and no comment. A `docker://` image needs a `sha256` digest. A local `./` action passes.
+
+The second rule fails closed too. Any line that holds the word `uses` outside a comment and outside block text must take one plain form: spaces as indent, an optional `- `, the bare key `uses`, a colon, one space, the unquoted reference, and for an action ` # <tag>`. The line sits under a bare `KEY:` line, and no deeper line continues the value. Every other spelling fails as a form the guard cannot check. That covers a space before the colon, a quoted key or value, a flow mapping or sequence, a tab, a block scalar, a value over two lines, an explicit `?` key, a `!` tag, `uses` after other content and the word in any other key or value. A file that holds the word fails once on an anchor, an alias, a merge key, a second YAML document, a byte order mark or a carriage return.
+
+The rule covers `jobs.<id>.uses` and `docker://` actions. It does not check `container:`, `services:` or any `image:` key. Their tags can move.
+
+It prints one line per finding and exits 1, or exits 0 when clean. `--no-pins` skips the second rule.
+
+A project that includes `mk/robco.mk` gets `make check-workflows`, which checks every file in `.github/workflows`. Add it to the `make-targets` of the reusable workflow, or to `make test`, so CI runs it.
+
+### Nightly
+
+A suite release ships the `pins` cards of a night that the release workflow runs at the release commits. [RELEASING.md](../RELEASING.md) says how.
+
+`.github/workflows/nightly.yml` builds the five siblings at their default heads every night at 03:17 UTC and runs the whole-chain tests on the real images. Deitrix builds on the Pip-OS head. A run plans one or two pairings:
+
+| Pairing | Library under each stage | Boards |
+|---|---|---|
+| `pins` | Each repository's own pin. Deitrix takes the pin of the Pip-OS head. | All the boards a sibling lists |
+| `core-head` | The planned RobCo-Core commit under all five siblings | `raspi0` and `raspi2b` only, when the sibling lists them |
+
+A sibling that lists neither `raspi0` nor `raspi2b` fails the `plan` job when `core-head` is planned, since GitHub rejects an empty matrix. `pins` tells whether the heads chain today. `core-head` tells whether the next pin move breaks a sibling. The planned commit is the one the `plan` job checks out from `core_ref`, or `main`. In `core-head` every job checks the sibling out without its submodules, then checks that commit out into its `external/robco-core`, or `external/pip-os/external/robco-core` for Deitrix. The image tag is the `ci/IMAGE_TAG` of that commit. A red job in either pairing fails the run. The two pairings do not block each other: the jobs after `stages` and the card jobs run whatever the earlier jobs gave, so a red `pins` still lets `core-head` run. An entry whose pairing broke earlier finds no artifact and fails at its download step. Read the two together:
+
+| `pins` | `core-head` | It tells |
+|---|---|---|
+| Green | Green | The heads chain today and will after the pin moves |
+| Red | Green | Two pins disagree on a contract. Moving the pins fixes it. |
+| Green | Red | A library change breaks a sibling. Fix it before the pin move, or in it. |
+| Red | Red | A stage's own code, or a contract both sides broke |
+
+| Job | What it runs |
+|---|---|
+| `plan` | Checks out the six repositories, runs `tools/nightly/plan.py`. It resolves every ref to a commit once, runs each sibling's `check_pins.sh` once when `pins` is planned, and not for `core-head` alone, which does not use the sibling's CI pin, reads each image tag from `ci/IMAGE_TAG` in the library the sibling builds on, and writes the version table to the run summary. The matrices and the table read one record per built repository: its commit, the library and Pip-OS commits it builds with and its image tag. Deitrix takes the library and tag of the Pip-OS head, and its row says where each differs from its own pin. When `core-head` is planned, a line under the table names the RobCo-Core commit and the image tag it builds on, since the Library and Image tag columns show the `pins` side. |
+| `stages` | `make CI=1 all` in RETROS-BIOS and in MFBootAgent. Uploads their images for the later jobs. |
+| `card-terminal` | `make CI=1 all sdimage CHAIN=1` in UOS with the two stage images. Packs the card, boots the packed bytes on `raspi2b` and uploads `card-terminal-<pairing>` only when the boot passed. |
+| `card-pipboy` | `make CI=1 all sdimage kernel` in Deitrix. Packs the card and the kernel, boots them on `raspi0` and uploads `card-pipboy-<pairing>` only when the boot passed. |
+| `agent-chain` | `pytest tests -k whole_chain` in MFBootAgent with `--retros-img`, once per board |
+| `uos-chain` | The same in UOS with `--retros-img` and `--mfboot-sys`, and the card in `ROBCO_CHAIN_CARD`, once per board |
+| `pipboy` | `pytest tests -k "whole_chain or first_screen or navigation or setting_survives_a_reboot"` in Deitrix on the uploaded card and kernel, once per board |
+
+Every job runs in the `robco-ci` image of the tree it builds or tests. A nightly test is a function whose name starts with `test_whole_chain` in the repository of the last stage it reaches. A new one needs no change here.
+
+`tools/nightly/junit_gate.py` judges each test job from its JUnit file. The job is red when the file is missing, holds no test, has a failure or an error, or has a skip. One skip per job whose reason starts with `host timing:` passes. A job where no test passed is red, so a night where every whole-chain test skips is red. The gate writes one line per test to the run summary.
+
+When the test step fails, the step "Rerun failed tests" runs `pytest --lf` once and writes `results/rerun.xml`. The rerun tells two kinds of red apart. The gate labels a failed test `FLAKY` when it passed on the rerun, and `BROKEN` when it failed again or is missing from the rerun. Each label gets its own error annotation and shows in the run summary. The job stays red in both cases, so a flaky test gets fixed, not hidden. A rerun file that cannot be read, a rerun file after a green first run and a rerun that ran other tests also keep the job red.
+
+`tools/nightly/pack_card.py` refuses a card that holds `bootcode.bin`, `start.elf` or `fixup.dat`, the names in the `FILES` line of `tools/fetch_firmware.sh`. It reads the FAT directory entries of every partition itself, so a hidden or system file, a long or short name in any case and a file at any folder depth all count. It fails closed: a folder with starting cluster 0, a cluster out of range, a chain shorter or longer than its file, a size past the partition, a long name with no short entry, a volume label bit outside the root label, an invalid short name, a FAT32 root cluster of 0 and FAT copies that differ all fail the job. It skips only what a healthy card holds: deleted entries, the volume label in the root and the `.` and `..` entries. Then it writes the card, `SHA256SUMS` and `VERSIONS.txt`, the version table.
+
+Nothing is kept that was not booted. `tools/nightly/boot_card.py` checks the packed card against `SHA256SUMS`, copies it and boots the first-stage image with the copy as the SD card, `snapshot=on`, through the harness in `tests/harness`. It passes when the markers show every step in order and no stage prints `error`, `panic`, `exception`, `shell`, `halt` or `rom_kill`. The terminal steps are the BIOS `boot`, `load` of `/ROBCO/MFBOOT.SYS` and `jump`, the agent's `boot`, `handoff trusted=1`, `load` and `jump`, and UOS's `boot`, `handoff trusted=1` and `ready screen=login`. The Pip-Boy steps are Pip-OS's `boot`, `load` and `jump`, then the ROM's `deitrix: ready` line. BOOT_PROTOCOL.md names a `deitrix` `ready` marker, which Deitrix does not print yet, so either form counts. Last, it checks that neither the card nor the copy changed. The `uos-chain` tests boot the packed card from `ROBCO_CHAIN_CARD`. The `pins` cards are kept 14 days, the `core-head` cards 3 days, the stage images 3 days, the failure folders 7 days. A failure folder holds the JUnit file and the temp folders of the failed tests.
+
+A red night is a failed run. GitHub emails the person who last changed the `cron` line, and the badge in the README turns red. The red job names the repository to look at:
+
+| Red job | First look |
+|---|---|
+| `plan` | The sibling the message names: its pin and its workflow tag disagree |
+| `stages`, `card-*` | The repository that failed to build |
+| `agent-chain` | The last `stage=` marker in the log: `bios` is RETROS-BIOS, `bootagent` or `diag` is MFBootAgent |
+| `uos-chain` | The same rule: `bios`, `bootagent`, `maint`, then `uos` |
+| `pipboy` | `stage=pipos` lines are Pip-OS, `deitrix:` lines are Deitrix |
+
+To start a run by hand, open Actions, pick `nightly` and use "Run workflow". The inputs `core_ref`, `retros_ref`, `mfboot_ref`, `uos_ref`, `pipos_ref` and `deitrix_ref` take a branch, a tag or a commit. Empty means the default branch. Set one to prove a branch before its merge. `pairing` takes `both`, `pins` or `core-head`. `both`, the default and the schedule's value, plans `pins` then `core-head`. The summary heading names the pairings planned.
+
+Another workflow of RobCo-Core can call the nightly with `uses: ./.github/workflows/nightly.yml` and the same seven inputs. There `pairing` is a string with the default `both`, and `plan.py` refuses any other value. A called run has its own concurrency group, named after its caller and the caller's ref, so it neither waits behind nor replaces a scheduled night or a call from another ref. Both card builds get `CARD_NOTE`, the absolute path of the downloaded `VERSIONS.txt`. UOS puts it on the terminal card as `/ROBCO/VERSIONS.TXT` and Deitrix on the Pip-Boy card as `/PIPBOY/VERSIONS.TXT`.
+
+GitHub switches a schedule off after 60 days with no activity in RobCo-Core. Before a release, check that the last scheduled run is under two days old.
 
 ### Catch CI failures before a push
 

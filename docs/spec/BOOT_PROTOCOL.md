@@ -566,7 +566,7 @@ Where the keys or the values of an event differ by stage, the last column says s
 | `holo_start` | `name` | `pipos` | Pip-OS enters a holotape: the launch starts. `name` is the file name that `holo_launch` took, with no folder. |
 | `holo_error` | `code name` | `pipos` | A holotape failed to load, and no launch starts. `code` uses the names from [IMAGE_FORMAT.md](./IMAGE_FORMAT.md). |
 | `holo_exit` | `status` | `pipos` | The holotape returned or called `exit`. `status` is its exit status, 0 to 255. |
-| `holo_kill` | `reason pc` | `pipos` | Pip-OS killed a holotape. `reason` and `pc` work as in `rom_kill`. `reason` is also `eject` when the slot card of a running tape was pulled. Every `holo_kill` carries `pc`. For `eject`, `pc` is the tape's program counter at the syscall where Pip-OS ended it, in the same format as for a fault. |
+| `holo_kill` | `reason pc` | `pipos` | Pip-OS killed a holotape. `reason` and `pc` work as in `rom_kill`. `reason` is also `eject` when the slot card of a running tape was pulled. From Pip-OS ABI 2.0 it is `mode` when the mode selector ended the tape, see [The mode selector and holotapes](./PIPOS_ABI.md#the-mode-selector-and-holotapes). Every `holo_kill` carries `pc`. For `eject` and `mode`, `pc` is the tape's program counter at the syscall where Pip-OS ended it, in the same format as for a fault. |
 | `run` | `tape key` | `runner` | The runner ROM is about to launch the tape `tape`. `key` is the key of this run. See [The key of a run](./SDK_PACKAGE.md#the-key-of-a-run). |
 | `done` | `result rc key` | `runner` | The run is over. `result` says how, `rc` is what `holo_launch` returned and `key` repeats the key of `run`. With `result=config` it has `why` and no `key`. See [Runner markers](./SDK_PACKAGE.md#runner-markers). |
 | `init` | `fb console tick hz` | `bios` | Return codes of the hardware set-up, and the tick rate |
@@ -577,7 +577,7 @@ Where the keys or the values of an event differ by stage, the last column says s
 | `settings` | `delay_ms beep scheme` | `bios` | The `[bios]` settings in use |
 | `beep` | `state` | `bios` | The power-on beep. `state` is `played` or `failed`, with `rc`, `off`, or `skipped`, with `reason`, the result of the audio probe. |
 | `key_window` | `ms` | `bios` | The key window starts |
-| `shell_request` | `source` | `bios` | A key came in the key window, from `console` or `maint` |
+| `shell_request` | `source` | `bios` | A key came in the key window, from `console`, `keyboard` or `maint`. A `kbd` line of the maintenance port counts as `keyboard`, since it goes through the keyboard's keymap. |
 | `key_window_end` | `key` | `bios` | The key window ended. `key=1` when a key came. |
 | `bootinfo` | `flags caps dev part_lba fdt_size` | `bios`, `bootagent` | The boot info as handed over, right before `jump`. `bootagent` has `flags caps dev part_lba path cmdline_len scheme cx cy`, and no `fdt_size`. |
 | `idle` | | `bios`, `bootagent`, `uos` | The boot stopped and the stage waits in its idle loop. `uos` prints it after `halt` and after `panic`: it stopped, and only its maintenance port answers. |
@@ -605,6 +605,7 @@ Where the keys or the values of an event differ by stage, the last column says s
 | `dev` | `name state` | `uos` | A device changed state |
 | `wdog` | `result timeout_ms` | `uos` | The device watchdog. `result` is `on` or `off` when it starts, with `outputs`, the count of output devices it guards, and `rc`. `result=expired` means the loop stopped kicking it for `timeout_ms`, and the board restarts. |
 | `holo` | | `uos`, `pipos` | `uos`: a holotape event. `pipos`: one line at boot with `count`, the number of holotapes in `/PIPBOY/HOLO`. |
+| `keyboard` | `result rc attach` | `bios`, `bootagent`, `maint`, `diag`, `uos` | The stage started the matrix keyboard. `result` is `active` when the chip answered and took its registers, `absent` when nothing answered at `0x34`, `error` for any other failure, or `off` when a setting of the stage's own turned the keyboard off, with no transfer. `rc` is what `input_kbd_start()` returned and `attach` what the last `kbd_attach()` returned. See [Terminal keyboard](#terminal-keyboard). |
 
 What a stage must emit. This table picks from `Printed by` and assigns nothing: every event of a row has that stage in `Printed by`. A stage emits each event of its row when the case of the event occurs. It may print the other events that `Printed by` gives it, and events that the table above does not list.
 
@@ -638,7 +639,7 @@ Besides the loader codes from [IMAGE_FORMAT.md](./IMAGE_FORMAT.md) and `io`, RET
 
 ### First-stage self test
 
-RETROS-BIOS runs eight probes in this order. This order is a draft.
+RETROS-BIOS runs nine probes in this order. This order is a draft.
 
 | Probe | Passes when | `absent` when | Stops the boot |
 |---|---|---|---|
@@ -650,8 +651,9 @@ RETROS-BIOS runs eight probes in this order. This order is a draft.
 | `rng` | The hardware RNG gives a value | No peripheral base | No |
 | `rtc` | A DS1307 or DS3231 answers and its time reads | No chip answers | No |
 | `audio` | `audio_init()` returns 0 | `audio_init()` returns `AUDIO_ERR_NO_PWM` or `AUDIO_ERR_PIN` | No |
+| `keyboard` | The keypad scanner answers at `0x34` and takes its registers. The probe starts the keyboard. | Nothing answers at `0x34` | No |
 
-Memory runs first because everything after it needs memory. Video runs before the timer because the framebuffer and the mailbox do not wait on the timer. The timer runs before every probe that waits on it. After a stopped timer, every later probe is `skipped` with `after=timer`. After a failed memory test, every later probe but `timer` is `skipped` with `after=memory`. The timer probe still runs, because the shell may open after a failed memory test and the shell waits on the timer. A failed memory test gives `code=memtest`, a stopped timer `code=timer`, and a failed `sd` or `fat` probe `code=io` with `what=sd` or `what=fat`.
+Memory runs first because everything after it needs memory. Video runs before the timer because the framebuffer and the mailbox do not wait on the timer. The timer runs before every probe that waits on it. After a stopped timer, every later probe is `skipped` with `after=timer`. After a failed memory test, every later probe but `timer` is `skipped` with `after=memory`. The timer probe still runs, because the shell may open after a failed memory test and the shell waits on the timer. After a failed memory test the `keyboard` probe is skipped like the others, and the stage starts the keyboard itself before it opens the shell. A later run of the self test from the shell reports the keyboard's state and does not start it again. A failed memory test gives `code=memtest`, a stopped timer `code=timer`, and a failed `sd` or `fat` probe `code=io` with `what=sd` or `what=fat`.
 
 ## Failure behaviour
 
@@ -679,6 +681,31 @@ After any of these stops RETROS-BIOS never jumps and never reboots by itself, so
 
 A stage that has an emergency shell provides its own. Today only RETROS-BIOS has one. RobCo-Core has none: `loader_load_fallback()` returns the result and prints nothing, and the stage decides what to print and where to go. `examples/chain1`, built with `CHAIN1_SD`, follows the RETROS-BIOS rows above for its markers. Where RETROS-BIOS would enter its shell, it prints `ev=shell` with the reason, then `ev=halt`, and halts.
 
+## Terminal keyboard
+
+This section is a draft.
+
+RETROS-BIOS, MFBootAgent, the maintenance image, the diagnostics image and UOS can each read the terminal's matrix keyboard. Each stage starts it itself: `i2c_init(100000)`, then `input_kbd_start()` with `kbd_terminal`. See [the input backend](../guide/api/kbd.md#the-input-backend).
+
+A stage assumes nothing from the stage before, because every stage also boots alone:
+
+| Thing | What the stage before may have left | What a stage does |
+|---|---|---|
+| The I2C bus | Off, or on at any rate | Calls `i2c_init()` itself. The call can run again. |
+| The chip's registers | As after power-on, or set up | The attach writes its whole plan and reads it back |
+| The FIFO and the flags | Keys typed while an image loaded | The attach empties the FIFO and clears the flags. Those keys are dropped. |
+| A key still held | The chip knows it as down | The guard drops every chip event of the first 100 ms after the attach. The key's release then matches no press. |
+| The caps lock | On or off, with the lamp to match | Starts with the lock off. The attach puts the lamp out. |
+| Shift, Ctrl and the layer key | Held or not | Start as not held. A held one counts again from its next press. |
+
+So a key held across a handoff types nothing into the next stage.
+
+- The boot info carries nothing about the keyboard. Its format does not change.
+- `BOOT.CFG` has no key for the keyboard, in no section. RETROS-BIOS, MFBootAgent, the maintenance image and the diagnostics image always look for the chip. A chip that does not answer never stops a boot. It costs one transfer that nobody answers.
+- In those four images a held character key types one character. Named keys repeat after 500 ms, then every 150 ms.
+- A stage that starts the keyboard prints `keyboard` once, when the start ran.
+- The arrows are the layer key with I, J, K and L. `RETURN` is SELECT. `ESC` and `BACK` are BACK. See [the terminal's layout](../guide/api/kbd.md#the-terminals-layout).
+
 ## First-stage emergency shell
 
 RETROS-BIOS has an emergency shell on the PL011 and on the screen console. This section fixes when it opens, its markers and the maintenance port. The command set, such as `HELP`, `INFO`, `POST`, `DIR`, `BOOT`, `CONTINUE`, `DIAG` and `REBOOT`, is the BIOS's own business: see the RETROS-BIOS user manual. This section is a draft.
@@ -687,7 +714,7 @@ RETROS-BIOS has an emergency shell on the PL011 and on the screen console. This 
 
 | Cause | `shell reason=` | Result |
 |---|---|---|
-| A key in the key window, on the console or the maintenance port | `key` | The shell opens. The boot waits in it. |
+| A key in the key window, on the console, the keyboard or the maintenance port | `key` | The shell opens. The boot waits in it. |
 | `shell` on the maintenance port before the key window ends | `maint` | The shell opens at the end of the window, also with `delay_ms = 0` |
 | A load error, or `code=io` from the `sd` or `fat` probe | The error `code` | The shell opens under the error lines |
 | A failed memory test with a timer that passed | `memtest` | The stage shows a warning that results may be wrong, then opens the shell |
@@ -727,7 +754,7 @@ The maintenance port answers in every phase, also in the halted state. In QEMU i
 | `paging on`, `paging off` | Turns the shell's pager on or off. It is on at boot. Tests turn it off. |
 | `reboot` | Prints `reboot` and restarts the board through the watchdog |
 
-The shell reads its lines from the PL011 console only. A script drives it by writing the command line to the console.
+The shell reads its lines from the PL011 console and from the matrix keyboard. A `key` or `char` line of the maintenance port types nothing into it. A `kbd` line does. A script still drives it by writing the command line to the console.
 
 ## Second stage
 
@@ -872,7 +899,7 @@ The image needs no login. Physical presence at the terminal, with its card, is t
 - From the menu the name plays no part. Any entry whose image has subtype 2 is a maintenance image and gets bit 1.
 - It applies the [trust rule](#trust-rule). With a trusted block it adopts the agent's screen, as `DIAG.SYS` does. Alone, or with a block it does not trust, it starts its own screen.
 - It mounts the boot volume, reads the `[maint]` section of `BOOT.CFG`, then shows its menu and prints `ready`. A boot volume that does not mount does not halt the image: the menu shows, and each tool that needs the card reports it.
-- It is driven by the console keys, the six buttons and the maintenance port, with a menu like `DIAG.SYS`. It applies the rule of [Buttons held when a screen opens at start](#buttons-held-when-a-screen-opens-at-start) from the moment its menu shows.
+- It is driven by the console keys, the six buttons, the matrix keyboard and the maintenance port, with a menu like `DIAG.SYS`. It applies the rule of [Buttons held when a screen opens at start](#buttons-held-when-a-screen-opens-at-start) from the moment its menu shows.
 - It may show whether it was started by a request, from bits 1 and 3 of a trusted block. It acts on neither bit.
 
 ### Tools

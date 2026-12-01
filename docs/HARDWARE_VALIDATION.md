@@ -203,6 +203,7 @@ This run does not show: the variants `build/kfault`, `build/ksvc` and `build/kmm
 | Audio probe | All | `examples/audio` | `ev=backend name=pwm probe_pwm=ok err=0` and the expected pins |
 | Mini UART script channel | Pi 3 or Zero 2 W first | `examples/input`, with the adapter on GPIO 14 and 15 at ALT5 and `core_freq` fixed in `config.txt` | `ready`, then `ok` answers at 115200 baud |
 | Input stuck-line guard | All, nothing wired | `examples/input` | `ev=gpio status=active`, not `disabled_stuck`, since the pull-ups read high |
+| Hardware RNG warm-up | All | `examples/gpio` from power-on, then send `r` and read the second boot | `ev=rng` with `rc=0` and `a` different from `b`. `us=` is the time from `rng_init()` to the first word. From power-on that is the warm-up of the generator: write it down for each board. It must stay well under 3000000, the limit of `rng_read()`. A value above 1500000 means the limit must rise. The second boot tells whether a reset stops the generator: a small `us=` means it kept running. QEMU has a word at once and shows none of this. Seen on a Pi Zero W on 2026-11-27, with the earlier limit of a million status reads: the first read after `rng_init()` returned `RNG_ERR_TIMEOUT`. Open on every board. |
 
 ## HDMI screen
 
@@ -212,6 +213,7 @@ This run does not show: the variants `build/kfault`, `build/ksvc` and `build/kmm
 | Console with caches | All | `examples/demo` variant `build/mmu` | Console text appears as it is written |
 | Spike baseline | All | `spikes/s3-fb-mmu` | The same screen, `ev=fill` times and `smp_write=` on the `ev=mmu` line |
 | VC bus alias | All | `examples/console` | The console draws. The alias in [BOARD_SUPPORT.md](./spec/BOARD_SUPPORT.md#detection-table) is right. |
+| Screen brightness | All | `examples/console`: send `x` for a full screen, then `b` three times | The screen dims in two steps and comes back, with no torn row. Write down the three `us=` values of the `ev=brightness` lines. Not yet validated on any board. |
 
 ## SD card
 
@@ -249,6 +251,9 @@ QEMU pulls the card with QMP and sets the card inserted bit. A real slot may not
 |---|---|---|---|
 | GPIO buttons | All | `examples/input`, buttons on the pins in [BOARD_SUPPORT.md](./spec/BOARD_SUPPORT.md#pins) | `ev=gpio status=active`, one press and one release per click |
 | Rotary dial | All | `examples/input` | One dial event per detent, positive for clockwise. Swap A and B if the sign is wrong. |
+| Terminal volume knob | All, open on every board | `examples/input`, the encoder on GPIO 23 and 24 as [Terminal knobs](./spec/BOARD_SUPPORT.md#terminal-knobs) wires it | One dial event per detent on dial 0, positive for clockwise. Swap A and B if the sign is wrong. |
+| Terminal brightness knob | All, open on every board | `examples/input`, the encoder on GPIO 16 and 19 as [Terminal knobs](./spec/BOARD_SUPPORT.md#terminal-knobs) wires it | No image of the library reads a dial on these pins. `examples/input` reads GPIO 16 as its dial push, so a turn shows presses and releases of `dial_push`. That proves line A and its pull-up only. Line B on GPIO 19 stays untested. |
+| Four dials and a push | All | `examples/controls`, encoders and push on the GPIO of [Pip-Boy controls](./spec/BOARD_SUPPORT.md#pip-boy-controls) | Hold the push at power-on: `ev=gpio status=active` and a press of `dial_push`. Then one dial event per detent on each of the four dials, with its own index. |
 
 ## Speaker or piezo
 
@@ -257,8 +262,14 @@ Use the audio jack on a Pi 1, 2 or 3. On a Pi Zero, add a filter or a piezo on G
 | Component | Boards | Run | Look for |
 |---|---|---|---|
 | PWM sound | All | `examples/audio` | The beep, the arpeggio, the tune at 60% volume, the looped alarm for about 700 ms, and the 440 Hz tone cut by 880 Hz. Keys `b`, `s`, `t`, `l`, `i` and `a` replay each case. |
-| PCM sound | All | `examples/audio` | After the tones, rising chirps: 100 ms at 8000 Hz, 100 ms at 22050 Hz and half volume, one cut at 200 ms, a 440 Hz tone cut by a chirp cut by 880 Hz, a 25 ms chirp looped for 300 ms, one second at 22050 Hz, then three queued chunks at 8000 Hz that play as one 300 ms chirp. No pitch wobble, and no click between chunks. Key `p` replays the first chirp, key `c` the queued chunks. Not yet validated on any board. |
+| PCM sound | All | `examples/audio` | After the tones, rising chirps: 100 ms at 8000 Hz, 100 ms at 22050 Hz and half volume, 100 ms at 37500 Hz, one cut at 200 ms, a 440 Hz tone cut by a chirp cut by 880 Hz, a 25 ms chirp looped for 300 ms, one second at 22050 Hz, then three queued chunks at 8000 Hz that play as one 300 ms chirp. No pitch wobble, and no click between chunks. Key `p` replays the first chirp, key `c` the queued chunks. Not yet validated on any board. |
+| PCM at the carrier rate | All | `examples/audio` | The `pcm_top` case: 100 ms at 37500 Hz, the top rate. That is 37500 sample IRQs a second, one per 26.7 us. Their cost on a board is not measured. Measure the handler time, and check that the tick, the UART and the keys keep up while it plays. The chirp sounds clean, with no pitch wobble. A voice from `audio_play_voice()` adds a few multiplies and two table reads per sample, and a walk over spans when a late IRQ crosses a span edge: measure the handler time in the `pcm_voice` case too. An estimate, not measured: 2 to 4 us per sample IRQ with caches on, 8 to 15 % of the CPU at 37500 Hz. Not yet validated on any board. |
 | Forced PWM | A board where the probe says `ignored` | `examples/audio` variant `build/pwm` | The sound still plays |
+| Sample overlay | All | `examples/audio` | The `pcm_mix` case, after the queued chunks: two chirps, each with a second chirp added over part of it. Both overlays start and end mid-wave, so a click there is expected: this case checks the timing, not the sound. The `pcm_voice` case checks an overlay that starts and ends with no click. Not yet validated on any board. |
+| Voice | All | `examples/audio` | The `pcm_voice` case, after `pcm_mix`: 200 ms at 37500 Hz. A 1000 Hz note with a soft second partial fades in over 50 ms, glides up to 2000 Hz over 100 ms, then fades out over 50 ms. A separate 500 Hz burst of 40 ms sounds over it from 80 ms in. Listen with key `v` after the run: the `rest` case has then moved the idle level to the midpoint, where the voice starts and ends. During the run the idle level is still duty 0, so a step at the start and the end is expected there. No click at the span edges, and none where the burst starts or ends. `tests/host/test_audio_voice_demo.c` checks the same samples for steps. Not yet validated on any board. |
+| No thump at the midpoint rest | All | `examples/audio` | The `rest` case, last in the run: one soft 40 ms ramp, no thump, then a 440 Hz tone. After it, no thump between sounds: key `p` plays a chirp, key `a` the whole run. Not yet validated on any board. |
+| No thump at a quiet tone | All | `examples/audio`, after the `rest` case | The `rest` case's 440 Hz tone at volume 50 is a square centred on the midpoint. No thump at its start or its end. Then key `s` or `t`: the arpeggio and the tune play as centred squares, with no thump at any note or rest. They should sound like the pulse tones before the ramp at volume 100, and keep their colour at lower volumes. Measure the sample IRQ handler time during the tune: a centred tone takes 37500 IRQs a second. If the load is too high, build with `ROBCO_AUDIO_TONE_RATE=18750`. Not yet validated on any board. |
+| Idle pin at the midpoint | All | `examples/audio`, after the `rest` case | The idle pin now carries the 37.5 kHz carrier at half duty all the time, and the filter corner near 18 kHz lets much of it through. Listen for hiss or whine, feel whether the amplifier runs warm, and measure the idle current against a run without the `rest` case. Not yet validated on any board. |
 
 ## RTC module
 
@@ -283,7 +294,35 @@ Use a PCA9554 at `0x20` and another at `0x21`, with LEDs on outputs and switches
 | Component | Boards | Run | Look for |
 |---|---|---|---|
 | PCA9554 pins | All | `examples/gpiox`, press a key at each `ev=wait` | `ev=attach ... rc=0` for both chips, `ev=absent ... rc=-32`, the LED patterns of each step, and `ev=in` bits that match the switches |
+| Expander switch positions | All | `examples/controls` with the five-way switch on bits 0 to 4 of a PCA9554 at `0x20`, turn it through each stop | `ev=xpad ... status=active`, and one `type=switch src=gpiox` event with the value of each stop |
+| Expander switch between stops | All | `examples/controls`, hold the switch between two stops | No switch event, and `state` keeps `switch0=` at the last stop |
+| Expander buttons | All | `examples/controls`, click the flashlight button on bit 5 and the power button on bit 6 | One press and one release per click, `src=gpiox`, code `light` or `power` |
+| Expander button held at power-on | All | `examples/controls`, hold the power button while the board starts, then let go and click | No press while held, then one press and release per click |
+| Expander pulled and put back | All | `examples/controls`, pull the chip's SDA wire, then put it back | `state` shows `xpad=lost` and `lost=1`, a held button gets one release, then `xpad=active` and the switch position after the wire is back |
 | No glitch at attach | All | `examples/gpiox` reset while outputs drive LEDs | A logic analyser shows only reads during `gpiox_attach()`, and the LEDs do not flicker |
+
+## Matrix keyboard
+
+Use a TCA8418 module fed from 3.3 V, SDA on GPIO 2 and SCL on GPIO 3, as in [BOARD_SUPPORT.md](spec/BOARD_SUPPORT.md#matrix-keyboard). Do not use 5 V, by the bus rule of [the I2C master](guide/api/buses.md#i2c-master-i2ch). Add a 1 by 4 keypad or loose switches, small signal diodes, an LED and a 680 Ohm resistor. The image is `examples/kbd`. It prints three kinds of lines: `ev=kbd i2c=<rc> attach=<rc> start=<rc> status=<name> ms=<n>` once, `ev=ready` once, and `ev=event type=<key|char|dial|switch> src=<name> code=<key name or number> value=<n> t_ms=<n>` per input event. It prints no raw chip event. So a character key gives one line per tap and none at its release, and a named key gives a press and a release. Key positions follow [the terminal's layout](guide/api/kbd.md#the-terminals-layout).
+
+Every row is open: nothing here ran on hardware.
+
+| Component | Boards | Run | Look for |
+|---|---|---|---|
+| Chip answers | All | `examples/kbd` with the module on the bus | `ev=kbd i2c=0 attach=0 start=0 status=active` and a small `ms`. `attach=-41` and `status=absent` mean nothing answered at `0x34`. |
+| Register read with a STOP | All | The same boot | `attach=0` proves it: the attach reads each of its 18 registers back. `attach=-43` means a register did not read back as written. Then the chip does not keep its register pointer across the STOP, and the driver needs a read with a repeated start. Write that down. |
+| One key | All | The keypad's common wire on ROW0, its four key wires on COL0 to COL3. Tap each key. | One `type=char src=kbd` line per tap, codes 96, 49, 50 and 51, and no line at the release |
+| Press and release | All | One switch between ROW4 and COL4, the `BACK` position. Tap it. | `code=back value=1`, then `code=back value=0`, per tap |
+| Repeat | All | Hold that switch for two seconds. Then hold one key of the keypad for two seconds. | For `BACK`: `value=1`, then `value=2` lines from about half a second on, then `value=0`. For the character key: one line. The `build/chars` variant repeats characters too. |
+| Bounce | All | 50 fast taps on the `BACK` switch | 50 lines with `value=1` and 50 with `value=0` |
+| Ghost | All | Four switches on ROW1 and ROW2 by COL1 and COL2, no diodes. Hold three. | A fourth character shows. The four are codes 113, 119, 97 and 115. This row records the fault. |
+| Diodes | All | The same four with a diode per switch, anode on the row side | No fourth character. With one key down, its row pin reads under 0.99 V. |
+| Lamp | All | An LED and 680 Ohm from 3.3 V to COL9. One switch between ROW2 and COL0, the `LOCK` position. Tap it. | The LED lights at the first tap and goes dark at the second. No event line comes for the tap. With the LED lit, the key on ROW2 and COL1 gives code 65. |
+| Lost and found | All | Hold the `BACK` switch. Pull the module's SDA wire. Put it back. | One `code=back value=3` within a second of the pull. After the wire is back, keys type again within about two seconds. The held switch stays silent until it is pressed again. A lamp that was lit lights again. |
+| Handoff | All | Hold one key. Restart the board in a way that keeps the module powered. | No event line for the held key after the restart, and none at its release. A new press types. |
+| Shared bus | All | A clock module on the same bus | `examples/rtc` finds `0x68` with `errors=0`, and `examples/kbd` shows `status=active` |
+
+The example cannot show three things. It never leaves its loop long enough to fill the FIFO by hand, so the limit of 10 events and the overflow are not shown. It prints no raw chip event, so whether the chip reports a held key again inside the guard is not shown either. The host test `tests/host/test_input_kbd.c` covers all three on the chip model.
 
 ## Watchdog
 

@@ -8,6 +8,8 @@
 #include <robco/timer.h>
 #include <robco/uart.h>
 
+#include "voice_demo.h"
+
 #define TICK_HZ     100
 
 /* A rising C major arpeggio. */
@@ -67,6 +69,23 @@ static void sleep_ms(uint32_t ms)
     audio_poll();
 }
 
+/*
+ * Waits for the next tick run, then sleeps `ms`. A start or a stop takes
+ * effect at the next tick, and the tick runs every callback in one IRQ.
+ * So once tick_runs moves after a call, the audio tick has applied that
+ * call, and the sleep begins after the time of the sound's start line.
+ */
+static void sleep_from_tick(uint32_t ms)
+{
+    uint32_t r0 = tick_runs;
+
+    while (tick_runs == r0) {
+        audio_poll();
+        __asm__ volatile("wfi");
+    }
+    sleep_ms(ms);
+}
+
 static void case_begin(const char *name)
 {
     k_printf("@RC stage=audio ev=case name=%s\n", name);
@@ -108,7 +127,7 @@ static void play_loop(void)
 
     case_begin("loop");
     ret = audio_play(alarm, 3, AUDIO_LOOP);
-    sleep_ms(700);
+    sleep_from_tick(700);
     audio_stop();
     case_end("loop", ret);
 }
@@ -120,7 +139,7 @@ static void play_interrupt(void)
 
     case_begin("interrupt");
     audio_tone(440, 3000);
-    sleep_ms(200);
+    sleep_from_tick(200);
     busy = audio_play(&high, 1, 0);
     prio = audio_play(&high, 1, AUDIO_PRIORITY);
     k_printf("@RC stage=audio ev=interrupt busy=%d prio=%d\n", busy, prio);
@@ -149,6 +168,18 @@ static void play_pcm_fast(void)
     case_end("pcm_fast", ret);
 }
 
+/* 3750 samples at 37500 Hz, the top rate: 100 ms. */
+static void play_pcm_top(void)
+{
+    int ret;
+
+    case_begin("pcm_top");
+    pcm_fill(3750);
+    ret = audio_play_pcm(pcm_buf, 3750, AUDIO_PCM_RATE_MAX, 0);
+    audio_wait();
+    case_end("pcm_top", ret);
+}
+
 /* One second, stopped after 200 ms. */
 static void play_pcm_stop(void)
 {
@@ -157,7 +188,7 @@ static void play_pcm_stop(void)
     case_begin("pcm_stop");
     pcm_fill(8000);
     ret = audio_play_pcm(pcm_buf, 8000, 8000, 0);
-    sleep_ms(200);
+    sleep_from_tick(200);
     audio_stop();
     audio_wait();
     k_printf("@RC stage=audio ev=pcm_stop busy=%d\n", audio_busy());
@@ -253,7 +284,7 @@ static void play_pcm_loop(void)
     case_begin("pcm_loop");
     pcm_fill(200);
     ret = audio_play_pcm(pcm_buf, 200, 8000, AUDIO_LOOP);
-    sleep_ms(300);
+    sleep_from_tick(300);
     busy = audio_busy();
     audio_stop();
     audio_wait();
@@ -424,6 +455,88 @@ static void play_pcm_under(void)
     case_end("pcm_under", ret);
 }
 
+/*
+ * An overlay over a play: one on a play that waits for its tick, one on a
+ * running play that is longer than what is left of it. Prints the codes.
+ */
+static void play_pcm_mix(void)
+{
+    int idle, ret, mix0, busy0, again, null, ret2, mix1, live, done;
+
+    case_begin("pcm_mix");
+    pcm_fill(PCM_BUF);
+    idle = audio_pcm_mix(pcm_buf + 2000, 200);
+    ret = audio_play_pcm(pcm_buf, 800, 8000, 0);
+    mix0 = audio_pcm_mix(pcm_buf + 2000, 200);
+    busy0 = audio_pcm_mix_busy();
+    again = audio_pcm_mix(pcm_buf + 2000, 200);
+    null = audio_pcm_mix(0, 200);
+    audio_wait();
+    ret2 = audio_play_pcm(pcm_buf, 800, 8000, 0);
+    sleep_from_tick(50);
+    mix1 = audio_pcm_mix(pcm_buf + 4000, 2000);
+    live = audio_pcm_mix_busy();
+    audio_wait();
+    done = audio_pcm_mix_busy();
+    k_printf("@RC stage=audio ev=pcm_mix idle=%d mix0=%d busy0=%d again=%d null=%d ret2=%d "
+             "mix1=%d live=%d done=%d\n",
+             idle, mix0, busy0, again, null, ret2, mix1, live, done);
+    case_end("pcm_mix", ret);
+}
+
+/*
+ * The voice of voice_demo.h with its overlay, given while the voice waits
+ * for its tick, so both start on its first sample. The overlay's burst
+ * starts 80 ms in. Prints the codes of the calls around it.
+ */
+static void play_pcm_voice(void)
+{
+    static audio_voice_span_t spans[VOICE_SPANS];
+    int loop, none, ret, mix, queue, can, busy;
+
+    case_begin("pcm_voice");
+    voice_demo_spans(spans);
+    voice_demo_mix(pcm_buf);
+    loop = audio_play_voice(spans, VOICE_SPANS, VOICE_RATE, AUDIO_LOOP);
+    none = audio_play_voice(spans, 0, VOICE_RATE, 0);
+    ret = audio_play_voice(spans, VOICE_SPANS, VOICE_RATE, 0);
+    mix = audio_pcm_mix(pcm_buf, VOICE_MIX_LEN);
+    queue = audio_pcm_queue(pcm_buf, VOICE_MIX_LEN);
+    can = audio_pcm_can_queue();
+    busy = audio_play_voice(spans, VOICE_SPANS, VOICE_RATE, 0);
+    audio_wait();
+    k_printf("@RC stage=audio ev=pcm_voice loop=%d none=%d mix=%d queue=%d can=%d busy=%d\n",
+             loop, none, mix, queue, can, busy);
+    case_end("pcm_voice", ret);
+}
+
+/*
+ * The gain: a start off a whole percent, then changes while a play runs,
+ * one of them twice, and changes with nothing playing, which print nothing.
+ */
+static void play_pcm_gain(void)
+{
+    int ret, ret2;
+
+    case_begin("pcm_gain");
+    pcm_fill(PCM_BUF);
+    audio_set_gain(1234);
+    ret = audio_play_pcm(pcm_buf, 200, 8000, 0);
+    audio_wait();
+    audio_set_gain(AUDIO_GAIN_FULL);
+    ret2 = audio_play_pcm(pcm_buf, 800, 8000, 0);
+    sleep_ms(30);
+    audio_set_gain(5000);
+    audio_set_gain(5000);
+    sleep_ms(30);
+    audio_set_volume(100);
+    audio_wait();
+    audio_set_gain(2500);
+    audio_set_gain(AUDIO_GAIN_FULL);
+    k_printf("@RC stage=audio ev=pcm_gain ret2=%d\n", ret2);
+    case_end("pcm_gain", ret);
+}
+
 /* Bad arguments return their codes and play nothing. */
 static void play_pcm_args(void)
 {
@@ -441,6 +554,7 @@ static void play_pcm_all(void)
 {
     play_pcm();
     play_pcm_fast();
+    play_pcm_top();
     play_pcm_stop();
     play_pcm_swap();
     play_pcm_cut();
@@ -451,6 +565,9 @@ static void play_pcm_all(void)
     play_pcm_qerr();
     play_pcm_qcut();
     play_pcm_under();
+    play_pcm_mix();
+    play_pcm_voice();
+    play_pcm_gain();
 }
 
 /* A stop, then PCM before the tick runs: IRQs stay masked across both calls. */
@@ -494,6 +611,35 @@ static void play_rule(void)
     }
 }
 
+/*
+ * The rest level moves to the midpoint with a ramp; a second call does
+ * nothing. A tone then still sounds, now as a centred square on the
+ * sample path, so the sample count grows while it plays. Last, as the
+ * level stays there.
+ */
+static void play_rest(void)
+{
+    int ret, again, tone;
+    int mid0, mid1;
+    uint32_t s0, s1;
+
+    case_begin("rest");
+    audio_set_volume(50);
+    mid0 = audio_rest_is_mid();
+    ret = audio_rest_mid();
+    audio_wait();
+    mid1 = audio_rest_is_mid();
+    again = audio_rest_mid();
+    s0 = audio_pcm_samples(0);
+    tone = audio_tone(440, 50);
+    audio_wait();
+    s1 = audio_pcm_samples(0);
+    audio_set_volume(100);
+    k_printf("@RC stage=audio ev=rest again=%d tone=%d grew=%u mid0=%d mid1=%d\n",
+             again, tone, (unsigned)(s1 - s0), mid0, mid1);
+    case_end("rest", ret);
+}
+
 static void play_all(void)
 {
     play_beep();
@@ -503,6 +649,7 @@ static void play_all(void)
     play_interrupt();
     play_pcm_all();
     play_rule();
+    play_rest();
 }
 
 void robco_main(void)
@@ -539,7 +686,7 @@ void robco_main(void)
     k_printf("@RC stage=audio ev=done\n");
 
     /* Replay on request, for listening tests on real hardware. */
-    k_printf("@RC stage=audio ev=ready keys=b,s,t,l,i,p,c,a\n");
+    k_printf("@RC stage=audio ev=ready keys=b,s,t,l,i,p,c,v,a\n");
     for (;;) {
         audio_poll();
         c = uart_poll();
@@ -551,6 +698,7 @@ void robco_main(void)
         case 'i': play_interrupt(); break;
         case 'p': play_pcm(); break;
         case 'c': play_pcm_chain(); break;
+        case 'v': play_pcm_voice(); break;
         case 'a': play_all(); break;
         default: break;
         }

@@ -13,7 +13,9 @@ enum { KIND_BOOT, KIND_ROM1, KIND_HOLO, KIND_COUNT };
 static const char *const magics[KIND_COUNT] = {
     RIMG_MAGIC_BOOT, RIMG_MAGIC_ROM1, RIMG_MAGIC_ROBCO78,
 };
-static const uint32_t abi_majors[KIND_COUNT] = { 2, 1, 1 };
+/* The first is the boot info version. The two others are the Pip-OS ABI
+ * major of PIPOS_ABI.md. */
+static const uint32_t abi_majors[KIND_COUNT] = { 2, 2, 2 };
 /* ROMs and holotapes carry the META block, stages do not. */
 static const uint8_t has_meta[KIND_COUNT] = { 0, 1, 1 };
 
@@ -23,7 +25,8 @@ typedef struct {
     uint32_t base, size;
 } slot_t;
 
-/* Subtypes with a slot. Others are reserved or not executable. */
+/* Subtypes with a slot. Others are reserved or not executable. Data items,
+ * ROBCO78 subtypes 2 to 5, have none. */
 static const slot_t slots[] = {
     { KIND_BOOT, RIMG_BOOT_UOS, 0x00400000, 0x00c00000 },
     { KIND_BOOT, RIMG_BOOT_MAINT, 0x00400000, 0x00c00000 },
@@ -73,14 +76,24 @@ static const slot_t *find_slot(int kind, uint32_t subtype)
     return NULL;
 }
 
-/* Steps 1 to 5 on the header at bytes[0x20..0x60). Sets *hdr on success. */
+/* ROBCO78 subtypes 2 to 5 are data items. They have no slot. */
+static int is_data_item(int kind, uint32_t subtype)
+{
+    return kind == KIND_HOLO && subtype >= RIMG_HOLO_DATA && subtype <= RIMG_HOLO_LABEL;
+}
+
+/*
+ * Steps 1 to 5 on the header at bytes[0x20..0x60). Sets *hdr on success.
+ * `whole` is 1 when bytes holds the whole file and 0 when it holds the
+ * header alone. Only then does step 4 read the data block of a data item.
+ */
 static int check_header(const uint8_t *bytes, size_t avail, const rimg_expect_t *expect,
-                        const rimg_header_t **hdr)
+                        const rimg_header_t **hdr, int whole)
 {
     const rimg_header_t *h = (const rimg_header_t *)(bytes + RIMG_HDR_OFFSET);
     const slot_t *slot;
     uint32_t base, size, min_size, want_abi;
-    int kind;
+    int kind, data;
 
     /* 1. Magic. */
     kind = magic_kind(h->magic);
@@ -96,27 +109,51 @@ static int check_header(const uint8_t *bytes, size_t avail, const rimg_expect_t 
         return RIMG_E_VERSION;
     }
 
-    /* 3. File size. */
+    /* 3. File size. A data item also holds its data block and stays below 2 GiB. */
+    data = is_data_item(kind, h->subtype);
     min_size = RIMG_HDR_END + ((h->flags & RIMG_FLAG_META) ? RIMG_META_SIZE : 0);
+    if (data) {
+        min_size = RIMG_DATA_END;
+    }
     if (h->file_size < min_size || h->file_size > avail ||
+        (data && h->file_size > RIMG_DATA_FILE_MAX) ||
         (expect != NULL && expect->file_size != 0 && h->file_size != expect->file_size)) {
         return RIMG_E_SIZE;
     }
 
-    /* 4. Subtype, slot and memory bounds. */
-    slot = find_slot(kind, h->subtype);
-    if (slot == NULL) {
-        return RIMG_E_BOUNDS;
-    }
-    base = slot->base;
-    size = slot->size;
-    if (expect != NULL && expect->slot_size != 0) {
-        base = expect->slot_base;
-        size = expect->slot_size;
-    }
-    if (h->load_addr != base || h->mem_size < h->file_size ||
-        (uint64_t)h->load_addr + h->mem_size > (uint64_t)base + size) {
-        return RIMG_E_BOUNDS;
+    /* 4. A data item: its structure, and never a slot. */
+    if (data) {
+        if (expect != NULL && expect->slot_size != 0) {
+            return RIMG_E_BOUNDS;
+        }
+        if (h->load_addr != 0 || h->mem_size != h->file_size) {
+            return RIMG_E_BOUNDS;
+        }
+        /* Step 3 refused a file_size above avail, so the block is readable. */
+        if (whole) {
+            const rimg_data_t *d = (const rimg_data_t *)(bytes + RIMG_DATA_OFFSET);
+
+            if (d->data_offset < RIMG_DATA_END || d->data_size < 1 ||
+                (uint64_t)d->data_offset + d->data_size > h->file_size) {
+                return RIMG_E_BOUNDS;
+            }
+        }
+    } else {
+        /* Any other image: subtype, slot and memory bounds. */
+        slot = find_slot(kind, h->subtype);
+        if (slot == NULL) {
+            return RIMG_E_BOUNDS;
+        }
+        base = slot->base;
+        size = slot->size;
+        if (expect != NULL && expect->slot_size != 0) {
+            base = expect->slot_base;
+            size = expect->slot_size;
+        }
+        if (h->load_addr != base || h->mem_size < h->file_size ||
+            (uint64_t)h->load_addr + h->mem_size > (uint64_t)base + size) {
+            return RIMG_E_BOUNDS;
+        }
     }
 
     /* 5. ABI major. The minor is not checked. */
@@ -138,7 +175,7 @@ int rimg_check_header(const void *head, size_t avail, const rimg_expect_t *expec
     if (head == NULL || avail < RIMG_HDR_END) {
         return RIMG_E_IO;
     }
-    return check_header(head, avail, expect, &h);
+    return check_header(head, avail, expect, &h, 0);
 }
 
 uint32_t rimg_crc(const void *image, uint32_t file_size)
@@ -165,7 +202,7 @@ int rimg_validate(const void *image, size_t avail, const rimg_expect_t *expect,
     if (image == NULL || avail < RIMG_HDR_END) {
         return RIMG_E_IO;
     }
-    rc = check_header(bytes, avail, expect, &h);
+    rc = check_header(bytes, avail, expect, &h, 1);
     if (rc != RIMG_OK) {
         return rc;
     }

@@ -1,0 +1,9 @@
+version = 1
+
+[tape]
+start = INTRO.HTP
+
+[items]
+1 = INTRO.HTP
+2 = SIDE_A.HTP
+3 = SIDE_B.HTP

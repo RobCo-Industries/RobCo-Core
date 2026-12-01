@@ -1,6 +1,6 @@
 # API reference
 
-This page and the topic files under [api/](./api/) list every public function, type and constant in `include/robco/`. This page holds the conventions, boot, board, the core drivers, the screen, images, boot info and faults. The topic files hold memory, storage, the holotape slot, input, audio, the buses, the SPI display and the watchdog.
+This page and the topic files under [api/](./api/) list every public function, type and constant in `include/robco/`. This page holds the conventions, boot, board, the core drivers, the screen, images, boot info and faults. The topic files hold memory, storage, the holotape slot, input, audio, the buses, the SPI display, the GPIO expanders, the keypad scanner and the watchdog.
 
 Each function signature is copied from its header. `tools/check_docs.py` fails the build when a header declares a function that neither this page nor a topic file lists, or when one of them lists a function that no header declares.
 
@@ -15,6 +15,7 @@ Each function signature is copied from its header. `tools/check_docs.py` fails t
 | [SPI display](./api/display.md) | `tft.h` |
 | [User mode](./api/umode.md) | `umode.h` |
 | [GPIO expanders](./api/gpiox.md) | `gpiox.h` |
+| [Keypad scanner](./api/kbd.md) | `kbd.h` |
 | [Watchdog](./api/watchdog.md) | `wdog.h` |
 
 ## Contents
@@ -56,6 +57,7 @@ Each function signature is copied from its header. `tools/check_docs.py` fails t
 | `tft.h` | [TFT panel](./api/display.md#tft-panel-tfth) |
 | `umode.h` | [User-mode tasks](./api/umode.md#user-mode-tasks-umodeh) |
 | `gpiox.h` | [PCA9554 expanders](./api/gpiox.md#pca9554-expanders-gpioxh) |
+| `kbd.h` | [TCA8418 keypad scanner](./api/kbd.md#tca8418-keypad-scanner-kbdh) |
 | `crc32.h` | [CRC-32](#crc-32-crc32h) |
 | `rimg.h` | [Image header](#image-header-rimgh) |
 | `bootinfo.h` | [Boot info block](#boot-info-block-bootinfoh) |
@@ -670,25 +672,45 @@ Both `power_reboot()` and `power_halt()` mask IRQs and FIQs first, so a running 
 | Constant | Value | Meaning |
 |---|---|---|
 | `RNG_ERR_BOARD` | `-1` | No peripheral base |
-| `RNG_ERR_TIMEOUT` | `-2` | No data within the poll limit |
+| `RNG_ERR_TIMEOUT` | `-2` | No word within the time limit |
+| `RNG_TIMEOUT_US` | `3000000` | Longest wait for one word, in microseconds of the system timer |
 
 ```c
 int rng_init(void);
 ```
 
-Starts the generator if it is off and discards its first words. Returns `0` or `RNG_ERR_BOARD`.
+Starts the generator if it is off and returns at once. It does not wait and does not use the timer. Returns `0` or `RNG_ERR_BOARD`. A generator that already runs is left alone, so a later boot stage adds no second warm-up.
+
+After its start the real generator discards its first output. That is the warm-up, and no word comes while it lasts. QEMU has a word at once.
 
 ```c
 int rng_read(void *buf, size_t len);
 ```
 
-Fills `buf` with `len` random bytes. It busy-waits for each word, up to a million status reads. Returns `0` or a negative error. Before `rng_init()` it may time out.
+Fills `buf` with `len` random bytes. It busy-waits for each word, up to `RNG_TIMEOUT_US` on the system timer. The first read after `rng_init()` waits for the rest of the warm-up. Later words come much faster. Returns `0` or a negative error. `RNG_ERR_TIMEOUT` means a generator that gives no word. Before `rng_init()` the generator is off and the read times out. On an error, `buf` holds the bytes of the words read before the failed one, and the rest of `buf` is unchanged.
+
+The wait needs the system timer. A timer that does not advance ends the wait with `RNG_ERR_TIMEOUT` after a million timer reads with no change, so the call never hangs. That guard counts reads, not time.
+
+A stage that must not block in a read calls `rng_init()` early and reads later. The warm-up runs in the meantime.
+
+The warm-up time is in no public data sheet. Public reports for this generator put it under one second, and the limit is three times that. It is a choice with a margin, not a proven bound. `examples/gpio` prints the time to the first word as `us=`, and [HARDWARE_VALIDATION.md](../HARDWARE_VALIDATION.md#serial-adapter-only) asks for that number on each board.
 
 ```c
 int rng_u32(uint32_t *out);
 ```
 
 Stores one random word in `*out`. Returns `0`, or a negative error as `rng_read()` does and leaves `*out` untouched.
+
+```c
+int rng_read_within(void *buf, size_t len, uint32_t limit_us);
+int rng_u32_within(uint32_t *out, uint32_t limit_us);
+```
+
+As `rng_read()` and `rng_u32()`, but the call waits for words at most `limit_us` microseconds of the system timer, counted from its start. Use these in a loop that kicks a watchdog: `rng_read()` can wait `RNG_TIMEOUT_US` for each word, which is longer than a 1 s watchdog. Pick `limit_us` well under the watchdog timeout.
+
+The limit bounds waiting only. A word that is ready is taken with no wait, also past the limit and also with `limit_us` `0`. A call that finds every word ready reads all `len / 4` words whatever the limit, so a call runs for at most `limit_us` plus the time to read its ready words. A caller that must return soon, such as one that kicks a watchdog, keeps `len` small.
+
+`limit_us` `0` never waits: each word is taken only if it is ready at its first status read. After the limit the status is read once more, so a word that came in the meantime is still taken. Returns `0`, `RNG_ERR_BOARD` or `RNG_ERR_TIMEOUT`. `buf` after an error is as for `rng_read()`, and `rng_u32_within()` leaves `*out` untouched. The stall guard still counts a million timer reads for each word, so on a stopped timer a call can last longer than `limit_us`.
 
 ## Framebuffer (`fb.h`)
 
@@ -777,10 +799,10 @@ The grid is `width / 8` by `height / 16` cells. 640x480 gives 80x30. A mode larg
 
 | Attribute | Value | Meaning |
 |---|---|---|
-| `CONSOLE_ATTR_NORMAL` | `0` | Normal brightness |
+| `CONSOLE_ATTR_NORMAL` | `0` | Normal level |
 | `CONSOLE_ATTR_DIM` | `1` | Dim |
 | `CONSOLE_ATTR_BRIGHT` | `2` | Bright |
-| `CONSOLE_ATTR_INVERSE` | `4` | Swap foreground and background. OR it with a brightness. |
+| `CONSOLE_ATTR_INVERSE` | `4` | Swap foreground and background. OR it with a level. |
 
 | Error | Value | Meaning |
 |---|---|---|
@@ -864,7 +886,34 @@ void console_set_scheme(unsigned scheme);
 unsigned console_scheme(void);
 ```
 
-`console_set_attr()` applies to characters written after the call. It accepts a brightness, optionally ORed with `CONSOLE_ATTR_INVERSE`. It ignores any other value, such as a brightness of `3` or an unknown bit, and keeps the current attribute. `console_set_scheme()` redraws the whole grid in the new colours and ignores unknown ids. After `console_adopt()`, cells still unknown keep their pixels. `console_scheme()` returns the active id, `CONSOLE_SCHEME_GREEN` before `console_init()`.
+`console_set_attr()` applies to characters written after the call. It accepts a level, optionally ORed with `CONSOLE_ATTR_INVERSE`. It ignores any other value, such as a level of `3` or an unknown bit, and keeps the current attribute. `console_set_scheme()` redraws the whole grid in the new colours and ignores unknown ids. After `console_adopt()`, cells still unknown keep their pixels. `console_scheme()` returns the active id, `CONSOLE_SCHEME_GREEN` before `console_init()`.
+
+```c
+#define CONSOLE_BRIGHTNESS_MAX  100
+
+void console_set_brightness(unsigned percent);
+unsigned console_brightness(void);
+console_rgb_t console_scale_rgb(console_rgb_t c);
+```
+
+A Pi cannot dim an HDMI screen, so the console dims the colours it draws. In this guide, brightness means this screen level only. The attribute above is a level of the scheme.
+
+The level runs from `0` to `CONSOLE_BRIGHTNESS_MAX`, which is `100`. A fresh image starts at `100`, and at `100` every pixel is as before. A value above `100` is taken as `100`. The library keeps no floor: at `0` every colour is black and nothing can be read. A caller that lets a person change the level keeps its own floor.
+
+Each channel of the four scheme colours, the background too, scales as `(c * percent + 50) / 100` in unsigned arithmetic. That rounds to the nearest value, a half up, and never gives more than `c`. So the contrast between the colours stays. Normal green `#33e066` becomes `#29b352` at `80` and `#0a2d14` at `20`. `console_scheme_info()` still returns the unscaled colours.
+
+`console_set_brightness()` does nothing when the level does not change. On a console not started or stale, it keeps the new level and writes no pixel. The next `console_init()` or `console_adopt()` draws with it, so a caller can set the level before its first `console_init()`. On a ready console it redraws the grid as `console_set_scheme()` does, then the cursor:
+
+- Every known cell is drawn again at the new level, with its own attribute.
+- A cell still unknown after `console_adopt()` keeps its pixels, at the level the earlier stage drew them.
+- Pixels a caller painted inside the grid are wiped. Pixels right of the grid and below it stay.
+- Inverse video and the cursor swap the two scaled colours, so both dim with the text.
+
+The level belongs to the image. `console_init()`, `console_adopt()` and `console_set_scheme()` keep it. Call it from the main context, like every drawing call. `console_brightness()` returns the level.
+
+`console_scale_rgb()` returns `c` with each channel scaled at the current level by the same formula. For a scheme colour, `fb_rgb()` of the result is the word the console draws with. Use it to paint with a scheme colour yourself.
+
+A change redraws inside the call, one word per pixel. At 640x480 the clear writes 307 200 words and each drawn cell 128 more, so a full screen of 2 400 cells writes up to 614 400 words, twice the screen. With an unknown cell there is no clear, so at most 307 200. With the MMU on, the buffer is not cached. No time on a board is known: nothing here ran on hardware.
 
 ```c
 void console_dump(void (*out)(char));
@@ -918,6 +967,8 @@ if (rc != 0) {
 }
 ```
 
+The boot info carries no screen level. A later stage starts at `100`. Adopted text keeps the pixels it had, at the level the earlier stage drew them, until something writes over it.
+
 This is pending hardware validation. QEMU keeps the buffer the first stage allocated, and the tests cover only that.
 
 ## Console font (`font.h`)
@@ -969,6 +1020,8 @@ uint32_t crc32(const void *data, size_t len);
 | `0x00` | Branch to the entry point, padded to `0x20` |
 | `0x20` | `rimg_header_t`, 64 bytes |
 | `0x60` | `rimg_meta_t`, 192 bytes, only if flags bit 0 is set |
+| `0x120` | `rimg_data_t`, 32 bytes, the data block of a data item |
+| `0x140` | The payload of a data item |
 
 | Constant | Value |
 |---|---|
@@ -981,6 +1034,15 @@ uint32_t crc32(const void *data, size_t len);
 | `RIMG_MAGIC_BOOT` | `"BOOT\0\0\0\0"` |
 | `RIMG_MAGIC_ROM1` | `"ROM1\0\0\0\0"` |
 | `RIMG_MAGIC_ROBCO78` | `"ROBCO78\0"` |
+| `RIMG_DATA_OFFSET` | `0x120` |
+| `RIMG_DATA_SIZE` | `32` |
+| `RIMG_DATA_END` | `0x140`, where a writer of this version puts the payload |
+| `RIMG_DATA_STUB` | `0xEAFFFFFE`, word 0 of a data item, a branch to itself |
+| `RIMG_DATA_FILE_MAX` | `0x7FFFFFFF`, the largest `file_size` of a data item |
+| `RIMG_DATA_FLAG_LOOP` | `1 << 0`, an audio item that loops |
+| `RIMG_TEXT_MAX` | `32768`, the longest text payload |
+| `RIMG_LABEL_MAX` | `2048`, the longest label payload |
+| `RIMG_LABEL_FILE` | `"TAPE.HTP"`, the file name of the label of a tape |
 
 | Subtype | Value | Default slot |
 |---|---|---|
@@ -994,7 +1056,10 @@ uint32_t crc32(const void *data, size_t len);
 | `RIMG_ROM1_SYSTEM` | `0` | `0x00400000`, `0x00400000` bytes |
 | `RIMG_HOLO_GAME` | `0` | `0x00800000`, `0x00400000` bytes |
 | `RIMG_HOLO_UTILITY` | `1` | `0x00800000`, `0x00400000` bytes |
-| `RIMG_HOLO_DATA` | `2` | None. Not executable. |
+| `RIMG_HOLO_DATA` | `2` | None. Program data, a data item. |
+| `RIMG_HOLO_AUDIO` | `3` | None. A data item. |
+| `RIMG_HOLO_TEXT` | `4` | None. A data item. |
+| `RIMG_HOLO_LABEL` | `5` | None. A data item. |
 
 `start.S` builds the header from these `robco_config.h` macros:
 
@@ -1028,9 +1093,18 @@ typedef struct __attribute__((packed)) rimg_meta {
     char    title[64];
     uint8_t icon[128];
 } rimg_meta_t;
+
+typedef struct __attribute__((packed)) rimg_data {
+    uint32_t data_offset;   /* file offset of the payload */
+    uint32_t data_size;     /* bytes of payload */
+    uint16_t format;        /* per kind, 0 today */
+    uint16_t flags;         /* audio: RIMG_DATA_FLAG_LOOP */
+    uint32_t rate;          /* audio: 8000 or 37500, else 0 */
+    uint8_t  reserved[16];  /* a writer writes 0, a reader ignores it */
+} rimg_data_t;
 ```
 
-The META block is [specified](../spec/IMAGE_FORMAT.md#meta-block). `tools/rimg.py seal --title --icon` fills it, and `tools/rimg.py pack` wraps a raw payload into a complete image with one. `rimg_validate()` requires it on `ROM1` and `ROBCO78` images and refuses it on `BOOT` images.
+The META block is [specified](../spec/IMAGE_FORMAT.md#meta-block). `tools/rimg.py seal --title --icon` fills it, `tools/rimg.py pack` wraps a raw payload into a complete image with one, and `tools/rimg.py data` wraps a payload into a data item with one. `rimg_validate()` requires it on `ROM1` and `ROBCO78` images and refuses it on `BOOT` images.
 
 ```c
 typedef enum rimg_err {
@@ -1057,8 +1131,8 @@ typedef struct rimg_expect {
 | `rimg_expect_t` field | Meaning | `0` or NULL means |
 |---|---|---|
 | `magic` | 8-byte magic to accept | Any of the three magics |
-| `slot_base`, `slot_size` | Slot the image must fit | The default slot of the subtype (when `slot_size` is 0) |
-| `abi_major` | ABI major to accept | 2 for BOOT, 1 otherwise |
+| `slot_base`, `slot_size` | Slot the image must fit. A data item has no slot and validates only with `slot_size` 0. | The default slot of the subtype (when `slot_size` is 0) |
+| `abi_major` | ABI major to accept | 2 for every magic |
 | `file_size` | Size from the FAT directory entry | Skip that comparison |
 
 ```c
@@ -1066,7 +1140,7 @@ int rimg_validate(const void *image, size_t avail, const rimg_expect_t *expect,
                   const rimg_header_t **out);
 ```
 
-Runs [validation steps 1 to 6](../spec/IMAGE_FORMAT.md#validation) on an image in memory. `avail` is the number of readable bytes at `image`, and the image's `file_size` must not exceed it. Returns `RIMG_OK` and sets `*out` (if not NULL) to the header, or the code of the first failed step. Fewer than `0x60` bytes gives `RIMG_E_IO`. `expect` may be NULL. It touches no hardware and is safe from any context.
+Runs [validation steps 1 to 6](../spec/IMAGE_FORMAT.md#validation) on an image in memory. `avail` is the number of readable bytes at `image`, and the image's `file_size` must not exceed it. Returns `RIMG_OK` and sets `*out` (if not NULL) to the header, or the code of the first failed step. Fewer than `0x60` bytes gives `RIMG_E_IO`. `expect` may be NULL. A data item, a `ROBCO78` image of subtype 2 to 5, passes only with no slot, and step 4 checks its data block, as [Validation](../spec/IMAGE_FORMAT.md#validation) says. It touches no hardware and is safe from any context.
 
 ```c
 uint32_t rimg_crc(const void *image, uint32_t file_size);
@@ -1115,7 +1189,7 @@ if (rc != RIMG_OK) {
 int rimg_check_header(const void *head, size_t avail, const rimg_expect_t *expect);
 ```
 
-Runs validation steps 1 to 5 on the first `0x60` bytes of an image before the rest is read. `head` holds at least `0x60` bytes. `avail` is the size of the whole file. It reads only `head`, and returns `RIMG_E_IO` for a `NULL` `head` or `avail` below `0x60`. `rimg_validate()` runs the same checks, then the CRC.
+Runs validation steps 1 to 5 on the first `0x60` bytes of an image before the rest is read. `head` holds at least `0x60` bytes. `avail` is the size of the whole file. It reads only `head`, and returns `RIMG_E_IO` for a `NULL` `head` or `avail` below `0x60`. `rimg_validate()` runs the same checks, then the CRC. For a data item it runs the header part of step 4, `load_addr` and `mem_size`, and leaves the data block to `rimg_validate()`.
 
 To load an image from the SD card with these checks and the fallback rule, use the [stage loader](./api/storage.md#stage-loader-loaderh).
 
@@ -1126,6 +1200,13 @@ int rimg_pack(const void *payload, size_t payload_len, const rimg_pack_opts_t *o
 ```
 
 The C sealer and packer, in `src/lib/rimg_seal.c`. They follow [Sealing and packing](../spec/IMAGE_FORMAT.md#sealing-and-packing) and give the same bytes and codes as `tools/rimg.py seal` and `pack`. `out` of `rimg_seal()` holds `len` bytes. `rimg_pack()` needs `payload_len + 0x60` bytes, or `payload_len + 0x120` with a META block. On a failure the bytes of `out` are undefined: write no file. They allocate nothing and touch no hardware. `tests/host/test_rimg_seal.c` runs every vector of `tests/vectors/rimg/vectors.ini` through them.
+
+```c
+int rimg_data(const void *payload, size_t payload_len, const rimg_data_opts_t *opts,
+              void *out, size_t out_cap, size_t *out_len);
+```
+
+The C builder of a data item, in `src/lib/rimg_seal.c`. It wraps a payload into an item of kind 2, 3, 4 or 5 of `payload_len + 0x140` bytes, by the [data steps](../spec/IMAGE_FORMAT.md#data-steps). It gives the same bytes and codes as `tools/rimg.py data`. On a failure `*out_len` is 0 and the bytes of `out` are undefined: write no file. It allocates nothing and touches no hardware.
 
 ## Boot info block (`bootinfo.h`)
 

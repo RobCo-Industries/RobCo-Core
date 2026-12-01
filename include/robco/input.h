@@ -4,24 +4,30 @@
 #include <stdint.h>
 
 /*
- * Input events from GPIO buttons, a rotary dial and serial lines.
+ * Input events from GPIO buttons, up to four rotary dials and serial lines.
  * Backends push events into one queue. The main loop reads them.
  */
 
 /* Event types. */
-#define INPUT_EV_KEY        1   /* value: 1 press, 0 release, 2 repeat */
+#define INPUT_EV_KEY        1   /* value: 1 press, 0 release, 2 repeat, 3 lost */
 #define INPUT_EV_DIAL       2   /* code: dial index, value: signed detent steps */
 #define INPUT_EV_CHAR       3   /* code: character or control code from a serial line */
+#define INPUT_EV_SWITCH     4   /* code: switch index, value: position, 0 up */
 
 /* Key values. */
 #define INPUT_RELEASE       0
 #define INPUT_PRESS         1
 #define INPUT_REPEAT        2
+#define INPUT_LOST          3   /* no longer held: its source was lost, no person let go */
 
 /* Sources. */
 #define INPUT_SRC_GPIO      0
 #define INPUT_SRC_SERIAL    1
 #define INPUT_SRC_SCRIPT    2
+#define INPUT_SRC_GPIOX     3   /* buttons and a switch on a port expander */
+#define INPUT_SRC_KEYBOARD  4   /* a key matrix keyboard, see kbd.h. The held-key state does not
+                               track it: input_key_down() never sees its keys and the
+                               library repeat never fires for them. */
 
 /* Logical key codes. 0 is no key. */
 #define INPUT_KEY_NONE      0
@@ -36,12 +42,14 @@
 #define INPUT_KEY_F3        9
 #define INPUT_KEY_F4        10
 #define INPUT_KEY_DIAL_PUSH 11
-#define INPUT_KEY_COUNT     12
+#define INPUT_KEY_LIGHT     12
+#define INPUT_KEY_POWER     13
+#define INPUT_KEY_COUNT     14
 
 typedef struct {
     uint8_t type;       /* INPUT_EV_* */
     uint8_t source;     /* INPUT_SRC_* */
-    uint16_t code;      /* INPUT_KEY_*, dial index or character */
+    uint16_t code;      /* INPUT_KEY_*, dial index, character or switch index */
     int32_t value;
     uint32_t t_ms;      /* timer_now_ms() when pushed */
 } input_event_t;
@@ -54,6 +62,7 @@ typedef struct {
 #define INPUT_ERR_SPACE     (-5)    /* a fixed table is full */
 #define INPUT_ERR_STATE     (-6)    /* wrong call order */
 #define INPUT_ERR_NO_UART   (-7)    /* the UART the backend reads is not initialised */
+#define INPUT_ERR_NO_CHIP   (-8)    /* the expander is not attached or did not answer */
 
 /* input_push() under INPUT_DROP_OLDEST: the event was queued, the oldest one dropped. */
 #define INPUT_DROPPED_OLDEST 1
@@ -62,8 +71,13 @@ typedef struct {
 #define INPUT_DROP_NEWEST   0       /* a full queue refuses the new event (default) */
 #define INPUT_DROP_OLDEST   1       /* a full queue drops its oldest event for the new one */
 
-/* Dials with a running total, input_dial_total(). Covers INPUT_GPIO_MAX_DIALS. */
-#define INPUT_DIAL_COUNT    2
+/* Dials with a running total, input_dial_total(): indexes 0 to 3. Covers INPUT_GPIO_MAX_DIALS. */
+#define INPUT_DIAL_COUNT    4
+
+/* Switches with a kept position, input_switch_pos(). */
+#define INPUT_SWITCH_COUNT      1
+#define INPUT_SWITCH_POSITIONS  32      /* a position is 0 to 31 */
+#define INPUT_SWITCH_NONE       (-1)    /* no position known */
 
 /* ---- Pure ring queue, src/lib/input_queue.c ---- */
 
@@ -151,6 +165,35 @@ void input_quad_init(input_quad_t *q, unsigned per_detent, int reverse, int a, i
  */
 int input_quad_feed(input_quad_t *q, int a, int b);
 
+/* ---- Pure one-of-N decoder, src/lib/input_sel.c ---- */
+
+/* A switch with one line per position, bit n for position n. */
+typedef struct {
+    uint8_t positions;  /* lines, 2 to INPUT_SWITCH_POSITIONS */
+    uint8_t stable;     /* samples in a row a new position must hold */
+    uint8_t count;      /* samples the candidate has held */
+    uint8_t first;      /* 1 until the first sample */
+    int8_t pos;         /* the position kept, INPUT_SWITCH_NONE before one */
+    int8_t cand;        /* the position being counted, INPUT_SWITCH_NONE for none */
+} input_sel_t;
+
+/*
+ * `positions` 2 to INPUT_SWITCH_POSITIONS, `stable_samples` 1 to 255,
+ * both clamped. No position is kept until the first sample.
+ */
+void input_sel_init(input_sel_t *s, unsigned positions, unsigned stable_samples);
+
+/*
+ * Feeds one sample: bit n of `active_mask` is 1 while the line of
+ * position n is active. Bits at and above `positions` are ignored.
+ * The first sample with exactly one line active sets the position at
+ * once. After that, a new position must read alone for `stable` samples
+ * in a row; any other sample breaks the run. No line or several lines
+ * active keep the last position. Returns the new position when s->pos
+ * changed at this sample, else INPUT_SWITCH_NONE.
+ */
+int input_sel_feed(input_sel_t *s, uint32_t active_mask);
+
 /* ---- Pure ANSI/VT input parser, src/lib/input_ansi.c ---- */
 
 #define INPUT_ANSI_OUT_MAX  2   /* events one call can produce */
@@ -223,28 +266,35 @@ int input_hold_down(const input_hold_t *h, unsigned code);
 /* ---- Pure input state, src/lib/input_core.c ---- */
 
 /*
- * The queue, the held keys, the dial totals and the overflow policy that
- * src/drv/input.c keeps. The caller provides mutual exclusion.
+ * The queue, the held keys, the dial totals, the switch positions and the
+ * overflow policy that src/drv/input.c keeps. The caller provides mutual
+ * exclusion.
  */
 typedef struct {
     input_queue_t queue;
     input_hold_t hold;
     uint32_t dial_total[INPUT_DIAL_COUNT];  /* wraps; read through input_core_dial_total() */
+    int8_t switch_pos[INPUT_SWITCH_COUNT];  /* INPUT_SWITCH_NONE before a SWITCH event */
     int policy;                             /* INPUT_DROP_* */
 } input_core_t;
 
-/* Empties everything and sets INPUT_DROP_NEWEST. */
+/* Empties everything, forgets the switch positions and sets INPUT_DROP_NEWEST. */
 void input_core_init(input_core_t *c);
 
 /*
- * Updates the held keys and the dial totals, then queues the event under
- * the policy. Sets *pressed (if not 0) to input_hold_update()'s result.
+ * Updates the held keys, the dial totals and the switch positions, then
+ * queues the event under the policy. A SWITCH event stores its position
+ * only for a code below INPUT_SWITCH_COUNT and a value 0 to
+ * INPUT_SWITCH_POSITIONS - 1; other SWITCH events are only queued. Sets *pressed (if not 0) to input_hold_update()'s result.
  * Returns 0, INPUT_ERR_FULL (INPUT_DROP_NEWEST) or INPUT_DROPPED_OLDEST.
  */
 int input_core_push(input_core_t *c, const input_event_t *ev, int *pressed);
 
 /* Running sum of the steps of `dial`, wrapping at 32 bits. 0 for dial >= INPUT_DIAL_COUNT. */
 int32_t input_core_dial_total(const input_core_t *c, unsigned dial);
+
+/* Last position of switch `sw`, or INPUT_SWITCH_NONE: none yet, or sw >= INPUT_SWITCH_COUNT. */
+int input_core_switch_pos(const input_core_t *c, unsigned sw);
 
 /*
  * Non-zero when `n` more events fit without a loss: always under
@@ -256,8 +306,8 @@ int input_core_room(const input_core_t *c, unsigned n);
 /* ---- Queue and key state, src/drv/input.c ---- */
 
 /*
- * Empties the queue and clears counters, key state, dial totals and
- * repeat. Sets the overflow policy back to INPUT_DROP_NEWEST. Main
+ * Empties the queue and clears counters, key state, dial totals, switch
+ * positions and repeat. Sets the overflow policy back to INPUT_DROP_NEWEST. Main
  * context, IRQs masked or not.
  */
 int input_init(void);
@@ -265,7 +315,8 @@ int input_init(void);
 /*
  * Adds an event and stamps t_ms. Any context. For KEY events it also
  * updates the key state and the repeat timer, for DIAL events the dial
- * total, even when the queue drops an event. Returns 0, INPUT_ERR_FULL
+ * total, for SWITCH events the switch position, even when the queue
+ * drops an event. Returns 0, INPUT_ERR_FULL
  * (INPUT_DROP_NEWEST: this event was dropped) or INPUT_DROPPED_OLDEST
  * (INPUT_DROP_OLDEST: this event was queued, the oldest one dropped).
  */
@@ -303,6 +354,14 @@ int input_key_down(unsigned code);
  */
 int32_t input_dial_total(unsigned dial);
 
+/*
+ * Position of switch `sw` from the last valid SWITCH event since
+ * input_init(), counting events the queue dropped. INPUT_SWITCH_NONE
+ * before one, or for sw >= INPUT_SWITCH_COUNT. The script and expander
+ * backends push SWITCH events. Any context.
+ */
+int input_switch_pos(unsigned sw);
+
 /* INPUT_DROP_NEWEST (default) or INPUT_DROP_OLDEST. Other values are ignored. Any context. */
 void input_set_overflow(int policy);
 
@@ -329,7 +388,7 @@ const char *input_key_name(unsigned code);
 /* ---- GPIO backend, src/drv/input_gpio.c ---- */
 
 #define INPUT_GPIO_MAX_BUTTONS  16
-#define INPUT_GPIO_MAX_DIALS    2
+#define INPUT_GPIO_MAX_DIALS    4   /* dials the GPIO backend takes, each with a total */
 #define INPUT_GPIO_NO_PIN       (-1)
 #define INPUT_GPIO_GUARD_MS     100
 
@@ -337,7 +396,12 @@ enum {
     INPUT_GPIO_OFF = 0,         /* input_gpio_start() not called or failed */
     INPUT_GPIO_CHECKING,        /* stuck-line guard still sampling */
     INPUT_GPIO_ACTIVE,
-    INPUT_GPIO_DISABLED_STUCK,  /* every button read active for the whole guard */
+    /*
+     * Every button read active and every dial line read 0 for the whole
+     * guard. A wired dial's pull-ups make its lines read high at rest, so
+     * all lines low with every button pressed means nothing is wired.
+     */
+    INPUT_GPIO_DISABLED_STUCK,
 };
 
 /* `active_level` 0 (pressed reads low) or 1. `pull` a GPIO_PULL_* code. Before start. */
@@ -416,6 +480,87 @@ typedef int (*input_script_handler_t)(int argc, char *argv[], input_script_reply
  */
 void input_script_set_handler(input_script_handler_t fn, void *ctx);
 
+/*
+ * The function the line "kbd <key> <1|0>" calls, with the key number and
+ * 1 for down or 0 for up. NULL removes it: the line then answers
+ * "err no keyboard". The keyboard backend sets it at its start, so the
+ * script backend does not link the keyboard code by itself.
+ */
+void input_script_set_kbd(int (*fn)(unsigned key, int down));
+
+/* ---- Expander backend, src/drv/input_gpiox.c ---- */
+
+/*
+ * Buttons and one one-of-N switch on the input port of one PCA9554,
+ * read from input_poll() and input_wait() in main context. Events carry
+ * INPUT_SRC_GPIOX. A line reads 0 while its contact is closed. The
+ * backend never writes to the chip: attach it with gpiox_attach() first
+ * and leave its lines as inputs.
+ */
+
+#define INPUT_GPIOX_SWITCH_SAMPLES  3       /* equal reads a new switch position needs */
+#define INPUT_GPIOX_LOST_READS      5       /* failed reads in a row before INPUT_GPIOX_LOST */
+#define INPUT_GPIOX_RETRY_MS        1000    /* time between two reads while lost */
+#define INPUT_GPIOX_PERIOD_MAX_MS   1000
+
+enum {
+    INPUT_GPIOX_OFF = 0,    /* input_gpiox_start() not called */
+    INPUT_GPIOX_ACTIVE,
+    INPUT_GPIOX_LOST,       /* the chip stopped answering, the backend tries again */
+    INPUT_GPIOX_ABSENT,     /* the chip did not answer at the start */
+};
+
+/*
+ * A button that ties `pin` to ground. Before a successful start, else
+ * INPUT_ERR_STATE. INPUT_ERR_ARG for a pin at or above GPIOX_PINS, a pin
+ * already in use, INPUT_KEY_NONE, a code at or above INPUT_KEY_COUNT or
+ * a code another button of this backend already has.
+ * A button that reads pressed at the start, or when the chip answers
+ * again after a loss, gives no press until its line has read 1 once.
+ */
+int input_gpiox_add_button(unsigned pin, unsigned code);
+
+/*
+ * A one-of-N switch on the lines first_pin to first_pin + positions - 1,
+ * switch index 0. The line of the selected position reads 0. Before a
+ * successful start, else INPUT_ERR_STATE. INPUT_ERR_ARG for fewer than 2
+ * positions, a last line at or above GPIOX_PINS or a line a button uses.
+ * INPUT_ERR_SPACE for a second switch. A new position needs
+ * INPUT_GPIOX_SWITCH_SAMPLES equal reads; no line or several lines keep
+ * the last position.
+ */
+int input_gpiox_add_switch(unsigned first_pin, unsigned positions);
+
+/*
+ * Reads the port of `chip` once, at once, and registers a poller that
+ * reads it every period_ms. That first read is the first sample: a switch
+ * with one line low has its position when the call returns. The debounce
+ * count is debounce_ms / period_ms rounded up, 1 to 255. Returns 0,
+ * INPUT_ERR_STATE after a successful start, INPUT_ERR_ARG for a chip at
+ * or above GPIOX_MAX_CHIPS or a period of 0 or above
+ * INPUT_GPIOX_PERIOD_MAX_MS, INPUT_ERR_NO_CHIP when the first read fails
+ * (status INPUT_GPIOX_ABSENT, nothing registered, the call may be made
+ * again), INPUT_ERR_SPACE when no poller slot is free. Main context.
+ *
+ * INPUT_GPIOX_LOST_READS failed reads in a row make the backend lost:
+ * the status becomes INPUT_GPIOX_LOST, the lost count goes up, then each
+ * pressed button gets an INPUT_LOST event. The input core takes it as a
+ * release, so input_key_down() stays right, but no person let go: a
+ * consumer that acts on a release acts on INPUT_RELEASE only. While lost the backend reads every INPUT_GPIOX_RETRY_MS and
+ * keeps the switch position. The first good read makes it active again.
+ * Each read on a dead bus can block for about 20 ms.
+ */
+int input_gpiox_start(unsigned chip, uint32_t period_ms, unsigned debounce_ms);
+
+/* INPUT_GPIOX_OFF, _ACTIVE, _LOST or _ABSENT. */
+int input_gpiox_status(void);
+
+/* "off", "active", "lost", "absent", or "unknown" for another value. */
+const char *input_gpiox_status_name(int status);
+
+/* Times the backend went lost since the last successful start. A consumer
+ * tells a lost key by the INPUT_LOST value, not by this count. */
+unsigned input_gpiox_lost_count(void);
 
 /* ---- Pure script line reader, src/lib/input_line.c ---- */
 

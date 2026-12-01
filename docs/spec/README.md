@@ -6,12 +6,13 @@ These files are the contracts for RobCo-Core and every repo built on it. Code fo
 |---|---|---|
 | [BOARD_SUPPORT.md](./BOARD_SUPPORT.md) | Boards, runtime detection, UART, `config.txt`, startup sequence | stable |
 | [MEMORY_MAP.md](./MEMORY_MAP.md) | Address ranges for both chains, lore vs real numbers | stable |
-| [IMAGE_FORMAT.md](./IMAGE_FORMAT.md) | The `rimg` format, validation order, SD card files, `tools/rimg.py`, sealing and packing rules with test vectors | stable |
+| [IMAGE_FORMAT.md](./IMAGE_FORMAT.md) | The `rimg` format, validation order, SD card files, `tools/rimg.py`, sealing and packing rules with test vectors, item kinds, data items and the label of a tape | stable |
 | [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md) | Stage loading, firmware entry, handoff and launch, the one table of the state at entry, entry API, boot info, `@RC` markers and whose line each one is, failure handling | stable |
 | [PIPOS_ABI.md](./PIPOS_ABI.md) | Pip-OS entry state, syscalls, display, saves, sandbox, SDK | draft |
 | [TESTING.md](./TESTING.md) | Test layers, QEMU boot methods, `boot.json`, canary suite, SD images, CI, hardware checklists | stable |
 | [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) | The Studio project files `robco.toml` and `robco.lock`, with the path and name rules of a project | draft |
 | [SDK_PACKAGE.md](./SDK_PACKAGE.md) | SDK packages, who each rule binds, the archive, the one definition of a name with plain names, portable names and the case rule, the limits, `sdk.json`, `flags.json` and the closed lists a tool accepts, the cache and what it records, the runner ROM and the key of a run, the firmware pins, the `templates` package, what the files of a template must hold and its one check, the SDK index, tool archives, version and hash rules, the package checker, and the licences of each package | draft |
+| [SFX_MODEL.md](./SFX_MODEL.md) | Sound effect models, the synthesis that renders them, the checks and `tools/sfx_table.py` | draft |
 | [STUDIO_CLI.md](./STUDIO_CLI.md) | The `robco` command: its commands and options, `robco --version`, output streams, JSON lines, exit codes, the closed table of error codes and the order of checks, `robco new` and what it leaves, the one list of steps of `update`, `build`, `run` and `test`, what one command leaves for the next, what a build writes and deletes, the simulator card, what ends a run, scenario files and the golden images that every board shares | draft |
 
 Spots marked "pending hardware validation" may change after tests on real boards.
@@ -47,6 +48,7 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | Input from GPIO buttons, a dial and serial lines, `input_*()` | Implemented, pending hardware validation |
 | PWM audio with a trace backend, `audio_*()` | Implemented, pending hardware validation |
 | I2C, SPI, DS1307, DS1338 and DS3231 RTC | Implemented, pending hardware validation |
+| Pip-Boy controls: the pin of each control, the mode selector's wiring and what Pip-OS reads from the expander | Specified here. Pip-OS implements it in its own repository, pending hardware validation. |
 
 ### MEMORY_MAP.md
 
@@ -80,6 +82,11 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | The form of a number in a PBM header | Implemented in `tools/rimg.py` and in C, checked by seven vectors |
 | Seal and pack test vectors in `tests/vectors/rimg/`, checked against `tools/rimg.py` | Implemented |
 | `rimg_seal()` and `rimg_pack()` in C, checked against every vector by `tests/host/test_rimg_seal.c` | Implemented |
+| Item kinds 2 to 5, the data item layout and the data block, `rimg_data_t` | Implemented |
+| Validation steps 3 and 4 for a data item | Implemented |
+| The label of a tape and the rule for unknown kinds | Implemented |
+| `tools/rimg.py data`, the kind lines of `info`, and `rimg_data()` in C | Implemented |
+| Data item test vectors in `tests/vectors/rimg/`, checked against `tools/rimg.py` and by `tests/host/test_rimg_seal.c` | Implemented |
 
 ### BOOT_PROTOCOL.md
 
@@ -102,9 +109,21 @@ Each table lists the parts of one document. "Implemented" means the code in this
 
 | Part | State |
 |---|---|
-| Everything | Specified. Pip-OS implements it. |
-| Hiding calls newer than `PIPOS_ABI_TARGET` in the SDK headers | Specified. Pip-OS implements it. |
-| The `ABI` variable of `pipos-app.mk` | Specified. Pip-OS implements it. |
+| Everything | Specified |
+| Hiding calls newer than `PIPOS_ABI_TARGET` in the SDK headers | Specified |
+| The `ABI` variable of `pipos-app.mk` | Specified |
+| ABI 1.6: the four sound kinds, their levels and the calls `sound_kind`, `sound_level` and `sound_store` | Specified |
+| ABI 1.6: `volume` as the master for a ROM and as a trim for a holotape | Specified |
+| ABI 1.6: one gain per play, the square law of the four levels and a level change with no click | Specified |
+| ABI 1.6: the stored levels in `/PIPBOY/PIPOS.SET` and the `ev=levels` marker | Specified |
+| ABI 1.6: the `gain` field of a start line and the `op=gain` line of the audio trace | Implemented |
+| ABI 2.0: the input contract, with `read_mode`, `read_dial` by dial, the long push and the click, `PIP_EV_MODE` and `PIP_EV_SYSTEM` | Specified |
+| ABI 2.0: the system controls, with the volume wheel, the three screen states, the halt by the power button and `PIP_HW_CONTROLS` | Specified |
+| ABI 2.0: a new position of the mode selector ends a holotape, and `holo_launch` returns `-PIP_ECANCELED` | Specified |
+| ABI 2.0: the `[input]` keys of `PIPOS.CFG` and a target of major 2 in the SDK | Specified |
+| ABI 2.0: the item kinds 3 to 5, `holo_open`, `file_seek`, dead handles and `PIP_HOLO_EV_AT_BOOT` | Specified |
+
+Pip-OS, in its own repository, implements ABI 2.0. Its controls have run in QEMU only. A row above says "Specified" because no code of this repository does that part. The image code and `tools/rimg.py` of this repository take ABI major 2 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).
 
 ### TESTING.md
 
@@ -125,7 +144,8 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | Game logic and UI host tests, file fault tests | Specified |
 | `expect.py`, `screen.py`, `inputs.py` | Specified |
 | Reusable workflow for sibling repos | Implemented |
-| `boot.json` and its writer in the harness | Specified |
+| Nightly run, `.github/workflows/nightly.yml` and `tools/nightly/` | Implemented |
+| `boot.json` and its writer in the harness, `tests/harness/bootjson.py` | Implemented |
 | The closed forms of `boot.json`: the names, the arguments and who holds them | Specified. The checker holds them. RobCo-Studio does not hold them yet. |
 
 ### STUDIO_PROJECT.md
@@ -159,3 +179,9 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio makes the nine checks. It reads no scenario file of a template, since it has no `robco test` yet. |
 | The environment of a program the tool starts: one closed table per system, for `gcc`, `objcopy` and QEMU | Specified. RobCo-Studio passes the environment of the person on to `gcc` and `objcopy` today. The rows for QEMU are not verified on a real start. |
 | The size of a golden image: 640 by 480, checked on the header before anything is inflated | Specified. The checker does not hold the size yet. RobCo-Studio reads no golden image. |
+
+### SFX_MODEL.md
+
+| Part | State |
+|---|---|
+| The model format, the synthesis, the checks and the commands in `tools/sfx_table.py` | Implemented |

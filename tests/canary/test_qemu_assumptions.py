@@ -628,3 +628,31 @@ def test_v23_spi0_byte_rate(machine, tmp_path):
     wall = time.monotonic() - start
     print(f"{machine}: 2 MiB through SPI0 in {wall:.2f} s")
     assert wall < 10, wall
+
+
+# V24: a pca9554 input level set before the guest starts.
+@pytest.mark.parametrize("binary,machine", PCA_MACHINES, ids=[m for _, m in PCA_MACHINES])
+def test_v24_pca9554_level_before_start(binary, machine, tmp_path):
+    """V24: a level set with set_irq_in on a stopped machine stays when the guest starts."""
+    need(binary, machine)
+    from harness import pigpiox
+    from harness.boot import boot
+    img = tmp_path / "kernel.img"
+    img.write_bytes(struct.pack("<I", LOOP))
+
+    def hook(q):
+        io = pigpiox.PiGpiox(q)
+        io.set(2, 0)
+        io.set(6, 0)
+
+    with boot(str(img), machine, qtest=True, keepalive=False,
+              extra_args=pigpiox.device_args(), pre_start=hook) as vm:
+        time.sleep(0.2)
+        bus = Bsc1(vm.qmp, machine)
+        first = bus.read(0x20, 0)
+        print(f"{machine}: input register after the start {first[0]:#04x}")
+        assert first == [0xBB], [hex(v) for v in first]
+        pigpiox.PiGpiox(vm).set(2, 1)
+        second = bus.read(0x20, 0)
+        print(f"{machine}: input register after the release {second[0]:#04x}")
+        assert second == [0xBF], [hex(v) for v in second]

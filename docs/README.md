@@ -18,13 +18,18 @@
 | [spec/IMAGE_FORMAT.md](./spec/IMAGE_FORMAT.md) | The `rimg` format, validation, SD card files, `tools/rimg.py` |
 | [spec/BOOT_PROTOCOL.md](./spec/BOOT_PROTOCOL.md) | Stage loading, register handoff, boot info, `@RC` markers |
 | [spec/PIPOS_ABI.md](./spec/PIPOS_ABI.md) | Pip-OS entry state and syscalls. Draft, not implemented. |
-| [spec/TESTING.md](./spec/TESTING.md) | Test layers, QEMU boot method, canary suite, CI |
+| [spec/SFX_MODEL.md](./spec/SFX_MODEL.md) | Sound effect models and `tools/sfx_table.py` |
+| [spec/TESTING.md](./spec/TESTING.md) | Test layers, QEMU boot method, canary suite, CI, the nightly run |
+| [spec/STUDIO_PROJECT.md](./spec/STUDIO_PROJECT.md) | The Studio project files `robco.toml` and `robco.lock`. Draft, not implemented. |
+| [spec/SDK_PACKAGE.md](./spec/SDK_PACKAGE.md) | SDK packages, the cache, the runner ROM and the SDK index. Draft, not implemented. |
+| [spec/STUDIO_CLI.md](./spec/STUDIO_CLI.md) | The `robco` command line. Draft, not implemented. |
 
 ## Other
 
 | File | Content |
 |---|---|
 | [FONTS.md](./FONTS.md) | Console fonts and how to build a font table |
+| [RELEASING.md](./RELEASING.md) | How a suite release is made, the release workflow and its dry run |
 | [HARDWARE_VALIDATION.md](./HARDWARE_VALIDATION.md) | What QEMU cannot prove, per component, and how to check it on a real board |
 | [../tests/README.md](../tests/README.md) | Running and writing host, target and canary tests |
 | [../ci/README.md](../ci/README.md) | The CI container and its tag |

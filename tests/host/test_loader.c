@@ -528,3 +528,43 @@ TEST(check_header_matches_validate)
     e.file_size = 0x1001;
     CHECK_EQ(rimg_check_header(img, 0x1001, &e), RIMG_E_SIZE);
 }
+
+/* A sealed data item of `size` bytes and kind `subtype`. */
+static void build_data(uint32_t size, uint32_t subtype)
+{
+    build(size);
+    put32(img, 0xEAFFFFFEu); /* b . */
+    memcpy(img + 0x20, RIMG_MAGIC_ROBCO78, 8);
+    put32(img + 0x2C, 1);          /* flags: META */
+    put32(img + 0x30, 0);          /* load_addr */
+    put32(img + 0x38, size);       /* mem_size */
+    put32(img + 0x48, subtype);
+    memset(img + 0x60, 0, 0xE0);   /* META and the data block */
+    put32(img + 0x120, 0x140);     /* data_offset */
+    put32(img + 0x124, size - 0x140);
+    seal(size);
+}
+
+/* A program loader refuses kinds 2 to 5, whatever the slot. */
+TEST(data_items_never_load)
+{
+    loader_slot_t at_zero = { 0, SLOT_SIZE, slot_mem };
+    loader_slot_t s = slot();
+    loader_result_t r;
+    uint32_t kind;
+
+    setup();
+    for (kind = RIMG_HOLO_DATA; kind <= RIMG_HOLO_LABEL; kind++) {
+        build_data(0x1000, kind);
+        CHECK_EQ(rimg_validate(img, 0x1000, NULL, NULL), RIMG_OK);
+        write_file("t:/ITEM.HTP", img, 0x1000);
+        memset(arena, FILL, GUARD + SLOT_SIZE + GUARD);
+        CHECK_EQ(loader_load("t:/ITEM.HTP", &s, NULL, &r), RIMG_E_BOUNDS);
+        CHECK(r.hdr == NULL);
+        check_slot_untouched();
+        /* A slot at the item's own load_addr does not help. */
+        CHECK_EQ(loader_load("t:/ITEM.HTP", &at_zero, NULL, &r), RIMG_E_BOUNDS);
+        check_slot_untouched();
+    }
+    fs_unmount("t");
+}

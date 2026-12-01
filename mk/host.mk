@@ -187,8 +187,17 @@ $(HOST_BUILD)/test_rimg_pack: $(HOST_RIMG_IMGS)
 
 # test_video builds the framebuffer and console drivers in with #include.
 $(HOST_BUILD)/test_video: src/drv/fb.c src/gfx/console.c src/gfx/schemes.c src/gfx/font8x16_fixedsys.c
-# test_audio_stop builds the audio driver and its trace backend in the same way.
-$(HOST_BUILD)/test_audio_stop: src/drv/audio.c src/drv/audio_trace.c
+# test_audio_stop, _rest, _mix, _state, _wrap, _voice, _tone and _gain build the audio driver and its trace backend in the same way.
+$(HOST_BUILD)/test_audio_stop $(HOST_BUILD)/test_audio_rest $(HOST_BUILD)/test_audio_mix \
+    $(HOST_BUILD)/test_audio_state $(HOST_BUILD)/test_audio_wrap \
+    $(HOST_BUILD)/test_audio_voice $(HOST_BUILD)/test_audio_tone \
+    $(HOST_BUILD)/test_audio_gain: src/drv/audio.c src/drv/audio_trace.c
+$(HOST_BUILD)/test_audio_rest $(HOST_BUILD)/test_audio_mix $(HOST_BUILD)/test_audio_state \
+    $(HOST_BUILD)/test_audio_wrap $(HOST_BUILD)/test_audio_voice \
+    $(HOST_BUILD)/test_audio_tone $(HOST_BUILD)/test_audio_gain: tests/host/audio_fake.h
+# The demo's spans and overlay are shared with the example: a change of
+# the header must rebuild the test.
+$(HOST_BUILD)/test_audio_voice_demo: examples/audio/voice_demo.h
 
 # These include the ILI9341 driver through tests/host/tft_fake.h.
 $(HOST_BUILD)/test_tft_bus $(HOST_BUILD)/test_tft_panel: src/drv/tft_ili9341.c
@@ -200,8 +209,18 @@ $(HOST_BUILD)/tft_tool: tests/host/tft_tool.c src/drv/tft_ili9341.c examples/tft
 
 # test_gpiox.c includes the driver source to run it on a fake bus.
 $(HOST_BUILD)/test_gpiox: src/drv/gpiox_pca9554.c
+# test_kbd.c includes the keypad scanner driver to run it on a model of the chip.
+$(HOST_BUILD)/test_kbd: src/drv/kbd_tca8418.c
+# test_input_kbd.c includes the keypad scanner driver and the keyboard input backend.
+$(HOST_BUILD)/test_input_kbd: src/drv/kbd_tca8418.c src/drv/input_kbd.c
+# test_input_gpiox.c includes the expander input backend to run it on a fake port.
+$(HOST_BUILD)/test_input_gpiox: src/drv/input_gpiox.c
+# test_input_gpio.c includes the GPIO input driver to run it on fake pins.
+$(HOST_BUILD)/test_input_gpio: src/drv/input_gpio.c
 # test_sd_card_detect includes the EMMC driver to run it on a fake controller.
 $(HOST_BUILD)/test_sd_card_detect: src/drv/sd_emmc.c
+# test_rng includes the RNG driver to run it on a fake generator.
+$(HOST_BUILD)/test_rng: src/drv/rng.c
 
 # test_sdspi.c includes the SD card model. test_holo.c includes it too,
 # with the slot, SPI0 and ILI9341 drivers on a fake controller and GPIO.

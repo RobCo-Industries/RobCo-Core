@@ -139,3 +139,31 @@ TEST(hold_ignores_other_events)
     CHECK_EQ(ev(&h, INPUT_SRC_GPIO, K, INPUT_REPEAT), 0);
     CHECK(input_hold_down(&h, K));
 }
+
+/* INPUT_LOST ends a hold like a release and hands the repeat on. */
+TEST(hold_lost_ends_hold)
+{
+    input_hold_t h;
+
+    input_hold_init(&h);
+    ev(&h, INPUT_SRC_GPIO, K, INPUT_PRESS);
+    ev(&h, INPUT_SRC_GPIOX, K, INPUT_PRESS);
+    CHECK_EQ(ev(&h, INPUT_SRC_GPIOX, K, INPUT_LOST), 0);
+    CHECK(input_hold_down(&h, K));
+    CHECK_EQ(h.rep_code, K);
+    CHECK_EQ(h.rep_source, INPUT_SRC_GPIO);
+    CHECK_EQ(ev(&h, INPUT_SRC_GPIO, K, INPUT_LOST), 0);
+    CHECK(!input_hold_down(&h, K));
+    CHECK_EQ(h.rep_code, 0);
+}
+
+TEST(hold_ignores_the_keyboard_source)
+{
+    input_hold_t h;
+
+    CHECK_EQ(INPUT_SRC_KEYBOARD, 4);
+    input_hold_init(&h);
+    CHECK_EQ(ev(&h, INPUT_SRC_KEYBOARD, K, INPUT_PRESS), 0);
+    CHECK(!input_hold_down(&h, K));
+    CHECK_EQ(h.rep_code, 0);
+}

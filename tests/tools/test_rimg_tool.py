@@ -134,6 +134,40 @@ def short_file():
     return sealed()[:0x40]
 
 
+def rom_major_1():
+    """A sealed ROM with META, built for ABI major 1."""
+    return sealed(magic=b"ROM1\0\0\0\0", subtype=0, abi=1 << 16, flags=1, size=0x200,
+                  load_addr=0x400000)
+
+
+def data_bytes(subtype=3, payload=b"\x80" * 8000, load_addr=0, mem_delta=0,
+               data_offset=0x140, data_size=None, fmt=0, flags=0, rate=8000,
+               reserved=b"", abi=2 << 16, extra=b""):
+    """A sealed data item built by hand: stub, header, blank META, data block, payload."""
+    size = 0x140 + len(payload) + len(extra)
+    data = bytearray(size)
+    struct.pack_into("<I", data, 0, 0xEAFFFFFE)
+    struct.pack_into(rimg.HDR_FMT, data, 0x20, b"ROBCO78\0", 1, 64, 1, load_addr, size,
+                     size + mem_delta, 0, abi, 0, subtype, b"item", 0)
+    struct.pack_into("<IIHHI16s", data, 0x120, data_offset,
+                     len(payload) if data_size is None else data_size, fmt, flags, rate,
+                     reserved)
+    data[0x140:] = payload + extra
+    struct.pack_into("<I", data, 0x3C, rimg.image_crc(data, size))
+    return bytes(data)
+
+
+def data_corrupt():
+    data = bytearray(data_bytes())
+    data[0x200] ^= 1
+    return bytes(data)
+
+
+def data_short():
+    return sealed(magic=b"ROBCO78\0", subtype=3, abi=2 << 16, flags=1, size=0x130,
+                  load_addr=0)
+
+
 # (id, image bytes, extra verify args, expected code). One case per error code.
 CASES = [
     ("ok", lambda: sealed(), [], rimg.OK),
@@ -149,10 +183,10 @@ CASES = [
     ("size_meta", lambda: sealed(magic=b"ROM1\0\0\0\0", flags=1, size=0x100), [],
      rimg.E_SIZE),
     ("version_meta_boot", lambda: sealed(flags=1), [], rimg.E_VERSION),
-    ("version_meta_rom", lambda: sealed(magic=b"ROM1\0\0\0\0", subtype=0, abi=1 << 16,
+    ("version_meta_rom", lambda: sealed(magic=b"ROM1\0\0\0\0", subtype=0, abi=2 << 16,
                                         load_addr=0x400000), [], rimg.E_VERSION),
     ("bounds_subtype", lambda: sealed(subtype=1), [], rimg.E_BOUNDS),
-    ("bounds_data_holo", lambda: sealed(magic=b"ROBCO78\0", subtype=2, abi=1 << 16, flags=1,
+    ("bounds_data_holo", lambda: sealed(magic=b"ROBCO78\0", subtype=2, abi=2 << 16, flags=1,
                                         size=0x200, load_addr=0x800000), [], rimg.E_BOUNDS),
     ("bounds_load_addr", lambda: sealed(load_addr=0x9000), [], rimg.E_BOUNDS),
     ("bounds_mem_small", lambda: sealed(mem_size=0x80), [], rimg.E_BOUNDS),
@@ -161,7 +195,28 @@ CASES = [
                                            "--slot-size", "0x200000"], rimg.E_BOUNDS),
     ("abi", lambda: sealed(abi=1 << 16), [], rimg.E_ABI),
     ("abi_arg", lambda: sealed(), ["--abi-major", "3"], rimg.E_ABI),
+    ("abi_rom_major_1", lambda: rom_major_1(), [], rimg.E_ABI),
+    ("abi_rom_major_1_asked", lambda: rom_major_1(), ["--abi-major", "1"], rimg.OK),
     ("crc", corrupt_payload, [], rimg.E_CRC),
+    *[(f"ok_data_kind_{k}", lambda k=k: data_bytes(subtype=k), [], rimg.OK) for k in range(2, 6)],
+    ("size_data_short", lambda: data_short(), [], rimg.E_SIZE),
+    ("bounds_data_load_addr", lambda: data_bytes(load_addr=0x800000), [], rimg.E_BOUNDS),
+    ("bounds_data_mem_size", lambda: data_bytes(mem_delta=1), [], rimg.E_BOUNDS),
+    ("bounds_data_offset", lambda: data_bytes(data_offset=0x13C), [], rimg.E_BOUNDS),
+    ("bounds_data_size_zero", lambda: data_bytes(data_size=0), [], rimg.E_BOUNDS),
+    ("bounds_data_past_end", lambda: data_bytes(data_size=8001), [], rimg.E_BOUNDS),
+    ("bounds_data_wrap", lambda: data_bytes(data_offset=0xFFFFFFF0, data_size=0x200), [],
+     rimg.E_BOUNDS),
+    ("bounds_data_slot_arg", lambda: data_bytes(), ["--slot-base", "0", "--slot-size",
+                                                    "0x400000"], rimg.E_BOUNDS),
+    ("bounds_kind_6", lambda: data_bytes(subtype=6), [], rimg.E_BOUNDS),
+    ("ok_data_later_format", lambda: data_bytes(fmt=7, flags=0xFFFF, rate=12345,
+                                                reserved=b"\xff" * 16), [], rimg.OK),
+    ("ok_data_offset_later", lambda: data_bytes(payload=b"\0" * 16 + b"\x80" * 8000,
+                                                data_offset=0x150, data_size=8000), [], rimg.OK),
+    ("ok_data_trailing", lambda: data_bytes(extra=b"more"), [], rimg.OK),
+    ("abi_data_major_1", lambda: data_bytes(abi=1 << 16), [], rimg.E_ABI),
+    ("crc_data", data_corrupt, [], rimg.E_CRC),
 ]
 
 
@@ -185,6 +240,17 @@ def test_verify_order_magic_before_crc(tmp_path):
 
 def test_verify_order_bounds_before_abi(tmp_path):
     data = sealed(load_addr=0x9000, abi=5 << 16)
+    assert run("verify", write(tmp_path, data)).returncode == rimg.E_BOUNDS
+
+
+def test_verify_order_data_size_before_bounds(tmp_path):
+    data = sealed(magic=b"ROBCO78\0", subtype=3, abi=2 << 16, flags=1, size=0x130,
+                  load_addr=0x800000)
+    assert run("verify", write(tmp_path, data)).returncode == rimg.E_SIZE
+
+
+def test_verify_order_data_bounds_before_abi(tmp_path):
+    data = data_bytes(data_size=0, abi=1 << 16)
     assert run("verify", write(tmp_path, data)).returncode == rimg.E_BOUNDS
 
 
@@ -239,7 +305,7 @@ def frame_icon():
 
 def rom_image(flags=1, size=0x200):
     """An unsealed ROM1 image with a zeroed META block, as crt0.S emits it."""
-    data = make_image(magic=b"ROM1\0\0\0\0", load_addr=0x400000, subtype=0, abi=1 << 16,
+    data = make_image(magic=b"ROM1\0\0\0\0", load_addr=0x400000, subtype=0, abi=2 << 16,
                       flags=flags, size=size)
     data[0x60:0x120] = bytes(0xC0)
     return data
@@ -275,6 +341,25 @@ def test_layout_matches_rimg_h():
     assert re.findall(r"\[(\d+)\]", meta) == [str(rimg.TITLE_SIZE), str(rimg.ICON_SIZE)]
     # The ROM1 and holotape subtypes pack uses.
     assert num("RIMG_ROM1_SYSTEM") == 0 and num("RIMG_HOLO_UTILITY") == 1
+    # Data items: the kinds, the constants and the data block.
+    for name, value in (("DATA_OFFSET", rimg.DATA_OFFSET), ("DATA_SIZE", rimg.DATA_SIZE),
+                        ("DATA_END", rimg.DATA_END), ("DATA_STUB", rimg.DATA_STUB),
+                        ("DATA_FILE_MAX", rimg.DATA_FILE_MAX),
+                        ("DATA_FLAG_LOOP", rimg.DATA_FLAG_LOOP),
+                        ("TEXT_MAX", rimg.TEXT_MAX), ("LABEL_MAX", rimg.LABEL_MAX)):
+        assert num(f"RIMG_{name}") == value, name
+    assert defines["RIMG_LABEL_FILE"] == f'"{rimg.LABEL_FILE}"'
+    for kind, value in rimg.DATA_KINDS.items():
+        assert num(f"RIMG_HOLO_{kind.upper()}") == value
+    body = re.search(r"typedef struct __attribute__\(\(packed\)\) rimg_data \{(.*?)\}",
+                     text, re.S).group(1)
+    fmt, names = "<", []
+    for ctype, name, arr in re.findall(r"(\w+)\s+(\w+)(?:\[(\d+)\])?;", body):
+        fmt += f"{arr}s" if arr else sizes[ctype]
+        names.append(name)
+    assert fmt == rimg.DATA_FMT
+    assert tuple(names) == rimg.DATA_FIELDS
+    assert struct.calcsize(rimg.DATA_FMT) == rimg.DATA_SIZE == 32
 
 
 def test_parse_icon_formats(tmp_path):
@@ -465,7 +550,7 @@ def test_pack_rom_round_trip(tmp_path):
     h = rimg.validate(data, magic="ROM1")
     assert (h["flags"], h["load_addr"], h["file_size"], h["mem_size"]) == \
         (1, 0x400000, len(data), 0x8000)
-    assert (h["abi_version"], h["image_version"], h["subtype"]) == (1 << 16, 0x30003, 0)
+    assert (h["abi_version"], h["image_version"], h["subtype"]) == (2 << 16, 0x30003, 0)
     assert h["name"].rstrip(b"\0") == b"DEITRIX"
     assert data[0xA0:0x120] == frame_icon()
     assert data[0x120:] == b"\x01\x02\x03\x04" * 10
@@ -485,6 +570,25 @@ def test_pack_defaults_follow_the_magic(tmp_path):
     assert (h["flags"], h["abi_version"], h["file_size"]) == (0, (2 << 16) | 5, 0x64)
     assert struct.unpack_from("<I", boot.read_bytes(), 0)[0] == 0xEA000016  # b 0x60
     assert "title=" not in "\n".join(run("info", boot).stdout.splitlines())
+
+
+def test_pack_major_2_by_default(tmp_path):
+    payload = write(tmp_path, b"abcd", "payload.bin")
+    holo, rom = tmp_path / "holo.img", tmp_path / "rom.img"
+    assert run("pack", payload, "-o", holo, "--magic", "ROBCO78", "--subtype", "0",
+               "--load-addr", "0x800000").returncode == 0
+    assert rimg.parse_header(holo.read_bytes())["abi_version"] == 2 << 16
+    r = run("pack", payload, "-o", rom, "--magic", "ROM1", "--subtype", "0",
+            "--load-addr", "0x400000", "--abi-version", "1.6")
+    assert r.returncode == 1 and ": abi:" in r.stderr, r.stderr
+    assert not rom.exists()
+
+
+def test_seal_refuses_major_1(tmp_path):
+    data = rom_image()
+    struct.pack_into("<I", data, 0x40, 1 << 16)  # abi_version
+    r = run("seal", write(tmp_path, data))
+    assert r.returncode == 1 and ": abi:" in r.stderr, r.stderr
 
 
 def test_pack_entry_offset(tmp_path):
@@ -583,3 +687,187 @@ def test_versions_take_ascii_digits_only(tmp_path, option, value):
     parse = rimg.parse_version if option == "--image-version" else rimg.parse_abi
     with pytest.raises(ValueError):
         parse(value)
+
+
+# ---- rimg.py data: data items, ROBCO78 subtypes 2 to 5 ----
+
+LABEL = (b"version = 1\n\n[tape]\nstart = INTRO.HTP\n\n[items]\n1 = INTRO.HTP\n"
+         b"2 = SIDE_A.HTP\n3 = SIDE_B.HTP\n")
+
+
+def test_data_layout():
+    payload = bytes(range(256)) * 146 + bytes(range(124))
+    assert len(payload) == 37500
+    out = rimg.data_item(payload, 3, "MUSIC", rate=37500, loop=True)
+    size = 0x140 + 37500
+    assert len(out) == size
+    assert struct.unpack_from("<I", out, 0)[0] == 0xEAFFFFFE
+    assert out[4:0x20] == bytes(0x1C)
+    h = rimg.parse_header(out)
+    assert h["magic"] == b"ROBCO78\0"
+    assert (h["flags"], h["load_addr"], h["file_size"], h["mem_size"]) == (1, 0, size, size)
+    assert h["abi_version"] == rimg.ABI_MAJOR["ROBCO78"] << 16
+    assert h["subtype"] == 3
+    assert h["name"].rstrip(b"\0") == b"MUSIC"
+    assert out[0x60:0x120] == bytes(0xC0)
+    assert struct.unpack_from("<IIHHI16s", out, 0x120) == (0x140, 37500, 0, 1, 37500, bytes(16))
+    assert out[0x140:] == payload
+    rimg.validate(out)
+
+
+def payload_for(kind):
+    return {"data": b"\x01\x02\x03", "audio": b"\x80" * 8000, "text": b"Hello\n",
+            "label": LABEL}[kind]
+
+
+@pytest.mark.parametrize("kind", sorted(rimg.DATA_KINDS))
+def test_data_each_kind(tmp_path, kind):
+    src = write(tmp_path, payload_for(kind), "payload")
+    out = tmp_path / "ITEM.HTP"
+    r = run("data", src, "-o", out, "--kind", kind, "--name", "ITEM")
+    assert r.returncode == 0, r.stderr
+    r = run("verify", out)
+    assert (r.returncode, r.stdout.strip()) == (0, "ok")
+    lines = run("info", out).stdout.splitlines()
+    assert f"kind={kind}" in lines
+    if kind in ("text", "label"):
+        assert "data_rate=0x0" in lines
+
+
+def test_data_command_matches_function(tmp_path):
+    payload = b"\x80\x90" * 18750
+    src = write(tmp_path, payload, "payload")
+    out = tmp_path / "SONG.HTP"
+    r = run("data", src, "-o", out, "--kind", "audio", "--name", "SONG", "--rate", "37500",
+            "--loop", "--title", "A song", "--icon", ICON_PBM, "--image-version", "1.2.3")
+    assert r.returncode == 0, r.stderr
+    with open(ICON_PBM, "rb") as f:
+        icon = rimg.parse_icon(f.read())
+    want = rimg.data_item(payload, 3, "SONG", 0x010203, "A song", icon, 37500, True)
+    assert out.read_bytes() == want
+
+
+REFUSALS = [
+    ("kind_1", dict(payload=b"x", subtype=1), rimg.E_BOUNDS),
+    ("kind_6", dict(payload=b"x", subtype=6), rimg.E_BOUNDS),
+    ("rate_44100", dict(payload=b"\x80" * 44100, subtype=3, rate=44100), rimg.E_BOUNDS),
+    ("rate_on_text", dict(payload=b"a", subtype=4, rate=8000), rimg.E_BOUNDS),
+    ("loop_on_label", dict(payload=b"version = 1\n", subtype=5, loop=True), rimg.E_BOUNDS),
+    ("empty", dict(payload=b"", subtype=2), rimg.E_SIZE),
+    ("audio_short_8000", dict(payload=b"\x80" * 7999, subtype=3), rimg.E_SIZE),
+    ("audio_short_37500", dict(payload=b"\x80" * 37499, subtype=3, rate=37500), rimg.E_SIZE),
+    ("text_long", dict(payload=b"a" * 32769, subtype=4), rimg.E_SIZE),
+    ("label_long", dict(payload=b"#" * 2049, subtype=5), rimg.E_SIZE),
+    ("text_byte", dict(payload=b"a\x01", subtype=4), rimg.E_IO),
+    ("label_bad", dict(payload=b"no equals sign\n", subtype=5), rimg.E_IO),
+    ("name_17", dict(payload=b"x", subtype=2, name="A" * 17), rimg.E_VERSION),
+]
+
+
+@pytest.mark.parametrize("kw,code", [r[1:] for r in REFUSALS], ids=[r[0] for r in REFUSALS])
+def test_data_refuses(kw, code):
+    kw = dict(kw)
+    payload, subtype = kw.pop("payload"), kw.pop("subtype")
+    with pytest.raises(rimg.RimgError) as e:
+        rimg.data_item(payload, subtype, **kw)
+    assert e.value.code == code
+
+
+def test_data_text_bytes():
+    for b in range(256):
+        ok = b in (0x09, 0x0A) or 0x20 <= b <= 0x7E
+        try:
+            rimg.data_item(bytes([b]), 4)
+            got = True
+        except rimg.RimgError as e:
+            assert e.code == rimg.E_IO
+            got = False
+        assert got == ok, hex(b)
+    rimg.data_item(b"\r\n", 4)
+    for text in (b"\r", b"\rx", b"\n\r"):
+        with pytest.raises(rimg.RimgError):
+            rimg.data_item(text, 4)
+
+
+LABEL_CASES = [
+    ("example", LABEL, True),
+    ("no_items", b"version = 1\n[tape]\nstart = A.HTP\n", True),
+    ("lower_case", b"version = 1\n[items]\n1 = intro.htp\n2 = side_a.htp\n", True),
+    ("quoted_hash", b'version = 1\n[items]\n1 = "#1.HTP"\n', True),
+    ("repeat_last_good", b"version = 1\n[items]\n1 = BAD\n1 = GOOD.HTP\n", True),
+    ("version_2", b"version = 2\n[tape]\nstart = nope\n[items]\n1 = A.HTP\n2 = a.htp\n", True),
+    ("key_02_no_item", b"version = 1\n[items]\n1 = A.HTP\n02 = A.HTP\n", True),
+    ("no_equals", b"version = 1\njunk\n", False),
+    ("line_256", b"version = 1\n# " + b"x" * 254 + b"\n", False),
+    ("section_32", b"version = 1\n[" + b"s" * 32 + b"]\n", False),
+    ("start_txt", b"version = 1\n[tape]\nstart = A.TXT\n", False),
+    ("name_9", b"version = 1\n[items]\n1 = ABCDEFGHI.HTP\n", False),
+    ("twice_other_case", b"version = 1\n[items]\n3 = SIDE.HTP\n7 = side.htp\n", False),
+]
+
+
+@pytest.mark.parametrize("text,ok", [c[1:] for c in LABEL_CASES], ids=[c[0] for c in LABEL_CASES])
+def test_data_label_rules(text, ok):
+    if ok:
+        rimg.data_item(text, 5)
+        return
+    with pytest.raises(rimg.RimgError) as e:
+        rimg.data_item(text, 5)
+    assert e.value.code == rimg.E_IO
+
+
+@pytest.mark.parametrize("args", [
+    ["--kind", "data"],
+    ["--name", "X"],
+    ["--kind", "game", "--name", "X"],
+    ["--kind", "audio", "--name", "X", "--rate", "44100"],
+    ["--kind", "text", "--name", "X", "--rate", "8000"],
+    ["--kind", "label", "--name", "X", "--loop"],
+], ids=["no_name", "no_kind", "kind_game", "rate_44100", "rate_text", "loop_label"])
+def test_data_usage(tmp_path, args):
+    src = write(tmp_path, b"\x80" * 8000, "payload")
+    out = tmp_path / "out.htp"
+    r = run("data", src, "-o", out, *args)
+    assert r.returncode == rimg.EX_USAGE, r.stderr
+    assert not out.exists()
+
+
+def test_data_bad_input_writes_nothing(tmp_path):
+    src = write(tmp_path, b"caf\x80\n", "payload")
+    out = tmp_path / "out.htp"
+    r = run("data", src, "-o", out, "--kind", "text", "--name", "X")
+    assert r.returncode == 1
+    assert "data: io:" in r.stderr
+    assert not out.exists()
+
+
+def test_seal_takes_a_data_item(tmp_path):
+    item = rimg.data_item(b"\x80" * 8000, 3, "VOICE")
+    p = write(tmp_path, item, "VOICE.HTP")
+    assert run("seal", p, "--title", "A voice").returncode == 0
+    out = p.read_bytes()
+    assert out[0x60:0x60 + 7] == b"A voice"
+    assert out[0x120:] == item[0x120:]
+    assert run("verify", p).returncode == 0
+
+
+def test_info_kind_lines(tmp_path):
+    for subtype, kind in ((0, "game"), (1, "utility"), (9, "unknown")):
+        data = sealed(magic=b"ROBCO78\0", subtype=subtype, abi=2 << 16, flags=1, size=0x200,
+                      load_addr=0x800000)
+        lines = run("info", write(tmp_path, data)).stdout.splitlines()
+        assert f"kind={kind}" in lines
+        assert not any(line.startswith("data_") for line in lines)
+        assert lines[-1].startswith("crc_ok=")
+    lines = run("info", write(tmp_path, sealed())).stdout.splitlines()
+    assert not any(line.startswith("kind=") for line in lines)
+    assert lines[-1] == "crc_ok=1"
+
+
+def test_info_data_block(tmp_path):
+    item = rimg.data_item(b"\x80" * 37500, 3, "LOOP", rate=37500, loop=True)
+    lines = run("info", write(tmp_path, item)).stdout.splitlines()
+    for want in ("data_offset=0x140", "data_size=0x927c", "data_format=0x0", "data_flags=0x1",
+                 "data_rate=0x927c"):
+        assert want in lines
+    assert lines[-1] == "crc_ok=1"

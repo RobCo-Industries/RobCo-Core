@@ -21,6 +21,7 @@
  * Steps 3 and 4 make file_size equal to the FAT size and keep
  * load_addr + mem_size inside the slot, so the loader writes exactly
  * file_size bytes at the slot base and never a byte outside the slot.
+ * A data item never loads: step 4 fails for it, whatever the slot.
  * No allocation.
  */
 

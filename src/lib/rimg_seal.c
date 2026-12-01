@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <robco/ini.h>
 #include <robco/klibc.h>
 #include <robco/rimg.h>
 
@@ -366,9 +367,8 @@ int rimg_pack(const void *payload, size_t payload_len, const rimg_pack_opts_t *o
     }
     memset(o, 0, size);
     put32(o, 0xEA000000u | (((target - 8) >> 2) & 0x00FFFFFFu));
-    /* 7. */
-    abi = opts->has_abi_version ? opts->abi_version
-                                : (memcmp(magic, RIMG_MAGIC_BOOT, 8) == 0 ? 2u : 1u) << 16;
+    /* 7. The default major is 2 for every magic. It follows abi_majors in rimg.c. */
+    abi = opts->has_abi_version ? opts->abi_version : 2u << 16;
     memcpy(o + HDR(magic), magic, 8);
     put16(o + HDR(hdr_version), RIMG_HDR_VERSION);
     put16(o + HDR(hdr_size), RIMG_HDR_SIZE);
@@ -384,6 +384,228 @@ int rimg_pack(const void *payload, size_t payload_len, const rimg_pack_opts_t *o
         memcpy(o + code, payload, payload_len);
     }
     /* 9. */
+    rc = seal_steps(o, size, s->name, 0, 0, s->title, s->icon != NULL ? icon : NULL);
+    if (rc == RIMG_OK) {
+        *out_len = size;
+    }
+    return rc;
+}
+
+/* ---- Data items, by the data steps of IMAGE_FORMAT.md ---- */
+
+#define LABEL_ITEMS     31
+#define LABEL_NAME_MAX  12
+
+/* 1 when every byte is text: 0x20 to 0x7E, tab, LF, or CR right before LF. */
+static int text_ok(const uint8_t *p, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i < n; i++) {
+        uint8_t b = p[i];
+
+        if ((b >= 0x20 && b <= 0x7E) || b == 0x09 || b == 0x0A) {
+            continue;
+        }
+        if (b == 0x0D && i + 1 < n && p[i + 1] == 0x0A) {
+            continue;
+        }
+        return 0;
+    }
+    return 1;
+}
+
+typedef struct {
+    int version_one;                                    /* the last `version` before a section is "1" */
+    uint8_t state[LABEL_ITEMS + 1];                     /* 0 absent, 1 a file name, 2 no file name. [0] is start. */
+    char name[LABEL_ITEMS + 1][LABEL_NAME_MAX + 1];     /* upper case */
+} label_t;
+
+static int name_char(char c)
+{
+    static const char marks[] = "!#$%&'()-@^_`{}~";
+    size_t i;
+
+    if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+        return 1;
+    }
+    for (i = 0; marks[i] != '\0'; i++) {
+        if (c == marks[i]) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Copies value in upper case into out when it is NAME.HTP. Returns 1, or 0. */
+static int item_file_name(const char *value, char out[LABEL_NAME_MAX + 1])
+{
+    size_t n = k_strlen(value), i;
+
+    if (n < 5 || n > LABEL_NAME_MAX) {
+        return 0;
+    }
+    for (i = 0; i < n; i++) {
+        char c = value[i];
+
+        out[i] = (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c;
+    }
+    out[n] = '\0';
+    if (memcmp(out + n - 4, ".HTP", 4) != 0) {
+        return 0;
+    }
+    for (i = 0; i + 4 < n; i++) {
+        if (!name_char(out[i])) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* The number of an [items] key, 1 to 31 with no leading zero, or -1. */
+static int item_number(const char *key)
+{
+    int n;
+
+    if (key[0] < '1' || key[0] > '9') {
+        return -1;
+    }
+    n = key[0] - '0';
+    if (key[1] != '\0') {
+        if (key[1] < '0' || key[1] > '9' || key[2] != '\0') {
+            return -1;
+        }
+        n = n * 10 + (key[1] - '0');
+    }
+    return n <= LABEL_ITEMS ? n : -1;
+}
+
+/* ini_parse() handler. Its strings live until it returns, so it copies. */
+static int label_key(const char *section, const char *key, const char *value, unsigned line,
+                     void *ctx)
+{
+    label_t *l = ctx;
+    int slot = -1;
+
+    (void)line;
+    if (section[0] == '\0' && k_strcmp(key, "version") == 0) {
+        l->version_one = k_strcmp(value, "1") == 0;
+    } else if (k_strcmp(section, "tape") == 0 && k_strcmp(key, "start") == 0) {
+        slot = 0;
+    } else if (k_strcmp(section, "items") == 0) {
+        slot = item_number(key);
+    }
+    if (slot >= 0) {
+        l->state[slot] = item_file_name(value, l->name[slot]) ? 1 : 2;
+    }
+    return 0;
+}
+
+/* 1 when a build tool accepts the label, 0 when it refuses it. */
+static int label_ok(const uint8_t *p, size_t n)
+{
+    label_t l;
+    int i, j;
+
+    memset(&l, 0, sizeof(l));
+    if (ini_parse((const char *)p, n, label_key, &l, NULL) != 0) {
+        return 0;
+    }
+    if (!l.version_one) {
+        return 1;
+    }
+    for (i = 0; i <= LABEL_ITEMS; i++) {
+        if (l.state[i] == 2) {
+            return 0;
+        }
+    }
+    for (i = 1; i <= LABEL_ITEMS; i++) {
+        for (j = i + 1; j <= LABEL_ITEMS; j++) {
+            if (l.state[i] == 1 && l.state[j] == 1 && k_strcmp(l.name[i], l.name[j]) == 0) {
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
+int rimg_data(const void *payload, size_t payload_len, const rimg_data_opts_t *opts,
+              void *out, size_t out_cap, size_t *out_len)
+{
+    const rimg_seal_opts_t *s;
+    uint8_t icon[ICON_SIZE];
+    uint8_t *o = out;
+    size_t size;
+    int64_t rate = 0;
+    int audio, rc;
+
+    if (out_len != NULL) {
+        *out_len = 0;
+    }
+    if (opts == NULL || out == NULL || out_len == NULL || (payload == NULL && payload_len != 0)) {
+        return RIMG_E_IO;
+    }
+    s = &opts->seal;
+    if (s->icon != NULL) {
+        rc = icon_decode(s->icon, s->icon_len, s->icon_format, icon);
+        if (rc != RIMG_OK) {
+            return rc;
+        }
+    }
+    /* 1. A data kind. */
+    if (opts->subtype < RIMG_HOLO_DATA || opts->subtype > RIMG_HOLO_LABEL) {
+        return RIMG_E_BOUNDS;
+    }
+    /* 2. A rate and a loop go with audio alone. */
+    audio = opts->subtype == RIMG_HOLO_AUDIO;
+    if (audio) {
+        rate = opts->has_rate ? opts->rate : 8000;
+        if (rate != 8000 && rate != 37500) {
+            return RIMG_E_BOUNDS;
+        }
+    } else if (opts->has_rate || opts->loop != 0) {
+        return RIMG_E_BOUNDS;
+    }
+    /* 3. Payload size. Compare, never add first. */
+    if (payload_len < 1 || (uint64_t)payload_len > RIMG_DATA_FILE_MAX - RIMG_DATA_END) {
+        return RIMG_E_SIZE;
+    }
+    if ((audio && payload_len < (uint64_t)rate) ||
+        (opts->subtype == RIMG_HOLO_TEXT && payload_len > RIMG_TEXT_MAX) ||
+        (opts->subtype == RIMG_HOLO_LABEL && payload_len > RIMG_LABEL_MAX)) {
+        return RIMG_E_SIZE;
+    }
+    /* 4. Text and label content. */
+    if ((opts->subtype == RIMG_HOLO_TEXT && !text_ok(payload, payload_len)) ||
+        (opts->subtype == RIMG_HOLO_LABEL && !label_ok(payload, payload_len))) {
+        return RIMG_E_IO;
+    }
+    /* 5. Zero bytes and the stub. */
+    size = RIMG_DATA_END + payload_len;
+    if (out_cap < size) {
+        return RIMG_E_IO;
+    }
+    memset(o, 0, RIMG_DATA_END);
+    put32(o, RIMG_DATA_STUB);
+    /* 6. The header. The major is 2, as in rimg_pack(). It follows abi_majors in rimg.c. */
+    memcpy(o + HDR(magic), RIMG_MAGIC_ROBCO78, 8);
+    put16(o + HDR(hdr_version), RIMG_HDR_VERSION);
+    put16(o + HDR(hdr_size), RIMG_HDR_SIZE);
+    put32(o + HDR(flags), RIMG_FLAG_META);
+    put32(o + HDR(file_size), (uint32_t)size);
+    put32(o + HDR(mem_size), (uint32_t)size);
+    put32(o + HDR(abi_version), 2u << 16);
+    put32(o + HDR(image_version), s->has_image_version ? s->image_version : 0);
+    put32(o + HDR(subtype), (uint32_t)opts->subtype);
+    /* 7. The data block. */
+    put32(o + RIMG_DATA_OFFSET + offsetof(rimg_data_t, data_offset), RIMG_DATA_END);
+    put32(o + RIMG_DATA_OFFSET + offsetof(rimg_data_t, data_size), (uint32_t)payload_len);
+    put16(o + RIMG_DATA_OFFSET + offsetof(rimg_data_t, flags),
+          audio && opts->loop != 0 ? RIMG_DATA_FLAG_LOOP : 0);
+    put32(o + RIMG_DATA_OFFSET + offsetof(rimg_data_t, rate), (uint32_t)rate);
+    /* 8. The payload. */
+    memcpy(o + RIMG_DATA_END, payload, payload_len);
+    /* 9. Seal. */
     rc = seal_steps(o, size, s->name, 0, 0, s->title, s->icon != NULL ? icon : NULL);
     if (rc == RIMG_OK) {
         *out_len = size;
