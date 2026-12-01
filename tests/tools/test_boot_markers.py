@@ -177,6 +177,24 @@ def test_third_stage_section_says_what_exists():
     assert "They are being implemented" not in text
 
 
+def test_deitrix_is_no_row_and_its_ready_line_is_named():
+    assert not any("deitrix" in stages for stages in printed_by().values())
+    text = section(SPEC.read_text(), "### Events")
+    table = text[text.index("| Stage | Must emit |"):]
+    rows = re.findall(r"^\| ((?:`\w+`(?:, )?)+) \|", table, re.M)
+    assert rows and not any("`deitrix`" in row for row in rows), rows
+    assert "`deitrix: ready`" in text
+
+
+def test_the_index_names_the_five_stage_commits():
+    index = (ROOT / "docs/spec/README.md").read_text()
+    lines = section(index, "## What the code implements").splitlines()
+    names = ("RETROS-BIOS", "MFBootAgent", "UOS", "Pip-OS", "Deitrix")
+    found = [line for line in lines
+             if all(re.search(rf"\b{n} `[0-9a-f]{{7}}`", line) for n in names)]
+    assert len(found) == 1, found
+
+
 def test_holo_kill_names_the_mode_reason():
     row = events_row("holo_kill")
     for word in ("`mode`", "`eject`"):

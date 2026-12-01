@@ -21,7 +21,7 @@ Spots marked "pending hardware validation" may change after tests on real boards
 
 Each table lists the parts of one document. "Implemented" means the code in this repo does it today. "Specified" means the document defines it and no code of this repo does it. Where another repository of the suite does it, the row says so.
 
-A sentence that starts with "State" in these documents, and a row below that names another repository, says what the default branch of that repository does. They were read at RobCo-Studio `a4d4ac7`, Pip-OS `da00306` and RobCo-Reel `14734d3`.
+A sentence that starts with "State" in these documents, and a row below that names another repository, says what the default branch of that repository does. They were read at RobCo-Studio `a4d4ac7`, Pip-OS `da00306` and RobCo-Reel `14734d3`. The marker tables of `BOOT_PROTOCOL.md` were compared with RETROS-BIOS `889dcfa`, MFBootAgent `12b67bf`, UOS `a27b016`, Pip-OS `aea67c6` and Deitrix `c7b987d`.
 
 ### BOARD_SUPPORT.md
 
@@ -104,7 +104,7 @@ A sentence that starts with "State" in these documents, and a row below that nam
 | `BOOT.CFG` | Specified |
 | `mount`, `load`, `fallback`, `error`, `shell`, `halt` and `jump` markers and the RETROS-BIOS failure rows, in `examples/chain1` | Implemented |
 | Emergency shell, a job of the stage that has one | Specified. RETROS-BIOS has one. |
-| Other `@RC` events | Specified. The `Printed by` column and the keys were compared with the code that prints in RETROS-BIOS, MFBootAgent, UOS and Pip-OS. |
+| Other `@RC` events | Specified. Who prints each listed event was compared with the code of RETROS-BIOS, MFBootAgent, UOS, Pip-OS and Deitrix. The keys were compared for the rows that the "Must emit" table and the nightly run name. The stages print more events than the table lists. |
 | The lines around a firmware entry, a handoff and a launch, in "Whose line a marker is" | Specified. Read from the same code. The `exception` line of a stage after its `jump` comes from `robco_handoff()` and `start.S` alone: no test produces it. |
 
 ### PIPOS_ABI.md
