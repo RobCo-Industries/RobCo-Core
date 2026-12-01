@@ -40,8 +40,8 @@ OUTPUT = {r[0]: r[2] for r in REPOS}
 LIBRARY_PINNERS = ("RETROS-BIOS", "MFBootAgent", "UOS", "Pip-OS")
 REMOTE = "https://github.com/RobCo-Industries/{}.git"
 
-SUITE_RE = re.compile(r"suite-\d{4}\.(0[1-9]|1[0-2])(\.[1-9]\d*)?")
-VERSION_RE = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+SUITE_RE = re.compile(r"suite-[0-9]{4}\.(0[1-9]|1[0-2])(\.[1-9][0-9]*)?")
+VERSION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 
 
@@ -247,13 +247,37 @@ def latest_changelog_version(text):
 # The manifest.
 
 def load(path):
+    """The manifest as Python values. A key given twice in any object
+    refuses the whole file, with one line per such key."""
+    twice = []
+
+    def pairs(items):
+        seen = set()
+        for k, _ in items:
+            if k in seen and k not in twice:
+                twice.append(k)
+            seen.add(k)
+        return dict(items)
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f, object_pairs_hook=pairs)
     except OSError as e:
         raise ManifestError(f"cannot read {path}: {e.strerror}") from None
     except ValueError as e:
         raise ManifestError(f"{path} is not JSON: {e}") from None
+    if twice:
+        raise ManifestError("\n".join(f"key {k!r} is given twice" for k in twice))
+    return data
+
+
+def fits_image_header(version):
+    """True when an image header can hold the version: docs/spec/IMAGE_FORMAT.md, Inputs."""
+    limits = (65535, 255, 255)
+    parts = version.split(".")
+    # VERSION_RE forbids leading zeros, so a part longer than its limit is too big.
+    # Checking the length first keeps int() off a string too long to convert.
+    return all(len(p) <= len(str(top)) and int(p) <= top
+               for p, top in zip(parts, limits))
 
 
 def shape_errors(data):
@@ -280,6 +304,9 @@ def shape_errors(data):
         version, commit = entry.get("version"), entry.get("commit")
         if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
             errors.append(f"{name}: version {version!r} is not MAJOR.MINOR.PATCH")
+        elif not fits_image_header(version):
+            errors.append(f"{name}: version {version!r} does not fit an image header, "
+                          f"at most 65535.255.255")
         if not isinstance(commit, str) or not COMMIT_RE.fullmatch(commit):
             errors.append(f"{name}: commit {commit!r} is not 40 lower-case hex digits")
     return errors
