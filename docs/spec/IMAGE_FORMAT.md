@@ -840,7 +840,7 @@ Both functions decode the PBM themselves. A C host test then runs every vector a
 | File | Content |
 |---|---|
 | `vectors.ini` | One section per vector |
-| `*.in` | The input of each vector: an image for seal, a payload for pack |
+| `*.in` | The input of each vector: an image for seal, a payload for pack and for data |
 | `*.out` | The expected output of each vector that succeeds |
 | `icon_*` | Icon files that vectors name |
 | `generate.py` | Writes every other file |
@@ -849,12 +849,14 @@ Both functions decode the PBM themselves. A C host test then runs every vector a
 
 | Key | Meaning |
 |---|---|
-| `op` | `seal` or `pack` |
+| `op` | `seal`, `pack` or `data` |
 | `input` | The input file, in the same folder |
-| `magic`, `subtype`, `load_addr`, `mem_size`, `entry` | Pack inputs. Numbers are C literals, decimal or `0x` hex. |
+| `magic`, `subtype`, `load_addr`, `mem_size`, `entry` | Pack inputs. Numbers are C literals, decimal or `0x` hex. A data vector has `subtype` alone of these. |
 | `name`, `image_version`, `abi_version`, `title` | Inputs as text. A quoted empty value is an empty text, which is not the same as an absent key. |
 | `meta` | `yes` or `no`. Absent follows the magic. |
 | `icon`, `icon_format` | The icon file and its format. `icon_format` absent means `auto`. |
+| `rate` | Data input: the rate of an audio item, a C literal. Absent is an input that is not given. |
+| `loop` | Data input: `yes` sets the loop flag. Absent means no. |
 | `expect` | `ok` or the `@RC` name of the code |
 | `output` | The expected file. Present only when `expect` is `ok`. |
 
@@ -864,6 +866,47 @@ A key that is absent is an input that is not given. A vector that expects a fail
 
 1. `tools/rimg.py` gives every expected output and code.
 2. `generate.py` run again writes the same files, byte for byte.
-3. The `seal` and `pack` commands give the same bytes as the functions for every vector that succeeds.
+3. The `seal`, `pack` and `data` commands give the same bytes as the functions for every vector that succeeds.
 
 A change to `rimg.py` that changes a vector is a change to this spec. The vectors cover each code a sealer returns: `io`, `magic`, `version`, `size`, `bounds` and `abi`. Seal computes the CRC, so it never returns `crc`.
+
+### Data item vectors
+
+29 vectors with `op = data` check the [data steps](#data-steps). Each one names its kind in `subtype`.
+
+State: the vectors are named here and listed in `generate.py`. Their files do not exist yet, because `tools/rimg.py` has no `data` command.
+
+These build an item. Expect `ok`:
+
+1. Vector `data_raw`: program data of one byte. The smallest data item, `0x141` bytes.
+2. Vector `data_raw_full`: program data of 64 bytes with a name, an image version, a title and a `P1` icon. It shows that the header fields and the META block work as for a program.
+3. Vector `data_audio_8000`: audio of 8000 bytes with no `rate`. The rate field holds 8000 and the flags field 0. One second is the shortest payload.
+4. Vector `data_audio_hi_loop`: audio of 37500 bytes with `rate` 37500 and `loop`. The rate field holds 37500 and the flags field 1.
+5. Vector `data_text`: a text with a tab, a line feed, a carriage return before a line feed, and no line end on its last line.
+6. Vector `data_text_max`: a text of 32768 bytes, the largest one.
+7. Vector `data_label`: the label of the example in [The label of a tape](#the-label-of-a-tape), with a title and a `P4` icon.
+8. Vector `data_label_min`: a label that holds `version = 1` and nothing else.
+9. Vector `data_label_later`: a label with `version = 2`, a `start` that is no file name and two keys that name one file. The tool checks its syntax alone.
+10. Vector `data_label_max`: a label of 2048 bytes, the largest one.
+
+These fail:
+
+11. Vector `data_err_icon_first`: `subtype` 9 and a 16x16 icon. Expect `size`. The icon is decoded before step 1.
+12. Vector `data_err_kind_program`: `subtype` 1. Expect `bounds`. A program is no data item.
+13. Vector `data_err_kind_6`: `subtype` 6. Expect `bounds`.
+14. Vector `data_err_rate`: audio with `rate` 44100. Expect `bounds`.
+15. Vector `data_err_rate_text`: an empty text with `rate` 8000. Expect `bounds`. Step 2 comes before step 3.
+16. Vector `data_err_loop_label`: a label with `loop`. Expect `bounds`.
+17. Vector `data_err_empty`: program data of no byte. Expect `size`.
+18. Vector `data_err_audio_short`: audio of 7999 bytes at 8000 Hz. Expect `size`.
+19. Vector `data_err_audio_short_hi`: audio of 8000 bytes at 37500 Hz. Expect `size`. One second is `rate` bytes, not 8000.
+20. Vector `data_err_text_long`: a text of 32769 bytes whose last byte is `0x80`. Expect `size`. Step 3 comes before step 4.
+21. Vector `data_err_text_high`: a text with the bytes `0xC3 0xA9`. Expect `io`.
+22. Vector `data_err_text_ctrl`: a text with the byte `0x07`. Expect `io`.
+23. Vector `data_err_text_cr`: a text with a carriage return that no line feed follows. Expect `io`.
+24. Vector `data_err_label_long`: a label of 2049 bytes. Expect `size`.
+25. Vector `data_err_label_syntax`: a label with a line that is no section, no key and no comment. Expect `io`.
+26. Vector `data_err_label_start`: a label whose `start` is `INTRO.TXT`. Expect `io`.
+27. Vector `data_err_label_item`: a label whose key `1` names `TOOLONGNAME.HTP`. Expect `io`.
+28. Vector `data_err_label_twice`: a label whose keys `1` and `2` name `SIDE_A.HTP` and `side_a.htp`. Expect `io`. Names compare without case.
+29. Vector `data_err_name_17`: a name of 17 bytes. Expect `version`, the code of seal step 6.
