@@ -272,8 +272,12 @@ def load(path):
 
 def fits_image_header(version):
     """True when an image header can hold the version: docs/spec/IMAGE_FORMAT.md, Inputs."""
-    major, minor, patch = (int(p) for p in version.split("."))
-    return major <= 65535 and minor <= 255 and patch <= 255
+    limits = (65535, 255, 255)
+    parts = version.split(".")
+    # VERSION_RE forbids leading zeros, so a part longer than its limit is too big.
+    # Checking the length first keeps int() off a string too long to convert.
+    return all(len(p) <= len(str(top)) and int(p) <= top
+               for p, top in zip(parts, limits))
 
 
 def shape_errors(data):

@@ -176,6 +176,7 @@ VECTORS = [
     ("limit_minor", change(uos("version", "0.256.0")), "refused", 1),
     ("limit_patch", change(uos("version", "0.0.256")), "refused", 1),
     ("limit_long", change(uos("version", "0.1." + "9" * 30)), "refused", 1),
+    ("limit_digits", change(uos("version", "0.1." + "9" * 5000)), "refused", 1),
 ]
 
 
