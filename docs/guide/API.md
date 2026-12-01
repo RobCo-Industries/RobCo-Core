@@ -1020,6 +1020,8 @@ uint32_t crc32(const void *data, size_t len);
 | `0x00` | Branch to the entry point, padded to `0x20` |
 | `0x20` | `rimg_header_t`, 64 bytes |
 | `0x60` | `rimg_meta_t`, 192 bytes, only if flags bit 0 is set |
+| `0x120` | `rimg_data_t`, 32 bytes, the data block of a data item |
+| `0x140` | The payload of a data item |
 
 | Constant | Value |
 |---|---|
@@ -1032,6 +1034,15 @@ uint32_t crc32(const void *data, size_t len);
 | `RIMG_MAGIC_BOOT` | `"BOOT\0\0\0\0"` |
 | `RIMG_MAGIC_ROM1` | `"ROM1\0\0\0\0"` |
 | `RIMG_MAGIC_ROBCO78` | `"ROBCO78\0"` |
+| `RIMG_DATA_OFFSET` | `0x120` |
+| `RIMG_DATA_SIZE` | `32` |
+| `RIMG_DATA_END` | `0x140`, where a writer of this version puts the payload |
+| `RIMG_DATA_STUB` | `0xEAFFFFFE`, word 0 of a data item, a branch to itself |
+| `RIMG_DATA_FILE_MAX` | `0x7FFFFFFF`, the largest `file_size` of a data item |
+| `RIMG_DATA_FLAG_LOOP` | `1 << 0`, an audio item that loops |
+| `RIMG_TEXT_MAX` | `32768`, the longest text payload |
+| `RIMG_LABEL_MAX` | `2048`, the longest label payload |
+| `RIMG_LABEL_FILE` | `"TAPE.HTP"`, the file name of the label of a tape |
 
 | Subtype | Value | Default slot |
 |---|---|---|
@@ -1045,7 +1056,10 @@ uint32_t crc32(const void *data, size_t len);
 | `RIMG_ROM1_SYSTEM` | `0` | `0x00400000`, `0x00400000` bytes |
 | `RIMG_HOLO_GAME` | `0` | `0x00800000`, `0x00400000` bytes |
 | `RIMG_HOLO_UTILITY` | `1` | `0x00800000`, `0x00400000` bytes |
-| `RIMG_HOLO_DATA` | `2` | None. Not executable. |
+| `RIMG_HOLO_DATA` | `2` | None. Program data, a data item. |
+| `RIMG_HOLO_AUDIO` | `3` | None. A data item. |
+| `RIMG_HOLO_TEXT` | `4` | None. A data item. |
+| `RIMG_HOLO_LABEL` | `5` | None. A data item. |
 
 `start.S` builds the header from these `robco_config.h` macros:
 
@@ -1079,9 +1093,18 @@ typedef struct __attribute__((packed)) rimg_meta {
     char    title[64];
     uint8_t icon[128];
 } rimg_meta_t;
+
+typedef struct __attribute__((packed)) rimg_data {
+    uint32_t data_offset;   /* file offset of the payload */
+    uint32_t data_size;     /* bytes of payload */
+    uint16_t format;        /* per kind, 0 today */
+    uint16_t flags;         /* audio: RIMG_DATA_FLAG_LOOP */
+    uint32_t rate;          /* audio: 8000 or 37500, else 0 */
+    uint8_t  reserved[16];  /* a writer writes 0, a reader ignores it */
+} rimg_data_t;
 ```
 
-The META block is [specified](../spec/IMAGE_FORMAT.md#meta-block). `tools/rimg.py seal --title --icon` fills it, and `tools/rimg.py pack` wraps a raw payload into a complete image with one. `rimg_validate()` requires it on `ROM1` and `ROBCO78` images and refuses it on `BOOT` images.
+The META block is [specified](../spec/IMAGE_FORMAT.md#meta-block). `tools/rimg.py seal --title --icon` fills it, `tools/rimg.py pack` wraps a raw payload into a complete image with one, and `tools/rimg.py data` wraps a payload into a data item with one. `rimg_validate()` requires it on `ROM1` and `ROBCO78` images and refuses it on `BOOT` images.
 
 ```c
 typedef enum rimg_err {
@@ -1108,7 +1131,7 @@ typedef struct rimg_expect {
 | `rimg_expect_t` field | Meaning | `0` or NULL means |
 |---|---|---|
 | `magic` | 8-byte magic to accept | Any of the three magics |
-| `slot_base`, `slot_size` | Slot the image must fit | The default slot of the subtype (when `slot_size` is 0) |
+| `slot_base`, `slot_size` | Slot the image must fit. A data item has no slot and validates only with `slot_size` 0. | The default slot of the subtype (when `slot_size` is 0) |
 | `abi_major` | ABI major to accept | 2 for every magic |
 | `file_size` | Size from the FAT directory entry | Skip that comparison |
 
@@ -1117,7 +1140,7 @@ int rimg_validate(const void *image, size_t avail, const rimg_expect_t *expect,
                   const rimg_header_t **out);
 ```
 
-Runs [validation steps 1 to 6](../spec/IMAGE_FORMAT.md#validation) on an image in memory. `avail` is the number of readable bytes at `image`, and the image's `file_size` must not exceed it. Returns `RIMG_OK` and sets `*out` (if not NULL) to the header, or the code of the first failed step. Fewer than `0x60` bytes gives `RIMG_E_IO`. `expect` may be NULL. It touches no hardware and is safe from any context.
+Runs [validation steps 1 to 6](../spec/IMAGE_FORMAT.md#validation) on an image in memory. `avail` is the number of readable bytes at `image`, and the image's `file_size` must not exceed it. Returns `RIMG_OK` and sets `*out` (if not NULL) to the header, or the code of the first failed step. Fewer than `0x60` bytes gives `RIMG_E_IO`. `expect` may be NULL. A data item, a `ROBCO78` image of subtype 2 to 5, passes only with no slot, and step 4 checks its data block, as [Validation](../spec/IMAGE_FORMAT.md#validation) says. It touches no hardware and is safe from any context.
 
 ```c
 uint32_t rimg_crc(const void *image, uint32_t file_size);
@@ -1166,7 +1189,7 @@ if (rc != RIMG_OK) {
 int rimg_check_header(const void *head, size_t avail, const rimg_expect_t *expect);
 ```
 
-Runs validation steps 1 to 5 on the first `0x60` bytes of an image before the rest is read. `head` holds at least `0x60` bytes. `avail` is the size of the whole file. It reads only `head`, and returns `RIMG_E_IO` for a `NULL` `head` or `avail` below `0x60`. `rimg_validate()` runs the same checks, then the CRC.
+Runs validation steps 1 to 5 on the first `0x60` bytes of an image before the rest is read. `head` holds at least `0x60` bytes. `avail` is the size of the whole file. It reads only `head`, and returns `RIMG_E_IO` for a `NULL` `head` or `avail` below `0x60`. `rimg_validate()` runs the same checks, then the CRC. For a data item it runs the header part of step 4, `load_addr` and `mem_size`, and leaves the data block to `rimg_validate()`.
 
 To load an image from the SD card with these checks and the fallback rule, use the [stage loader](./api/storage.md#stage-loader-loaderh).
 

@@ -162,7 +162,7 @@ A game is kind 0. Its engine is code linked into the item, and its data sits in 
 
 A data item is a `ROBCO78` image of kind 2, 3, 4 or 5. The four kinds share one layout.
 
-State: specified. No code of this repository builds or validates a data item yet.
+State: `tools/rimg.py`, `src/lib/rimg.c` and `src/lib/rimg_seal.c` follow this section, and the vectors check them.
 
 ### Layout of a data item
 
@@ -513,15 +513,13 @@ Wraps a payload into a data item of kind 2, 3, 4 or 5, by the [data steps](#data
 
 `data` exits 0 on success, 64 on a usage error and 1 on a bad input. It writes nothing unless every step passes.
 
-State: specified. `tools/rimg.py` has no `data` command yet.
-
 ### info
 
 ```
 rimg.py info FILE
 ```
 
-Prints every header field, one per line as `field=value`. Numbers are in hex with `0x`. `magic` and `name` print as text without the NUL padding. With `flags` bit 0 set it also prints `title=` with the META title and `icon=set` or `icon=blank`, blank meaning all 128 icon bytes are 0.For a `ROBCO78` file it then prints `kind=` with `game`, `utility`, `data`, `audio`, `text` or `label`, or `unknown` for any other subtype. For a data item of at least `0x140` bytes it then prints the data block as `data_offset=`, `data_size=`, `data_format=`, `data_flags=` and `data_rate=`, in hex. `tools/rimg.py` does not print these lines yet. The last line is `crc_ok=1` or `crc_ok=0`. Exits 0 if the header parses.
+Prints every header field, one per line as `field=value`. Numbers are in hex with `0x`. `magic` and `name` print as text without the NUL padding. With `flags` bit 0 set it also prints `title=` with the META title and `icon=set` or `icon=blank`, blank meaning all 128 icon bytes are 0. For a `ROBCO78` file it then prints `kind=` with `game`, `utility`, `data`, `audio`, `text` or `label`, or `unknown` for any other subtype. For a data item of at least `0x140` bytes it then prints the data block as `data_offset=`, `data_size=`, `data_format=`, `data_flags=` and `data_rate=`, in hex. The last line is `crc_ok=1` or `crc_ok=0`. Exits 0 if the header parses.
 
 ### verify
 
@@ -548,8 +546,8 @@ Sealing fills in the fields that only exist once the image is linked and writes 
 |---|---|
 | `seal()` and `pack()` in `tools/rimg.py`, behind the `seal` and `pack` commands | Exists |
 | `rimg_seal()` and `rimg_pack()` in C, beside `rimg_validate()` | Exists, in `src/lib/rimg_seal.c`, with the signatures of [C functions](#c-functions) |
-| `data_item()` in `tools/rimg.py`, behind the `data` command | Specified. Not written yet. |
-| `rimg_data()` in C, beside `rimg_seal()` | Specified. Not written yet. |
+| `data_item()` in `tools/rimg.py`, behind the `data` command | Exists |
+| `rimg_data()` in C, beside `rimg_seal()` in `src/lib/rimg_seal.c` | Exists |
 
 Both give the same bytes for the same inputs and fail with the same code at the same step. The [test vectors](#test-vectors) prove it. The code is a `rimg_err_t` value and its `@RC` name, as in [Validation](#validation).
 
@@ -775,7 +773,7 @@ int rimg_pack(const void *payload, size_t payload_len, const rimg_pack_opts_t *o
               void *out, size_t out_cap, size_t *out_len);
 ```
 
-`rimg_data()` follows the [data steps](#data-steps). It lives in `src/lib/rimg_seal.c` too. It is specified here and not written yet.
+`rimg_data()` follows the [data steps](#data-steps). It lives in `src/lib/rimg_seal.c` too.
 
 ```c
 /*
@@ -874,7 +872,7 @@ A change to `rimg.py` that changes a vector is a change to this spec. The vector
 
 29 vectors with `op = data` check the [data steps](#data-steps). Each one names its kind in `subtype`.
 
-State: the vectors are named here and listed in `generate.py`. Their files do not exist yet, because `tools/rimg.py` has no `data` command.
+`tools/rimg.py` and `rimg_data()` both give every one of them.
 
 These build an item. Expect `ok`:
 

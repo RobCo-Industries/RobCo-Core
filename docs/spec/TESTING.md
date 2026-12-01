@@ -6,7 +6,7 @@ Every repo in the suite tests with the same harness from RobCo-Core. QEMU 10.1.2
 
 | Layer | What runs | Where |
 |---|---|---|
-| 1. Host tests | C unit tests built for the host from the real sources: klibc, CRC, `rimg`, boot info, tick maths, allocator, partitions, FatFs over a file, input queue and decoders, audio notes, sequencer and PCM engine, date and time, INI, the SD protocol over SPI, the holotape slot against a card model, and the keypad scanner driver, its keymap and its input backend against a model of the chip. 64 files, 865 tests. Later: game logic, UI layout. | `tests/host/` |
+| 1. Host tests | C unit tests built for the host from the real sources: klibc, CRC, `rimg`, boot info, tick maths, allocator, partitions, FatFs over a file, input queue and decoders, audio notes, sequencer and PCM engine, date and time, INI, the SD protocol over SPI, the holotape slot against a card model, and the keypad scanner driver, its keymap and its input backend against a model of the chip. 64 files, 895 tests. Later: game logic, UI layout. | `tests/host/` |
 | 2. Tool tests | pytest for the host tools, the Makefile, the docs checker, and the file system against mtools | `tests/tools/` |
 | 3. Serial tests | Boot an image in QEMU and assert on `@RC` markers and text. 17 files, each run on every board. | `tests/target/` |
 | 4. Screen tests | Console cell grid dumped over the UART, plus QMP `screendump` compared with golden images | `tests/target/`, `tests/golden/` |
