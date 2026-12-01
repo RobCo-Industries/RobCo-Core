@@ -247,13 +247,27 @@ def latest_changelog_version(text):
 # The manifest.
 
 def load(path):
+    """The manifest as Python values. A key given twice in any object
+    refuses the whole file, with one line per such key."""
+    twice = []
+
+    def pairs(items):
+        seen = set()
+        for k, _ in items:
+            if k in seen and k not in twice:
+                twice.append(k)
+            seen.add(k)
+        return dict(items)
     try:
         with open(path, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f, object_pairs_hook=pairs)
     except OSError as e:
         raise ManifestError(f"cannot read {path}: {e.strerror}") from None
     except ValueError as e:
         raise ManifestError(f"{path} is not JSON: {e}") from None
+    if twice:
+        raise ManifestError("\n".join(f"key {k!r} is given twice" for k in twice))
+    return data
 
 
 def shape_errors(data):

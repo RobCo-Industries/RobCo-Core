@@ -158,6 +158,18 @@ VECTORS = [
      unicode_change(setter("suite", "suite-٢٠٢٦.12")), "refused", 1),
     ("digits_suite_n", unicode_change(setter("suite", "suite-2026.12.1１")), "refused", 1),
     ("digits_version", unicode_change(uos("version", "0.1١.0")), "refused", 1),
+    ("twice_top_key",
+     raw_replace(b"\n  }\n}\n", b'\n  },\n  "suite": "suite-2026.12"\n}\n'), "refused", None),
+    ("twice_repository",
+     raw_replace(b"\n    }\n  }\n}\n", b'\n    },\n    "UOS": {\n      "version": "0.1.0",\n'
+                 b'      "commit": "' + b"7" * 40 + b'"\n    }\n  }\n}\n'), "refused", None),
+    ("twice_entry_key",
+     raw_replace(b'"commit": "' + b"4" * 40 + b'"',
+                 b'"commit": "' + b"4" * 40 + b'",\n      "commit": "' + b"4" * 40 + b'"'),
+     "refused", None),
+    ("twice_escaped",
+     raw_replace(b"\n  }\n}\n", b'\n  },\n  "\\u0073uite": "suite-2026.12"\n}\n'),
+     "refused", None),
 ]
 
 

@@ -25,6 +25,7 @@ A suite release names one commit and one version for each of the six repositorie
 - All six repositories are there, and no other one.
 - Each entry has `version`, as `MAJOR.MINOR.PATCH`, and `commit`, the full 40-digit commit. Nothing else.
 - The digits of `suite` and of `version` are the ASCII digits `0` to `9`.
+- No object gives a key twice. The tool refuses a file that does.
 - The RobCo-Core commit is the library commit the stages pin. The manifest itself sits on a later commit.
 
 ## The rules
