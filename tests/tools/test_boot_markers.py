@@ -187,6 +187,13 @@ def test_ready_rtc_differs_by_screen():
     assert "read the clock" in row and "detected" in row, "ready lacks the two rtc sources"
 
 
+def test_uaf_names_the_refused_result():
+    """UOS shuaf.c prints uaf result=written or result=refused why=lastadmin."""
+    row = events_row("uaf")
+    for word in ("`written`", "`refused`", "`lastadmin`"):
+        assert word in row, f"uaf lacks {word}"
+
+
 def test_nightly_steps_are_rows_with_their_keys():
     import importlib.util
     path = ROOT / "tools/nightly/boot_card.py"
