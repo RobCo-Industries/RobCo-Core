@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `BOOT_PROTOCOL.md`, Events: UOS prints `countdown` too, for the countdown of `SET HALT`, and the row gives its keys. A sentence says that an event the table does not list belongs to the stage that prints it, and that a reader outside that stage ignores it.
 - The state sentences of `SDK_PACKAGE.md`, `STUDIO_CLI.md`, `STUDIO_PROJECT.md`, `IMAGE_FORMAT.md` and `TESTING.md` say what the default branch of RobCo-Studio does, and the spec index names the commits they were read at. Seventeen sentences claimed a rule the tool does not hold yet. `tests/tools/test_studio_spec_examples.py` keeps those claims out.
 - `tools/sdk_check.py` takes the ABI major of a template's target from `tools/rimg.py` and from the `holotape-c` template it holds, and no longer from a number of its own. A template that targets the major the image tools take now passes.
 - `tools/sdk_check.py` refuses a golden image of a template that is not 640 by 480 pixels, and checks the size before it inflates a byte. It took any size before.

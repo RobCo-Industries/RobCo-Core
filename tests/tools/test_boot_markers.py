@@ -124,6 +124,15 @@ def test_keyboard_is_printed_by_the_five_terminal_images():
     assert printed_by()["keyboard"] == {"bios", "bootagent", "maint", "diag", "uos"}
 
 
+def test_countdown_is_printed_by_the_agent_and_by_uos():
+    assert printed_by()["countdown"] == {"bootagent", "uos"}
+
+
+def test_the_events_section_says_what_it_leaves_out():
+    text = section(SPEC.read_text(), "### Events")
+    assert "Events that this table does not list belong" in text
+
+
 def test_holo_kill_names_the_mode_reason():
     row = events_row("holo_kill")
     for word in ("`mode`", "`eject`"):
