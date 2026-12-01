@@ -40,8 +40,8 @@ OUTPUT = {r[0]: r[2] for r in REPOS}
 LIBRARY_PINNERS = ("RETROS-BIOS", "MFBootAgent", "UOS", "Pip-OS")
 REMOTE = "https://github.com/RobCo-Industries/{}.git"
 
-SUITE_RE = re.compile(r"suite-\d{4}\.(0[1-9]|1[0-2])(\.[1-9]\d*)?")
-VERSION_RE = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+SUITE_RE = re.compile(r"suite-[0-9]{4}\.(0[1-9]|1[0-2])(\.[1-9][0-9]*)?")
+VERSION_RE = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 
 

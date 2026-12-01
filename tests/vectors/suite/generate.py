@@ -154,6 +154,10 @@ VECTORS = [
     ("syntax_bom", b"\xef\xbb\xbf" + BASE, "refused", None),
     ("syntax_not_utf8", raw_replace(b'"suite-2026.12"', b'"\xffuite-2026.12"'), "refused", None),
     ("syntax_nan", raw_replace(b'"suite": "suite-2026.12"', b'"suite": NaN'), "refused", None),
+    ("digits_suite_year",
+     unicode_change(setter("suite", "suite-٢٠٢٦.12")), "refused", 1),
+    ("digits_suite_n", unicode_change(setter("suite", "suite-2026.12.1１")), "refused", 1),
+    ("digits_version", unicode_change(uos("version", "0.1١.0")), "refused", 1),
 ]
 
 
