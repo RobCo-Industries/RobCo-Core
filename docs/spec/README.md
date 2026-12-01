@@ -121,6 +121,7 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | ABI 2.0: the `[input]` keys of `PIPOS.CFG` and a target of major 2 in the SDK | Specified |
 
 Pip-OS, in its own repository, implements ABI 2.0. Its controls have run in QEMU only. A row above says "Specified" because no code of this repository does that part. The image code and `tools/rimg.py` of this repository take ABI major 2 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).
+| ABI 2.0: the item kinds 3 to 5, `holo_open`, `file_seek`, dead handles and `PIP_HOLO_EV_AT_BOOT` | Specified |
 
 ### TESTING.md
 

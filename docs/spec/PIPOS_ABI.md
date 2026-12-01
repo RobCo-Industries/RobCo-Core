@@ -8,13 +8,15 @@ Version rule: a new call, a new button number or a new dial number raises the mi
 
 Version 2.0 changes the input contract, because the control layout of the device changed. One dial and seven buttons leave. A mode selector with five positions, three endless knobs, a volume wheel, a flashlight button and a power button take their place. `read_buttons`, `read_dial` and the button numbers were stable rows, so the change is a major version. Version 2.0 adds the call `read_mode`, the events `PIP_EV_MODE` and `PIP_EV_SYSTEM`, the flag `PIP_HW_CONTROLS` and the error code `PIP_ECANCELED`. Pip-OS handles the volume wheel, the flashlight button and the power button itself, and a new position of the mode selector ends a program. See [Input](#input) and [System controls](#system-controls). Outside those rows, version 2.0 holds every call, field, flag and event of 1.0 to 1.6 as it was.
 
+The 2.0 draft also holds the data items. A holotape is a tape that holds items, and an item is a program or data. The draft adds the item kinds 3 to 5 in `pip_holo_info_t.subtype`, the calls `holo_open` and `file_seek`, the result `-PIP_ENODEV` for a file handle whose tape left, and the bit `PIP_HOLO_EV_AT_BOOT`. See [Holotapes](#holotapes) and [Files](#files). No release holds ABI 2.0 yet, so these rows join 2.0 and raise no minor version. Pip-OS does not implement them yet: the two calls return `-PIP_ENOSYS` there, and it never sets the bit.
+
 The history of major 1: within it, an image built for 1.6 also runs on a 1.0 to 1.5 Pip-OS. There, a call added in 1.1 returns `-PIP_ENOSYS` on 1.0. Version 1.1 adds `sample_queue`. Version 1.2 adds button 6, Back, which 2.0 removes. Version 1.3 adds `hw_flags` to `sys_info`. A Pip-OS before 1.3 writes 0 there, so an image that reads `hw_flags` first checks that `abi_version` in `sys_info` or in `pipos_startup_t` is at least `0x00010003`. Version 1.4 adds removable holotapes: `PIP_HW_TAPE`, the `flags` field of `pip_holo_info_t`, the `PIP_EV_TAPE` event and the `holo_eject_event` mask. See [Holotapes](#holotapes). Version 1.5 adds `sample_rate` and the `PIP_HW_AUDIO_MID` flag. See [Sample rate](#sample-rate) and [Rest level](#rest-level). Version 1.6 adds the sound kinds and their levels, with the calls `sound_kind`, `sound_level` and `sound_store`. It also changes what `volume` does for a program. The `volume` row is draft, so a minor version may change it. See [Sound kinds and levels](#sound-kinds-and-levels).
 
-This document keeps that history where it says "since ABI 1.x", "from ABI 1.x" or "before 1.x". No Pip-OS of major 2 is older than 2.0. So an image built for 2.0 never meets a Pip-OS without those parts: every call of this document exists there, and a test such as `abi_version >= 0x00010005` is always true.
+This document keeps that history where it says "since ABI 1.x", "from ABI 1.x" or "before 1.x". No Pip-OS of major 2 is older than 2.0. So an image built for 2.0 never meets a Pip-OS without those parts: every call that 1.1 to 1.6 added exists there, and a test such as `abi_version >= 0x00010005` is always true. The two item calls, `holo_open` and `file_seek`, are the exception until Pip-OS implements them.
 
 An image ignores an event type and a flag bit it does not know. A field the spec marks as reserved may carry a value in a later minor version.
 
-Rows marked "draft" in a status column may change in a minor version. Rows marked "stable" will not change within major version 2. What 2.0 adds or changes is draft: the rows `0x10`, `0x11` and `0x14`, every rule of [Input](#input) and [System controls](#system-controls), `PIP_HW_CONTROLS` and `PIP_ECANCELED`. Two things prove them. Pip-OS implements 2.0 and its conformance ROM passes its input checks. Then a test on a real board, wired as [Pip-Boy controls](./BOARD_SUPPORT.md#pip-boy-controls) says, shows each control doing what this document says, and [HARDWARE_VALIDATION.md](../HARDWARE_VALIDATION.md) records it. After that the rows become stable.
+Rows marked "draft" in a status column may change in a minor version. Rows marked "stable" will not change within major version 2. What 2.0 adds or changes is draft: the rows `0x10`, `0x11` and `0x14`, every rule of [Input](#input) and [System controls](#system-controls), `PIP_HW_CONTROLS` and `PIP_ECANCELED`. Two things prove them. Pip-OS implements 2.0 and its conformance ROM passes its input checks. Then a test on a real board, wired as [Pip-Boy controls](./BOARD_SUPPORT.md#pip-boy-controls) says, shows each control doing what this document says, and [HARDWARE_VALIDATION.md](../HARDWARE_VALIDATION.md) records it. After that the rows become stable. The data item rows are draft too: the rows `0x58` and `0x64`, the `-PIP_ENODEV` of row `0x55`, `PIP_HOLO_EV_AT_BOOT` and the kinds 3 to 5. Nothing proves them yet, because Pip-OS does not implement them.
 
 ## Entry state
 
@@ -159,19 +161,21 @@ Numbers 0x01 to 0x04, 0x10, 0x11, 0x20, 0x21, 0x30, 0x40, 0x41, 0x50 and 0x51 ke
 | `0x52` | `save_info` | `const char *name, uint32 *size` | 0 | draft |
 | `0x53` | `save_delete` | `const char *name` | 0 | draft |
 | `0x54` | `file_open` | `const char *path` | Handle `>= 0`. Read only. | draft |
-| `0x55` | `file_read` | `int32 handle, void *buf, uint32 size` | Bytes read, 0 at end | draft |
+| `0x55` | `file_read` | `int32 handle, void *buf, uint32 size` | Bytes read, 0 at end. `-PIP_ENODEV` for a handle whose tape left, since ABI 2.0. | draft |
 | `0x56` | `file_close` | `int32 handle` | 0 | draft |
 | `0x57` | `dir_list` | `const char *path, pip_dirent_t *out, uint32 max, uint32 start` | Entries written | draft |
+| `0x58` | `file_seek` | `int32 handle, uint32 offset` | 0, or `-PIP_EBADF`, `-PIP_EINVAL` or `-PIP_ENODEV`. Sets the position of the next `file_read`. Since ABI 2.0. | draft |
 | `0x60` | `holo_enumerate` | `pip_holo_info_t *out, uint32 max` | Entries written | draft |
 | `0x61` | `holo_launch` | `const char *name, const char *args` | Program exit status, 0 to 255. `-PIP_ENODEV` when the slot card was pulled while the program ran. From ABI 2.0, `-PIP_ECANCELED` when the mode selector ended the program. ROM only. | draft |
 | `0x62` | `holo_last_status` | none | Result of the last `holo_launch`, or `-PIP_ENOENT` | draft |
-| `0x63` | `holo_eject_event` | none | Mask of `PIP_HOLO_EV_*` bits since the caller's last call, 0 for nothing. Clears the mask. 1 meant insert or remove before 1.4, and Pip-OS always returned 0. | draft |
+| `0x63` | `holo_eject_event` | none | Mask of `PIP_HOLO_EV_*` bits since the caller's last call, 0 for nothing. Clears the mask. 1 meant insert or remove before 1.4, and Pip-OS always returned 0. From ABI 2.0, bit 3, `PIP_HOLO_EV_AT_BOOT`, comes beside `INSERTED` or `BAD` for a tape that was in when Pip-OS started. | draft |
+| `0x64` | `holo_open` | `const char *name` | A file handle, 0 to 7, read only, at byte 0 of the item's file, or an error. Since ABI 2.0. | draft |
 
 The existing Pip-OS calls `read_save` and `write_save` took a byte offset. They now take a save name, so their argument lists are draft.
 
 Buttons for `read_buttons`: bit 0 is the list push, `PIP_BTN_PUSH`. ABI 2.0 has no other button. Up to 1.6 the bits were 0 up, 1 down, 2 left, 3 right, 4 select, 5 dial press and 6 back, see [Input up to 1.6](#input-up-to-16). Sensors for `read_sensor`: 0 RTC, 1 battery, 2 geiger, 3 GPS, 4 accelerometer, 5 temperature, 6 heart rate. The sensor values come from Pip-OS and are stable.
 
-Programs cannot call `holo_launch`, `power` or `set_time`. They get `-PIP_EPERM`. From ABI 1.6 they get it from `sound_store` too, from a `sound_level` that sets a level, and from `sound_kind` for two of the four kinds. See [The three calls](#the-three-calls).
+Programs cannot call `holo_launch`, `power` or `set_time`. They get `-PIP_EPERM`. From ABI 1.6 they get it from `sound_store` too, from a `sound_level` that sets a level, and from `sound_kind` for two of the four kinds. See [The three calls](#the-three-calls). A program may call `holo_open` and `file_seek`, as a ROM does.
 
 A call that this version of Pip-OS does not implement returns `-PIP_ENOSYS`, like an unknown number.
 
@@ -550,6 +554,7 @@ A program holds the whole device while it runs. From ABI 2.0 the mode selector i
 | A new position before the program runs | A position Pip-OS takes before step 3, the load of step 1 included, starts no time |
 | A slot card pulled as well | When the tape of a running program has left and the time has passed at the same syscall, the eject wins: `holo_launch` returns `-PIP_ENODEV` and the line says `reason=eject` |
 | A ROM | The mode selector never ends a ROM |
+| An item that a ROM plays or shows | It is no program and never runs inside `holo_launch`, so the mode selector ends nothing. The selector ends a program only. What a ROM does with such an item at a new position is the ROM's choice. |
 | No way to turn it off | No call and no key of `PIPOS.CFG` turns this rule off |
 
 A ROM treats `-PIP_ECANCELED` as an ordinary end: its user turned the selector, so it shows the tab of the new position. A program that keeps a game state saves it when it gets `PIP_EV_MODE` and then calls `exit`.
@@ -748,7 +753,7 @@ ABI 1.6 gives the device five sound levels. One is the master, the level `volume
 |---|---|---|---|
 | 0 | `PIP_SND_RADIO` | `radio` | What a ROM plays as its radio |
 | 1 | `PIP_SND_SFX` | `sfx` | Effects: the sounds of the interface, such as a key tone or a click, and every sound Pip-OS starts itself |
-| 2 | `PIP_SND_RECORDINGS` | `recordings` | Recorded sound that an image plays back |
+| 2 | `PIP_SND_RECORDINGS` | `recordings` | Recorded sound that an image plays back, such as an audio item that a ROM plays |
 | 3 | `PIP_SND_GAMES` | `games` | The sounds of a game |
 
 The image that starts a sound picks its kind. This document does not say which kind a given sound takes. A sound that fits two kinds, such as a recorded piece on a radio station, takes the kind its ROM picks.
@@ -1148,14 +1153,16 @@ On a read-only card, `read_save` and `save_info` read the file the recovery step
 
 ## Files
 
-File calls are read only. They reach the boot card only, never the holotape slot.
+File calls are read only. `file_open` and `dir_list` reach the boot card only, never the tape. One call opens a file of the tape: `holo_open` opens an item there, see [Opening an item](#opening-an-item). `file_read`, `file_seek` and `file_close` then work on its handle as on any other.
 
 - A path is absolute, uses `/`, and is at most 127 bytes before the NUL. Pip-OS upper-cases the path.
 - Each component is an 8.3 name: 1 to 8 characters, then an optional dot and 1 to 3 characters. The characters are `A-Z`, `0-9` and ``! # $ % & ' ( ) - @ ^ _ ` { } ~``.
 - These return `-PIP_EINVAL`: a relative path, `//`, `.` or `..`, a trailing `/` or dot, a space, `\`, `:`, or any byte outside the set above. Only `dir_list` accepts `/` alone.
 - A path in `/PIPBOY/SAVE` returns `-PIP_EPERM`, in any case and also through an 8.3 alias of `PIPBOY` or `SAVE`.
-- An image can hold 8 open files. Handles are 0 to 7. `file_open` takes the lowest free handle and returns `-PIP_ENOMEM` when all are in use. A directory returns `-PIP_EINVAL`. Pip-OS closes an image's files when it ends.
+- An image can hold 8 open files. Handles are 0 to 7. `file_open` takes the lowest free handle and returns `-PIP_ENOMEM` when all are in use. A directory returns `-PIP_EINVAL`. Pip-OS closes an image's files when it ends. `holo_open` takes its handle from the same 8.
 - `file_read` checks the whole buffer first. It returns the bytes read, and 0 at the end of the file. `size` 0 returns 0. A refused read does not move the file position.
+- `file_seek` sets the position of the next `file_read` on any open handle, to `offset` bytes from the start of the file. `offset` is 0 to the size of the file. At the size, the next `file_read` returns 0. A larger offset returns `-PIP_EINVAL`. A handle that is not open returns `-PIP_EBADF`. A refused call does not move the position. Since ABI 2.0, draft.
+- A handle from `holo_open` can go dead. `file_read` and `file_seek` then return `-PIP_ENODEV`. See [Dead handles](#dead-handles).
 - `dir_list` checks the whole `out` range for `max` entries first. It writes at most `max` entries in directory order, starting at entry number `start`, and returns how many it wrote. It returns 0 past the end. `max` is 1 to 64. A file path returns `-PIP_EINVAL`.
 - `dir_list` gives the 8.3 name, never the long name. An entry whose long name does not fit 8.3 shows its alias, such as `LONGFO~1`, and the file calls accept that name. Work files and hidden entries are listed too.
 
@@ -1177,13 +1184,67 @@ A holotape is a tape: the card a person puts in the holotape slot. This document
 - On the boot card, as `/PIPBOY/HOLO/<NAME>.HTP`.
 - On the tape, as `<NAME>.HTP` in its root folder. Since ABI 1.4.
 
+| Word | Meaning |
+|---|---|
+| Tape | The card in the holotape slot, with its file system. This document also calls it the slot card. |
+| Item | One `NAME.HTP` file, on the tape or in `/PIPBOY/HOLO` on the boot card |
+| Program | An item of kind 0 or 1. Pip-OS loads it and runs it. |
+| Data item | An item of kind 2 to 5. An image reads it. Pip-OS never runs it. |
+
+Call names, field names and constants keep the word they have: `holo_launch`, `PIP_EV_TAPE`, `.HTP`.
+
+### Item kinds
+
+The kind of an item is the `subtype` field of its image header. `holo_enumerate` gives it in `pip_holo_info_t.subtype`. [IMAGE_FORMAT.md](./IMAGE_FORMAT.md#item-kinds) has the layout of each kind.
+
+```c
+/* Kinds in pip_holo_info_t.subtype, beside 0 game, 1 utility and 2 program data */
+#define PIP_HOLO_AUDIO  3   /* an audio item, since ABI 2.0 */
+#define PIP_HOLO_TEXT   4   /* a text item, since ABI 2.0 */
+#define PIP_HOLO_LABEL  5   /* the label of a tape, since ABI 2.0 */
+```
+
+| `subtype` | Name | Kind | `holo_launch` | `holo_open` | Who uses it |
+|---|---|---|---|---|---|
+| 0 | | Game, a program | Runs it | Opens it | Pip-OS runs it for the ROM |
+| 1 | | Utility, a program | Runs it | Opens it | Pip-OS runs it for the ROM |
+| 2 | | Program data | `-PIP_ENOEXEC` | Opens it | A program reads its own data from it |
+| 3 | `PIP_HOLO_AUDIO` | Audio | `-PIP_ENOEXEC` | Opens it | A ROM plays it |
+| 4 | `PIP_HOLO_TEXT` | Text | `-PIP_ENOEXEC` | Opens it | A ROM shows it |
+| 5 | `PIP_HOLO_LABEL` | The label of a tape | `-PIP_ENOEXEC` | Opens it | A ROM reads it when a tape goes in |
+| 6 to 255 | | A kind this version does not know | `-PIP_ENOEXEC` | Opens it | Nobody yet |
+
+- `holo_enumerate` lists an item of any kind, with the value in `subtype`.
+- A ROM shows kinds 0, 1, 3 and 4 in its list, and every kind it does not know. It hides kinds 2 and 5, which serve another item or the tape.
+- A ROM that meets a kind it does not know lists the item, says that it needs a newer system, and neither runs nor plays it. So a later kind needs no new major version.
+- The three constants are draft. Pip-OS already lists an item with any `subtype` value.
+
+### Players
+
+Pip-OS plays and shows nothing by itself. It runs a program, and it hands the bytes of any item to the image that opens it. The code that plays or shows an item is its player. A player runs in one of three ways.
+
+| Way | What it is | Lifecycle | Isolation |
+|---|---|---|---|
+| Service | Code of the ROM that runs whatever the ROM shows | Starts with the ROM and keeps its state | None. It is ROM code. |
+| Page | A view of the ROM | Lives while the ROM shows it | None. It is ROM code. |
+| Foreground program | An image that Pip-OS loads and runs inside `holo_launch`, in its own slot and heap | Holds the whole device until it ends. The mode selector, a pull of its tape or a fault ends it. | The [sandbox](#sandbox) |
+
+| Kind | Way | What it uses of Pip-OS |
+|---|---|---|
+| Audio | Service | `holo_open`, `file_read`, `file_seek`, `sample`, `sample_queue` |
+| Text | Page | `holo_open`, `file_read` |
+| Game or utility | Foreground program. A game's player is the engine linked into the item. | The loader and the sandbox |
+| A kind the ROM does not know | None | The listing alone |
+
+These three ways are the whole set. A later kind picks one of them. The mode selector ends a foreground program and no other player, see [The mode selector and holotapes](#the-mode-selector-and-holotapes).
+
 ### The holotape slot
 
 The Pip-Boy board has one holotape slot: an SD card in SPI mode, driven by RobCo-Core's [`holo.h`](../guide/api/holo.md). `PIPOS.CFG` turns it on with `[holotape] slot = on`. The default is `off`. With `off`, Pip-OS never touches the slot pins and behaves as ABI 1.3 in every call. `PIP_HW_TAPE` in `hw_flags` is set when the setting is `on` and the slot driver started at boot.
 
 The slot card is a FAT volume that the library can mount. Pip-OS mounts it as the library volume `tape` with `FS_MOUNT_RDONLY`, and ignores the lock tab. The driver's device is read-only too. The boot card stays the only writable volume. Pip-OS reads only the `NAME.HTP` files in the root folder of the slot card, under the name rule below. It skips dot names, hidden entries and system entries, as the library listing does.
 
-`file_open`, `dir_list` and the save calls never reach the slot card. A program from the tape saves to `/PIPBOY/SAVE` on the boot card, like any program. A data item on the tape cannot be launched either.
+`file_open`, `dir_list` and the save calls never reach the slot card. `holo_open` is the one call that opens a file there. A program from the tape saves to `/PIPBOY/SAVE` on the boot card, like any program. A data item cannot be launched, on the tape or on the boot card.
 
 ### Listing
 
@@ -1205,7 +1266,7 @@ A name is a plain 8.3 `NAME.HTP`: 1 to 8 characters from the file path set in [F
 ```c
 typedef struct __attribute__((packed)) pip_holo_info {
     char     file[13];        /* 8.3 file name, for holo_launch */
-    uint8_t  subtype;         /* 0 game, 1 utility, 2 data */
+    uint8_t  subtype;         /* the kind: 0 game, 1 utility, 2 program data, 3 to 5 PIP_HOLO_* */
     uint16_t flags;           /* PIP_HOLO_*, since ABI 1.4. 0 before. */
     uint32_t size;            /* file size in bytes */
     uint32_t image_version;
@@ -1223,7 +1284,7 @@ typedef struct __attribute__((packed)) pip_holo_info {
 
 `holo_launch` takes a file name from `holo_enumerate`, without a folder, and an argument string of at most 99 bytes. It looks for the name on the slot card first, then on the boot card. It runs these steps:
 
-1. Load and validate the file, with every step from [IMAGE_FORMAT.md](./IMAGE_FORMAT.md). A failure returns `-PIP_ENOENT` for a missing file, `-PIP_EIO` for a card error and `-PIP_ENOEXEC` for any other failed step. A name that the card resolves to a folder, or to a file listed under another name, counts as missing. A data item, subtype 2, fails validation. A slot card pulled before or during the load gives `-PIP_ENOENT` when the file can no longer be found and `-PIP_EIO` when a read failed midway. The call then does not try a boot card item of the same name. A read error on a slot card that stays in also returns `-PIP_EIO` and makes the card bad. A pull sets `REMOVED`, not `BAD`. While no slot volume is mounted, because the slot is empty, settling or holds a bad card, the name is looked up on the boot card only.
+1. Load and validate the file, with every step from [IMAGE_FORMAT.md](./IMAGE_FORMAT.md). A failure returns `-PIP_ENOENT` for a missing file, `-PIP_EIO` for a card error and `-PIP_ENOEXEC` for any other failed step. A name that the card resolves to a folder, or to a file listed under another name, counts as missing. An item of any kind but 0 and 1 fails validation: the loader validates for the program slot, and only a program has one. So `holo_launch` returns `-PIP_ENOEXEC` for a data item and for an item of a kind Pip-OS does not know. A slot card pulled before or during the load gives `-PIP_ENOENT` when the file can no longer be found and `-PIP_EIO` when a read failed midway. The call then does not try a boot card item of the same name. A read error on a slot card that stays in also returns `-PIP_EIO` and makes the card bad. A pull sets `REMOVED`, not `BAD`. While no slot volume is mounted, because the slot is empty, settling or holds a bad card, the name is looked up on the boot card only.
 2. Stop the sound, empty the event queue, clear the back buffer, and give the program a fresh drawing state and a sample rate of 8000 Hz. From ABI 1.6, also give it the sound kind `PIP_SND_GAMES` and a trim of 100.
 3. Run the program. The ROM waits inside `holo_launch`.
 4. When the program ends, close its files, stop the sound, empty the event queue and restore the ROM's drawing state and its sample rate. From ABI 1.6, also restore the ROM's sound kind and drop the program's trim.
@@ -1242,6 +1303,44 @@ While a program runs, every call sees it as the caller: its kind, its memory for
 
 `holo_last_status` returns what the ROM's last `holo_launch` call returned, whatever it was, argument errors included. It returns `-PIP_ENOENT` when the ROM made no call since boot. A program's refused `holo_launch` does not change it.
 
+### Opening an item
+
+`holo_open` opens an item for reading and returns a file handle. A ROM and a program may call it. Since ABI 2.0, draft.
+
+| Item | Rule |
+|---|---|
+| Argument | `const char *name`: a file name by the name rule of [Listing](#listing), without a folder |
+| Return | A file handle, 0 to 7, read only, with its position at byte 0 of the item's file |
+| Where it looks | Where `holo_launch` looks: on the tape first while its volume is mounted, then on the boot card. A file of the tape shadows a boot card item of the same name. |
+| What it checks | That the file is one `holo_enumerate` would list: validation steps 1 to 3 on the first `0x120` bytes. It checks no CRC, and it does not look at the kind. So it opens a program and an item of an unknown kind too. |
+| The handle | It comes from the caller's 8 handles. `file_read` reads it, `file_seek` moves in it and `file_close` closes it, as for any file. |
+| What the handle gives | The whole file, header included. A reader finds the payload with the data block of [IMAGE_FORMAT.md](./IMAGE_FORMAT.md#data-block). |
+
+| `holo_open` error | Cause |
+|---|---|
+| `-PIP_EFAULT` | A NULL or bad pointer |
+| `-PIP_EINVAL` | A bad name |
+| `-PIP_ENOENT` | No such item in either place |
+| `-PIP_ENOEXEC` | The file fails the checks above |
+| `-PIP_ENOMEM` | No free handle |
+| `-PIP_EIO` | A card error. A read error on a tape that stays in also makes the tape bad, as [Slot changes](#slot-changes) says. |
+
+A slot file that fails the checks still shadows the boot card item of its name, as in the listing. `holo_open` of that name returns `-PIP_ENOEXEC`.
+
+### Dead handles
+
+A handle that `holo_open` returned for an item of the tape belongs to that tape. When the tape leaves, Pip-OS marks every such handle dead before it detaches the volume.
+
+| Call on a dead handle | Result |
+|---|---|
+| `file_read` | `-PIP_ENODEV` |
+| `file_seek` | `-PIP_ENODEV` |
+| `file_close` | 0. It frees the handle. |
+
+- A handle of a boot card item never goes dead.
+- A dead handle stays dead when a tape goes in again. The image closes it and opens the item again.
+- A read error with the tape still in returns `-PIP_EIO` and makes the tape bad, by the rule of [Slot changes](#slot-changes).
+
 ### Slot changes
 
 `holo_eject_event` returns a mask of what happened on the slot since the caller's last call, and clears it. 0 means nothing happened. It has no error code.
@@ -1250,6 +1349,7 @@ While a program runs, every call sees it as the caller: its kind, its memory for
 #define PIP_HOLO_EV_INSERTED  (1u << 0)  /* a card came in and its volume is mounted */
 #define PIP_HOLO_EV_REMOVED   (1u << 1)  /* the card left */
 #define PIP_HOLO_EV_BAD       (1u << 2)  /* the card in the slot cannot be used */
+#define PIP_HOLO_EV_AT_BOOT   (1u << 3)  /* beside INSERTED or BAD: the card was in at boot, since ABI 2.0 */
 ```
 
 | Bit | Name | Meaning |
@@ -1257,9 +1357,10 @@ While a program runs, every call sees it as the caller: its kind, its memory for
 | 0 | `PIP_HOLO_EV_INSERTED` | A card was inserted and its volume is mounted. A `holo_enumerate` made after this bit lists its items. |
 | 1 | `PIP_HOLO_EV_REMOVED` | A card reported by `INSERTED` or `BAD` left |
 | 2 | `PIP_HOLO_EV_BAD` | The card in the slot cannot be used. At insertion, `holo_attach()` returned an `SD_ERR_*` code other than `SD_ERR_AGAIN`, or the mount found no FAT volume. Later, a read error hit the mounted card while it stayed in. None of its items is listed, and Pip-OS does not try the card again until it leaves. |
-| 3 to 31 | | 0 |
+| 3 | `PIP_HOLO_EV_AT_BOOT` | Set beside `INSERTED` or `BAD` in the one report of a card that was in the slot when Pip-OS started. Never set for a card that came in later. Since ABI 2.0, draft. |
+| 4 to 31 | | 0 |
 
-- A card that is in at boot reports `INSERTED` or `BAD` once, after boot.
+- A card that is in at boot reports `INSERTED` or `BAD` once, after boot, with `PIP_HOLO_EV_AT_BOOT` beside it. The `PIP_EV_TAPE` event of that report carries the bit too. A ROM uses the bit to tell a tape that was in at power-on from one a person just put in.
 - A card that leaves before Pip-OS reported `INSERTED` or `BAD` for it sets no bit, at whatever step it leaves: the debounce, `holo_attach()` returning `BLK_ERR_NOMEDIA`, or the mount. `REMOVED` is set only for a card that was reported.
 - A read error on a mounted slot card that stays in sets `BAD`. The call that met the error still returns its own result: `-PIP_EIO` from `holo_launch`, or a list without slot entries from `holo_enumerate`.
 - A mounted card pulled during a call, such as a load in `holo_launch` or a listing, sets `REMOVED` only, never `BAD`. Pip-OS tells the two cases apart with the slot's card detect. The call still returns its own result.
@@ -1298,11 +1399,12 @@ The loop also covers a read error. A `holo_launch` that returns `-PIP_EIO` for a
 
 - A ROM built for 1.3 runs unchanged on 1.4. It sees a non-zero value only in the old `reserved` field of `pip_holo_info_t`, and an event type it does not know. It ignores both.
 - A ROM built for 1.4 on a 1.3 Pip-OS sees `PIP_HW_TAPE` clear, `flags` 0 in every entry, no `PIP_EV_TAPE`, and `holo_eject_event` returning 0. Every item is on the boot card.
+- A ROM built before the item rows sees bit 3 of the mask and ignores it. It sees the `subtype` values 3 to 5 as kinds it does not know.
 
 ### Not specified
 
 - No time bound between a card change and its report.
-- No file access to the slot card. `file_open` and `dir_list` reach the boot card only.
+- No listing of the folders of the tape, and no access to a file there that is not an item. `file_open` and `dir_list` reach the boot card only.
 - One slot. A second slot needs a new ABI version.
 
 ## Sandbox
@@ -1422,6 +1524,6 @@ The image tools of this library hold major 2 for `ROM1` and `ROBCO78`. See [Magi
 | 1.4 | Removable holotapes: `[holotape] slot` in `PIPOS.CFG`, `PIP_HW_TAPE`, `flags` in `pip_holo_info_t`, `PIP_EV_TAPE`, the `holo_eject_event` mask, `-PIP_ENODEV` from `holo_launch` |
 | 1.5 | `sample_rate`: `sample` and `sample_queue` play at 8000 or 37500 Hz. `PIP_HW_AUDIO_MID` in `hw_flags`: the audio output rests at its midpoint. |
 | 1.6 | Sound kinds and levels: `sound_kind`, `sound_level` and `sound_store`, numbers `0x28` to `0x2A`. Four levels beside the master, `PIP_LEVEL_MASTER` to read the master, one gain per play, and a level change with no click. The levels are stored in `/PIPBOY/PIPOS.SET`, and `PIPOS.CFG` takes the keys `radio`, `sfx`, `recordings` and `games` under `[audio]`. `volume` from a program sets a trim that ends with the program. No new `hw_flags` bit. |
-| 2.0 | The input contract follows the device's control layout: a major version. `read_buttons` has one button, `PIP_BTN_PUSH`. `read_dial` takes a dial: `PIP_DIAL_LIST`, `PIP_DIAL_SUB` or `PIP_DIAL_TUNE`. New call `read_mode`, number `0x14`. `PIP_EV_BUTTON` gains `PIP_EV_LONG` and `PIP_EV_CLICK`, timed by Pip-OS, and loses the repeat. `PIP_EV_DIAL` carries the dial in `code`. New events `PIP_EV_MODE` and `PIP_EV_SYSTEM`. Pip-OS itself handles the volume wheel, the flashlight button and the power button: the wheel moves the master by 5 for each detent, the screen has the states off, on and light, and a hold of the power button for 3000 ms halts. A new position of the mode selector ends a program that still runs 1000 ms later, and `holo_launch` then returns the new `-PIP_ECANCELED`, 43. `PIP_HW_CONTROLS`, bit 5 of `hw_flags`. `PIPOS.CFG` takes `long_push_ms`, `power_hold_ms` and `volume_step` under `[input]`. The SDK takes a target of major 2 only and drops the names of the seven buttons. Pip-OS implements it in its own repository. It reports ABI 2.0 and loads images of major 2 only. |
+| 2.0 | The input contract follows the device's control layout: a major version. `read_buttons` has one button, `PIP_BTN_PUSH`. `read_dial` takes a dial: `PIP_DIAL_LIST`, `PIP_DIAL_SUB` or `PIP_DIAL_TUNE`. New call `read_mode`, number `0x14`. `PIP_EV_BUTTON` gains `PIP_EV_LONG` and `PIP_EV_CLICK`, timed by Pip-OS, and loses the repeat. `PIP_EV_DIAL` carries the dial in `code`. New events `PIP_EV_MODE` and `PIP_EV_SYSTEM`. Pip-OS itself handles the volume wheel, the flashlight button and the power button: the wheel moves the master by 5 for each detent, the screen has the states off, on and light, and a hold of the power button for 3000 ms halts. A new position of the mode selector ends a program that still runs 1000 ms later, and `holo_launch` then returns the new `-PIP_ECANCELED`, 43. `PIP_HW_CONTROLS`, bit 5 of `hw_flags`. `PIPOS.CFG` takes `long_push_ms`, `power_hold_ms` and `volume_step` under `[input]`. The SDK takes a target of major 2 only and drops the names of the seven buttons. Pip-OS implements it in its own repository. It reports ABI 2.0 and loads images of major 2 only. Added to the 2.0 draft after that: the item kinds `PIP_HOLO_AUDIO` 3, `PIP_HOLO_TEXT` 4 and `PIP_HOLO_LABEL` 5, the calls `holo_open`, number `0x64`, and `file_seek`, number `0x58`, `-PIP_ENODEV` from `file_read` and `file_seek` for a handle whose tape left, and `PIP_HOLO_EV_AT_BOOT`, bit 3 of the `holo_eject_event` mask. Pip-OS does not implement these yet. |
 
-Pip-OS implements 2.0 and reports ABI 2.0. It no longer loads an image of major 1.
+Pip-OS implements 2.0 and reports ABI 2.0. It no longer loads an image of major 1. It does not implement the item rows of the 2.0 draft yet.
