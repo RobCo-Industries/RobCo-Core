@@ -139,6 +139,13 @@ def test_ready_names_the_screen_of_uos():
         assert word in row, f"ready lacks {word}"
 
 
+def test_rom_is_a_row_with_the_keys_pipos_prints():
+    assert printed_by().get("rom") == {"pipos"}, "rom is no row of pipos"
+    assert spec_keys()["rom"] == ["rc", "name", "version", "size", "crc"]
+    assert "rom" in events_of(section(SPEC.read_text(), "### Events").split(
+        "| `pipos` |")[-1].splitlines()[0])
+
+
 def test_uos_prints_one_ready_per_boot():
     """UOS prints `ready screen=login` or `ready screen=first`, never both."""
     row = events_row("ready")

@@ -518,7 +518,7 @@ The lines around each transfer. Lines of the same stage that this table does not
 | The firmware into the first image of a chain, or into an image booted alone | Firmware entry | Nothing. The firmware prints no marker. | The image: `boot`. An image that is no first stage then prints `handoff`, with `trusted=0` unless RAM held an old block that passes the [trust rule](#trust-rule). |
 | RETROS-BIOS into MFBootAgent, at boot or by `BOOT` in the shell | Handoff | `bios`: `load`, `bootinfo`, `jump` | `bootagent`: `boot`, `handoff` |
 | MFBootAgent into UOS, MAINT or DIAG | Handoff | `bootagent`: `choose`, `load`, `bootinfo`, `jump` | `uos`, `maint` or `diag`: `boot`, `handoff` |
-| Pip-OS into the ROM | Launch | `pipos`: `load`, `jump`. A line of its own, `rom`, comes between the two, with the result of the load. | `pipos`: `rom_exit` or `rom_kill`, then `ready rom=1` |
+| Pip-OS into the ROM | Launch | `pipos`: `load`, `rom`, `jump` | `pipos`: `rom_exit` or `rom_kill`, then `ready rom=1` |
 | Pip-OS into a holotape | Launch | `pipos`: `holo_start` | `pipos`: `holo_exit` or `holo_kill`. Then `holo_launch` returns and the ROM runs on. |
 
 The runner ROM adds its own two lines around the launch of its tape: `run` before `holo_start`, and `done` after `holo_exit` or `holo_kill`. See [Runner markers](./SDK_PACKAGE.md#runner-markers).
@@ -528,7 +528,7 @@ What comes in place of those lines when a transfer does not start, or does not e
 | Case | Lines |
 |---|---|
 | A load fails before a handoff | The loading stage prints `error` and no `jump`. It goes on as [Failure behaviour](#failure-behaviour) says. |
-| The ROM fails to load | `pipos` prints `error` and no `jump`, then `ready rom=0`. Its own line `rom` comes right after `error`. |
+| The ROM fails to load | `pipos` prints `error`, `rom` and no `jump`, then `ready rom=0`. |
 | `holo_launch` does not find the tape | No line |
 | A holotape fails to load | `pipos` prints `holo_error` and no `holo_start` |
 | Pip-OS cannot start the image it loaded | `pipos` prints `error code=umode` after `jump` or `holo_start`. The image ran no code. |
@@ -563,6 +563,7 @@ Where the keys or the values of an event differ by stage, the last column says s
 | `halt` | | `uos`, `pipos` | The stage stops on purpose. `pipos` prints it as its last line, when the `power` call of the ROM asked or when the power button was held down. For the button it prints `control what=halt` right before it. `uos` prints `idle` after it. The chain examples of RobCo-Core print it too. |
 | `exception` | `type pc lr spsr dfsr dfar` | `bios`, `bootagent`, `uos`, `maint`, `diag`, `pipos`. Any other image that links RobCo-Core, under its own name. | CPU exception that the stage's own handler took. Right after a handoff that can be a fault of the entered image, by the rule `No return` of [Whose line a marker is](#whose-line-a-marker-is). `type` is `undef`, `svc`, `prefetch_abort`, `data_abort`, `irq`, `fiq` or `reset`. The stage halts after it. `uos` prints `panic` in its place for an undefined instruction and an abort, once its own handler is set. A fault of a ROM or a holotape is no `exception`: `pipos` prints `rom_kill` or `holo_kill`. |
 | `panic` | `msg` | `pipos`, `uos` | Fatal software error. `msg` uses `_` for spaces. `uos` has `kind` and `reason` in place of `msg`, and `pc lr cpsr fsr far` between them after a CPU exception. |
+| `rom` | `rc name version size crc` | `pipos` | The result of the load of the ROM. Pip-OS prints it after `load`, or after `error` when the load failed, and before `jump`. `rc` is `ok` or a code from [IMAGE_FORMAT.md](./IMAGE_FORMAT.md), `io` when the card or the mount failed. `name` is the header name, `version` the image version, `size` the `file_size` and `crc` the header CRC. When the load failed, `name` and `version` are `-`. |
 | `rom_exit` | `status` | `pipos` | The ROM returned or called `exit`. `status` is its exit status, 0 to 255. |
 | `rom_kill` | `reason pc` | `pipos` | Pip-OS killed the ROM after a fault. `reason` is `undef`, `prefetch_abort` or `data_abort` for a fault, `thumb_svc` for a system call made in Thumb state, or `killed` when Pip-OS stopped the ROM for another reason. `pc` is the address of the instruction. With `killed` it adds `code` before `pc`. A data abort adds `dfar dfsr` after `pc`, and a prefetch abort `ifar ifsr`. |
 | `holo_start` | `name` | `pipos` | Pip-OS enters a holotape: the launch starts. `name` is the file name that `holo_launch` took, with no folder. |
@@ -617,7 +618,7 @@ What a stage must emit. This table picks from `Printed by` and assigns nothing: 
 | `bootagent` | `boot`, `handoff`, `input`, `screen`, `selfcheck`, `mount`, `maint_req`, `maint_open`, `config`, `entries`, `ready` when the menu shows, `choose`, `load`, `error`, `bootinfo`, `jump`, `idle` |
 | `uos`, `diag` | `boot`, `handoff`, `ready` |
 | `maint` | `boot`, `handoff`, `config`, `ready`, `tool` |
-| `pipos` | `boot`, `load`, `error`, `jump` for the ROM, `rom_exit`, `rom_kill`, `ready`, `holo_start`, `holo_error`, `holo_exit`, `holo_kill` |
+| `pipos` | `boot`, `load`, `error`, `rom`, `jump` for the ROM, `rom_exit`, `rom_kill`, `ready`, `holo_start`, `holo_error`, `holo_exit`, `holo_kill` |
 | `runner` | `run`, `done` |
 
 Each stage of this table but `runner` also emits `exception` for a CPU exception that its handler takes, with the one case of the `exception` row: `uos` prints `panic` in its place once its own handler is set. `pipos` and `uos` emit `panic`. No other stage has a panic path. `runner` and `deitrix` are ROMs: they print no `exception`, and Pip-OS reports their faults with `rom_kill`.
