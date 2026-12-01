@@ -24,6 +24,9 @@ A suite release names one commit and one version for each of the six repositorie
 - `suite` is `suite-YYYY.MM` or `suite-YYYY.MM.N`.
 - All six repositories are there, and no other one.
 - Each entry has `version`, as `MAJOR.MINOR.PATCH`, and `commit`, the full 40-digit commit. Nothing else.
+- The digits of `suite` and of `version` are the ASCII digits `0` to `9`.
+- A version fits an image header: the major is at most 65535, the minor and the patch at most 255, as [the image format](../docs/spec/IMAGE_FORMAT.md#inputs) gives them.
+- No object gives a key twice. The tool refuses a file that does.
 - The RobCo-Core commit is the library commit the stages pin. The manifest itself sits on a later commit.
 
 ## The rules
@@ -40,6 +43,35 @@ A suite release names one commit and one version for each of the six repositorie
 - With `--tag NAME`, the tag equals the manifest's `suite`.
 
 A `v` tag of a repository is checked by `remote-tags`, not by `check`.
+
+## Vectors
+
+[`tests/vectors/suite/`](../tests/vectors/suite/) holds one manifest per case and `vectors.ini`, which gives the result of each. [`generate.py`](../tests/vectors/suite/generate.py) writes them all. A reader in any language runs the same files and gives the same results.
+
+Each section of `vectors.ini` is `[vector <name>]` with these keys:
+
+| Key | Value |
+|---|---|
+| `input` | The file, in the same folder |
+| `expect` | `ok` or `refused` |
+| `problems` | Only with `refused`, and only when the file is JSON with no key given twice: how many problems the shape rules count |
+
+A file that is not JSON or gives a key twice is refused whole and has no `problems`. The shape rules count problems like this:
+
+| Rule | Problems |
+|---|---|
+| The top value is no object | One, and nothing else is checked |
+| A top key other than `suite` and `repositories` | One for each |
+| `suite` is missing, is no string or has another form | One |
+| `repositories` is missing or is no object | One, and nothing below it is checked |
+| A repository that is not one of the six | One for each |
+| One of the six is missing | One for each |
+| An entry that is no object | One, and its keys are not checked |
+| A key of an entry other than `version` and `commit` | One for each |
+| `version` is missing, is no string, has another form or does not fit an image header | One |
+| `commit` is missing, is no string or is not 40 lower-case hex digits | One |
+
+The Python tool is the only reader that runs them today, through [`test_release_manifest_vectors.py`](../tests/tools/test_release_manifest_vectors.py).
 
 ## The commands
 

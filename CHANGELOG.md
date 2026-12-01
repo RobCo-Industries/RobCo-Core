@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `tools/release/manifest.py` refuses a version above `65535.255.255`, the largest an image header holds.
+- `tools/release/manifest.py` refuses a manifest in which an object gives a key twice. It kept the last value before.
+- `tools/release/manifest.py` and `tools/release/assemble.py` take only the ASCII digits `0` to `9` in a suite name and a version. They took every Unicode decimal digit before.
+- Suite manifest vectors in `tests/vectors/suite/`: one JSON file per case and `vectors.ini` with the result and the count of problems. `tests/tools/test_release_manifest_vectors.py` runs them through `tools/release/manifest.py`, as a function and from the command line. A reader in another language runs the same files.
 - `BOOT_PROTOCOL.md` names the line a reader waits for on the Pip-Boy chain, `deitrix: ready`. Deitrix prints no `@RC` marker, and the "Must emit" table no longer asks it for `boot` and `ready`. The spec index says what the marker tables were compared with, and at which commits.
 - `BOOT_PROTOCOL.md`, "Whose line a marker is": before the launch of the ROM, Pip-OS prints a line of its own, `rom`, between `load` and `jump`, and after `error` when the ROM fails to load. The Events table gives `rom` a row with its keys `rc name version size crc`.
 - `BOOT_PROTOCOL.md`, "Third-stage markers": UOS prints its markers today, 66 event names, 42 of them outside the Events table. The keys of the rows that `uos` alone prints stay a draft until a release.

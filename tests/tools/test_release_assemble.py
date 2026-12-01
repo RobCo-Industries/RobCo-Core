@@ -141,3 +141,14 @@ def test_bad_suite_fails(inputs, tmp_path):
     args[1] = str(bad)
     r = tool(*args)
     assert r.returncode == 1 and "is not suite-YYYY.MM" in r.stdout
+
+
+def test_suite_year_in_other_digits_fails(inputs, tmp_path):
+    args, _, _, _ = inputs
+    data = json.loads(open(args[1]).read())
+    data["suite"] = "suite-٢٠٢٦.12"
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    args[1] = str(bad)
+    r = tool(*args)
+    assert r.returncode == 1 and "is not suite-YYYY.MM" in r.stdout

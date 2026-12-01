@@ -32,7 +32,7 @@ import sys
 
 CARDS = (("Terminal", "robco-terminal.img"), ("Pip-Boy", "robco-pipboy.img"))
 REPOS = ("RobCo-Core", "RETROS-BIOS", "MFBootAgent", "UOS", "Pip-OS", "Deitrix")
-SUITE_RE = re.compile(r"suite-\d{4}\.(0[1-9]|1[0-2])(\.[1-9]\d*)?")
+SUITE_RE = re.compile(r"suite-[0-9]{4}\.(0[1-9]|1[0-2])(\.[1-9][0-9]*)?")
 SUM_RE = re.compile(r"([0-9a-f]{64})  ([A-Za-z0-9._-]+)")
 
 
