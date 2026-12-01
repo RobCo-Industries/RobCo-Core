@@ -4,7 +4,7 @@
 
 - Each image has its own link address. Ranges never overlap within a chain.
 - No image relocates itself. An image runs at the address it was linked for.
-- Every image carries its own stacks in its own `.stack` section. No image uses a stack set up by the previous stage.
+- Every image that links RobCo-Core carries its own stacks in its own `.stack` section, and uses no stack set up by the previous stage. A ROM and a holotape get `sp` from Pip-OS at a launch, at the top of their own region. [State at entry](./BOOT_PROTOCOL.md#state-at-entry) has the stack of each kind of entry.
 - `mem_size` in the image header covers code, data, BSS and stacks. The whole range must fit in the image's slot. An image that sets `ROBCO_SLOT_END` to the end of its slot fails to link when it does not fit.
 - A heap stays inside a range its image owns. An image at `0x8000` puts its heap between `__heap_start` and the end of its slot, `robco_heap_slot()`. An image that owns the range from `0x01000000`, or runs alone, may use it with `robco_heap_high()`. See [the heap section](../guide/api/memory.md#heap-alloch).
 - All addresses are ARM physical addresses. The MMU, when on, uses an identity map of 1 MiB sections. See the table below.

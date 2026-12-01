@@ -592,6 +592,21 @@ The icon is decoded before any other step. The decoding follows the `--icon` rul
 
 The result is the 128 bytes of the META icon layout.
 
+The size is a limit that a reader holds before it reads a pixel. A reader compares the width and the height with 32 as soon as it has read the header, and refuses any other value with `size`. It takes no size to reserve from the header: the result is always 128 bytes. What a reader keeps of the pixel data is bounded by the length of the file it was given, never by a number of the header. `tools/rimg.py`, `src/lib/rimg_seal.c` and RobCo-Studio read the icon this way.
+
+How a PBM file is read, part by part. `tools/rimg.py` and `src/lib/rimg_seal.c` both read it this way:
+
+| Part | Rule |
+|---|---|
+| The first two bytes | `P1` or `P4`. Anything else is `io`. |
+| The first token | A first token that is exactly `P4` makes the file a `P4` file. Any other first token, such as `P1`, `P1x` or `P4x`, makes it a `P1` file, and its pixel data then decides. |
+| Whitespace in the header | Four bytes: a space, a tab, a carriage return and a line feed |
+| The byte after the height, in `P4` | One whitespace byte of the header. The height ends at such a byte, at a `#` or at the end of the file, so a `#` or the end of the file there is `io`. |
+| Whitespace in `P1` pixel data | The four bytes of the header and two more: a vertical tab, `0x0B`, and a form feed, `0x0C`. The pixel data has no tokens, so those two can do no harm there. |
+| A comment in `P1` pixel data | From a `#` to the next carriage return or line feed, or to the end of the file |
+| A pixel in `P1` | Each byte `0` or `1` is one pixel. Pixels need no whitespace between them. `1` is a lit pixel. |
+| Any other byte in `P1` pixel data | `io`, wherever it stands, also after 1024 pixels. The count of pixels is judged only when every byte has passed. |
+
 #### Numbers in a PBM header
 
 A PBM header is three tokens: the magic, the width and the height. In the header, whitespace is a space, a tab, a carriage return or a line feed, and a `#` starts a comment that runs to the next carriage return or line feed. A token is the bytes up to the next whitespace byte or `#`.
@@ -640,6 +655,10 @@ These vectors in `tests/vectors/rimg/` check the rule. Each vector is a seal of 
 5. Vector `seal_err_icon_num_vt`: width `32` followed by the byte `0x0B`, then a space, height `32`. Expect `io`.
 6. Vector `seal_err_icon_num_height`: width `32`, height `+32`. Expect `io`. It shows that the rule holds for both tokens.
 7. Vector `seal_holo_icon_num_zeros`: width `032`, height `000000032`, which has nine digits. Expect `ok`, with the output of the same seal with `32` and `32`.
+
+Vectors 1 to 5 are the five rows of the table before them. Vector 6 repeats the first row for the height, and vector 7 is a form that both tools always read. So the table has five rows and the list has seven vectors.
+
+A third reader exists: RobCo-Studio decodes the icon of a project itself before it seals. It must follow this section like the two tools. State: it reads a width or a height with the number parser of its language. A leading `+` and a number of ten digits with leading zeros pass.
 
 ### Seal steps
 

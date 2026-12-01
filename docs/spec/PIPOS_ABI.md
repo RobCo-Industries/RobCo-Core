@@ -20,7 +20,7 @@ Rows marked "draft" in a status column may change in a minor version. Rows marke
 
 ## Entry state
 
-Pip-OS loads the image as described in [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md) and enters it at `load_addr`.
+Pip-OS loads the image as described in [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md) and enters it at `load_addr`. This is a launch. The launch column of [State at entry](./BOOT_PROTOCOL.md#state-at-entry) holds the same values beside those of a firmware entry and of a handoff, with the MMU, the caches and the devices.
 
 | Item | ROM | Program |
 |---|---|---|
@@ -1485,11 +1485,11 @@ The target promises one thing: the code calls nothing newer than the target. On 
 
 | Rule | Detail |
 |---|---|
-| The variable | `ABI := MAJOR.MINOR`, decimal, with the limits of `target.abi` in [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#target), such as `ABI := 2.0` |
+| The variable | `ABI := MAJOR.MINOR`, decimal, with the limits of `target.abi` in [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#target), such as `ABI := 2.0`. No part has a leading zero, so the Makefile and the manifest spell one ABI the same way. |
 | What it does | `pipos-app.mk` passes `-DPIPOS_ABI_TARGET=<abi>` to the compile of `crt0.S` and to the compile of every file of `SRCS`. `<abi>` is `0x` and 8 lower case hex digits, `(MAJOR << 16) \| MINOR`, such as `0x00020000`. |
 | The library | `libpip.a` is never compiled with the define. It holds the wrapper of every call of the headers' ABI, and it is the same archive for every project and every target. |
 | Not set | No define is passed. The headers use their own ABI, and the program has the same bytes as before this variable existed. |
-| A bad value | Make stops before it compiles anything, with a message that names `ABI`: a value that is not `MAJOR.MINOR`, a part above 65535, or a major other than 2. `pipos-app.mk` in Pip-OS takes major 2 alone. Up to ABI 1.6 the one major it took was 1. |
+| A bad value | Make stops before it compiles anything, with a message that names `ABI`: a value that is not `MAJOR.MINOR`, a part with a leading zero, a part above 65535, or a major other than 2. `pipos-app.mk` in Pip-OS takes major 2 alone. Up to ABI 1.6 the one major it took was 1. |
 | Larger than the headers' ABI | The compile error of the table above |
 | A change of the value | Rebuilds the startup code and every source, as a change of `NAME` or of a flag does |
 

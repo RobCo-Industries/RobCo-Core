@@ -2,7 +2,7 @@
 
 RobCo Studio is a desktop tool for the suite: a `robco` command and a window. It builds holotapes and apps for the suite's operating systems, runs them in QEMU and writes cards. A Studio project is a folder with a manifest, `robco.toml`, and a lock file, `robco.lock`. This spec fixes both files.
 
-State today: neither the tool nor any project file exists. No code reads or writes these files yet. Pip-OS projects build with `pipos-app.mk`, as [PIPOS_ABI.md](./PIPOS_ABI.md#sdk) describes, and keep doing so. [SDK_PACKAGE.md](./SDK_PACKAGE.md) fixes the packages a project builds against.
+State today: RobCo-Studio reads `robco.toml` and reads and writes `robco.lock` in `robco build`. `robco update` is not built yet. Two kinds of project exist: the `holotape-c` template of RobCo-Reel, and Culvert in Deitrix, which also builds with a Makefile. Pip-OS projects build with `pipos-app.mk`, as [PIPOS_ABI.md](./PIPOS_ABI.md#sdk) describes, and keep doing so. [SDK_PACKAGE.md](./SDK_PACKAGE.md) fixes the packages a project builds against.
 
 ## A project folder
 
@@ -64,15 +64,54 @@ backend = "robco"
 sources = ["src/*.c"]
 ```
 
-Every path in the manifest follows these rules:
+Every path in the manifest follows these rules. Rules 1 to 4 are about the text and need no file system. Rules 5 to 7 look at the project folder.
 
-- It is relative to the project root.
-- It uses `/` as the separator on every system.
-- It has no empty component, no `.` and no `..` component.
-- It does not start with `/` or a drive letter.
-- It names a file inside the project root. A symbolic link that leads outside the root is refused.
+| Rule | Detail | A path that breaks it |
+|---|---|---|
+| 1. Relative | It is relative to the project root. It does not start with `/` or a drive letter. | `manifest: path` |
+| 2. Separator | It uses `/` on every system. It holds no `\`. | `manifest: path` |
+| 3. Components | It has no empty component, no `.` and no `..` component | `manifest: path` |
+| 4. Plain names | Every component is a [plain name](./SDK_PACKAGE.md#plain-names): only `A` to `Z`, `a` to `z`, `0` to `9`, `.`, `_`, `-` and `+`, no dot at the end, and no device name such as `CON`, `NUL` or `aux.c`, compared without case. So a path holds no space and nothing outside ASCII. In a source pattern, a `*` in the last component is the wildcard, and the table below says how this rule reads it. | `manifest: path` |
+| 5. Inside the root | It names a file inside the project root. A symbolic link that stays inside the root is followed. One that leads outside, and a link loop, are refused. | `manifest: path` |
+| 6. Spelling | Every component spells its file or folder as the folder above it holds it, byte for byte, by [Names in a project](./SDK_PACKAGE.md#names-in-a-project). A name that differs only in case names nothing, also on a file system that would open the file anyway. | The error of a missing file: `manifest: icon` for the icon, `manifest: sources` for a source |
+| 7. A regular file | It names a regular file, or a link to one | `manifest: icon`, `manifest: sources` |
 
-A path that breaks a rule fails with `manifest: path` and the key.
+A path that breaks a rule fails with the code of its row and names the key.
+
+Rule 4 and the wildcard. A reader checks the last component of a pattern with `_` in the place of each `*`, and every other component as it stands. `_` is one of the 66 characters and stands in no device name. So a pattern is refused exactly when no file it matches could have a plain name:
+
+| Pattern | Read as | Result |
+|---|---|---|
+| `src/*.c` | `_.c` | Fine |
+| `con*.c` | `con_.c` | Fine. It matches `console.c`. A file `con.c` that it also matches fails as a match, by the next paragraph. |
+| `*ux.c` | `_ux.c` | Fine. It matches `flux.c`. |
+| `aux.*` | `aux._` | `manifest: path`. Every file it matches has the device name `aux` as its stem. |
+| `*.` | `_.` | `manifest: path`. Every file it matches ends with a dot. |
+| `my *.c` | `my _.c` | `manifest: path`, for the space |
+| `s*/main.c` | | `manifest: path`. A `*` stands in the last component only. |
+
+A tool that builds holds this rule. So does every reader of the manifest of a template, by [What the files of a template must hold](./SDK_PACKAGE.md#what-the-files-of-a-template-must-hold): a tool that installs, `robco new` and the checker.
+
+The rules bind what a pattern matches as well as what the manifest writes. A file that a `*` matched becomes a source path like a written one: it is compiled, it names an object under `build/`, and it is an argument of the compiler. So each matched file passes rules 2 to 5 and 7. A matched file whose name breaks one, such as `my file.c`, `café.c` or a name with a `:`, fails the build with `manifest: sources` and names the pattern and the file. The code is `sources` and not `path` because the manifest's own text is fine: a file of the folder is at fault, as with a match that is no `.c` file. A build never skips such a file in silence.
+
+How a tool matches, and in which order it looks at a matched entry. The kind comes first and the name after: an expansion keeps only regular files, so the name rules bind the regular files that remain and nothing else.
+
+| Step | Rule |
+|---|---|
+| 1. Match | A pattern holds only ASCII. The tool compares its characters other than `*` with the name of each entry of the folder, unit by unit: bytes on Linux and macOS, 16-bit units on Windows. A `*` takes any run of units. So the tool can match every name, also one that is not valid Unicode text. |
+| 2. A matched entry that is a link | The tool follows it, by rule 5. A link that leads outside the root, and a link loop, fail with `manifest: path`, whatever the link leads to and whatever its name. A link to nothing is passed over. A link that stays inside the root counts as what it leads to. Rule 5 needs the path as text. So a link whose name is not valid Unicode text is followed without that check and counts as what it leads to: step 3 passes it over, or step 4 fails it. A loop under such a name is `io: read`. |
+| 3. A matched entry that is no regular file | A pattern with `*` passes it over, whatever its name: a folder named `x.c`, a folder whose name is not valid Unicode text, a folder with a device name. A pattern without `*` names one entry, so it fails with `manifest: sources`. |
+| 4. A matched regular file whose name is not valid Unicode text | `manifest: sources`, with the pattern and the name as far as it can be shown. Such a name is no plain name. |
+| 5. Any other matched regular file | Its name is a plain name, by rule 4, or the build fails with `manifest: sources`. Then it ends in `.c`, or the build fails with `manifest: sources`. |
+| 6. The source list | The case rule below compares the regular files that steps 4 and 5 kept, and no entry that step 3 passed over |
+
+Invalid text is bytes that are not UTF-8 on Linux and macOS, and an unpaired surrogate on Windows, as for [the project folder](./STUDIO_CLI.md#the-project-folder). An entry that no pattern matches never fails a build, whatever its name.
+
+Rule 4 holds on every system, also where the running system would take the name. The reason is the one of rule 6: a manifest that builds on one system then builds on every system, and gives the same tape there. A project with a file `aux.c` cannot be checked out on Windows at all, so the tool says so on Linux and macOS too. A name outside ASCII can change its bytes when a project moves, which would change the order of the sources and so the tape. [Names in a project](./SDK_PACKAGE.md#names-in-a-project) has the reasons, and says which files of a project the rules leave alone.
+
+No two paths of the source list may differ only in case, in any component, by [Names that differ only in case](./SDK_PACKAGE.md#names-that-differ-only-in-case). The folders above a source count like the file names: `src/Draw.c` with `src/draw.c`, and `Src/a.c` with `src/b.c`, fail with `manifest: sources`. Only a file system that keeps case apart can hold either pair. A tool that builds makes this check on the whole source list, after every pattern is expanded.
+
+State: RobCo-Studio holds rules 1, 2, 3, 5 and 7. It has no plain name rule, so it does not hold rule 4. It does not compare the case of the icon with its folder. A source pattern matches the names of a folder listing, byte for byte. Of the six steps of a match it holds 1, 2 and 3, and the `.c` check of step 5. It passes over a file whose name is not valid Unicode text, holds no name rule in step 5, and makes no case check of the source list.
 
 ### Format version
 
@@ -99,7 +138,7 @@ A key or a table that this spec does not define fails the build with `manifest: 
 | Key | Type | Required | Default | Limits | Meaning |
 |---|---|---|---|---|---|
 | `name` | string | Yes | | See [Name rules](#name-rules) | The file stem of the output and the `name` field of the `rimg` header |
-| `title` | string | No | Empty | ASCII, 0 to 64 bytes, no NUL | The META title |
+| `title` | string | No | Empty | 0 to 64 bytes, each from `0x20` to `0x7E`: printable ASCII, with no NUL and no other control character | The META title |
 | `version` | string | Yes | | `X.Y.Z`, decimal. X from 0 to 65535, Y and Z from 0 to 255. | The `image_version` field: `(X << 16) \| (Y << 8) \| Z` |
 | `kind` | string | Yes | | See [Kinds](#kinds) | What the project builds |
 | `subtype` | string | For `holotape` | | `game` or `utility` | The `ROBCO78` subtype: 0 or 1 |
@@ -114,9 +153,13 @@ A version string has no leading `+` or `-`, no spaces and no fourth part. Leadin
 | Key | Type | Required | Default | Limits | Meaning |
 |---|---|---|---|---|---|
 | `platform` | string | Yes | | `pipos` | The operating system the output runs on |
-| `abi` | string | Yes | | `MAJOR.MINOR`, decimal. MAJOR from 0 to 65535, MINOR from 0 to 65535. | The lowest ABI the project needs |
+| `abi` | string | Yes | | `MAJOR.MINOR`, decimal. MAJOR from 0 to 65535, MINOR from 0 to 65535, each with no leading zero. | The lowest ABI the project needs |
 
 For `pipos`, MAJOR must be the Pip-OS ABI major in [PIPOS_ABI.md](./PIPOS_ABI.md). That major is 2 from ABI 2.0, and it was 1 up to ABI 1.6. Another major fails with `manifest: abi`. The image tools of this repository take major 2. No `pipos` package of major 2 exists yet. The examples in this document, in [SDK_PACKAGE.md](./SDK_PACKAGE.md) and in [STUDIO_CLI.md](./STUDIO_CLI.md) still show targets and packages of major 1. They show the rules of these documents, which hold for every major, and they move with the first `pipos` package of major 2.
+
+`abi` has the form of the `abi` of a package in [sdk.json](./SDK_PACKAGE.md#sdkjson): `1.3`, never `1.03` or `01.3`. So one ABI has one spelling in the manifest, in a package, in the `ABI` of a Makefile and in the `abi` key of a `result` line, and a job can compare them as text. `project.version` is another matter: it allows leading zeros, as the `VERSION` of `pipos-app.mk` does.
+
+State: RobCo-Studio accepts a leading zero in `abi`: it drops the zeros before it reads a part. It takes major 1 only.
 
 `abi` does three things:
 
@@ -137,9 +180,9 @@ For `pipos`, MAJOR must be the Pip-OS ABI major in [PIPOS_ABI.md](./PIPOS_ABI.md
 manifest: unknown key: build.backend = "make"
 ```
 
-The code is `unknown key` and not a code of its own because a format 1 tool knows no other backend, as it knows no other key. The comparison is exact: `Robco` and `robco ` fail. A `backend` that is not a string fails with `manifest: type`.
+The code is `unknown key` and not a code of its own because a format 1 tool knows no other backend, as it knows no other key. The comparison is exact: `Robco` and `robco ` fail. A `backend` that is not a string fails with `manifest: type`. A bad `backend` is reported at its place in the file, among the unknown keys: when an unknown key stands above it, that key is the one reported.
 
-A pattern is a path whose last component may hold `*`, which matches any run of characters other than `/`, including none. No other wildcard exists. Every other component is literal. The tool expands each pattern and keeps only regular files. A pattern that matches nothing fails with `manifest: sources` and the pattern. Only files ending in `.c` compile. Any other match fails with `manifest: sources`. [Source order](#source-order) says in which order the files compile and link.
+A pattern is a path whose last component may hold `*`, which matches any run of characters other than `/`, including none. No other wildcard exists. Every other component is literal. The tool expands each pattern and keeps only regular files, and links to regular files. A pattern reaches one folder, the one its other components name, and never a subfolder. A pattern that matches nothing fails with `manifest: sources` and the pattern. Only files ending in `.c` compile. Any other match fails with `manifest: sources`. A matched file keeps the path rules of [Syntax](#syntax), and one that breaks them fails with `manifest: sources` too. A pattern without `*` that names a folder, or anything else that is no regular file, fails with `manifest: sources`. [Source order](#source-order) says in which order the files compile and link.
 
 `sources` holds 1 to 256 patterns. The limit counts the entries of the array as the manifest writes them, before a pattern is expanded and before a path that comes twice is dropped. Both ends fail with `manifest: sources`, and the detail gives the count:
 
@@ -168,9 +211,9 @@ Step 2 of [Build order](./SDK_PACKAGE.md#build-order) compiles the list in this 
 | `["main.c", "game.c", "logic.c", "draw.c"]` | Those four files, in that order |
 | `["src/main.c", "src/*.c"]` | `src/main.c`, then the other `.c` files of `src/`, sorted by path |
 
-So a project states its order by naming its files one by one, and gets the sorted order wherever it writes a pattern. The list never depends on the host system, on the order in which a file system lists a folder, or on a locale.
+So a project states its order by naming its files one by one, and gets the sorted order wherever it writes a pattern. The list never depends on the host system, on the order in which a file system lists a folder, or on a locale. Every path of the list is ASCII, by rule 4 of [Syntax](#syntax), so its bytes and the sorted order are the same on every system.
 
-A path without `*` must spell the file name as the folder holds it, byte for byte. A name that differs only in case fails with `manifest: sources`, also on a file system that would open the file anyway. A manifest that builds on one system then builds on every system.
+A path without `*` must spell the file name as the folder holds it, byte for byte, and so must every folder of any path, by rule 6 of [Syntax](#syntax). A name that differs only in case fails with `manifest: sources`, also on a file system that would open the file anyway. A manifest that builds on one system then builds on every system.
 
 The reason for this rule: the sealed tape of Culvert was measured equal across systems and build paths with the sources linked in the order of its Makefile, `main.c game.c logic.c draw.c`. [K2](https://github.com/RobCo-Industries/RobCo-Studio/blob/main/docs/spikes/K2.md) names the link order as a condition, and no other order was measured. A build that keeps the written order links what the Makefile links, so nothing new has to be measured. A rule that sorted every list would have changed Culvert's link order in one of the two builds.
 
@@ -213,8 +256,13 @@ These keys are named so no project uses them for something else. A format 1 tool
 
 - 1 to 8 characters long.
 - Made of `A` to `Z`, `0` to `9`, `_` and `-`.
+- Not a device name of [Portable names](./SDK_PACKAGE.md#portable-names): `CON`, `PRN`, `AUX`, `NUL`, `COM0` to `COM9` and `LPT0` to `LPT9`.
 
-This is the stem rule of [Files on the SD card](./IMAGE_FORMAT.md#files-on-the-sd-card), less `~`. The tool refuses `~` because FAT short names use it for generated names. Any other name fails with `manifest: name` and the reason. Lower case letters fail too. The tool does not change the case.
+So every project name is a [plain name](./SDK_PACKAGE.md#plain-names).
+
+This is the stem rule of [Files on the SD card](./IMAGE_FORMAT.md#files-on-the-sd-card), less `~` and less the device names. The tool refuses `~` because FAT short names use it for generated names. It refuses a device name because the name becomes a folder and the files `build/NAME.HTP` and `build/NAME.elf`: on Windows a file named `NUL.HTP` is the null device, so the build would report a tape and write none. Any other name fails with `manifest: name` and the reason. Lower case letters fail too. The tool does not change the case. `robco new` holds its `NAME` to the same rules, with `new: name`.
+
+State: RobCo-Studio checks the length and the characters of a name, in `robco build` and in `robco new`. It knows no device name, so a project named `NUL` passes.
 
 The header's 16-byte `name` field holds the name, NUL-padded.
 
@@ -275,7 +323,7 @@ flowchart LR
 
 ### What must be equal
 
-Only `build/NAME.HTP` must be byte-equal on every host system and in every project folder, for the same manifest, lock and sources. `build/NAME.elf` and the objects may differ. See [What must be equal](./SDK_PACKAGE.md#what-must-be-equal).
+Only `build/NAME.HTP` must be byte-equal on every host system and in every project folder, for the same manifest, lock and sources. `build/NAME.elf` and the objects may differ. See [What must be equal](./SDK_PACKAGE.md#what-must-be-equal). The environment of the compiler is closed for the same reason, by [The environment of a program the tool starts](./STUDIO_CLI.md#the-environment-of-a-program-the-tool-starts).
 
 ## Errors
 
@@ -299,14 +347,14 @@ A tool reports the first error it finds as `manifest: <code>: <detail>` and buil
 | `missing` | A required key is absent |
 | `name` | `project.name` breaks a name rule |
 | `version` | `project.version` is not `X.Y.Z` or out of range |
-| `title` | `project.title` is not ASCII, holds a NUL or is longer than 64 bytes |
+| `title` | `project.title` holds a byte outside `0x20` to `0x7E`, or is longer than 64 bytes |
 | `kind` | `project.kind` is unknown or not built by this tool |
 | `subtype` | `project.subtype` is missing for a holotape or not `game` or `utility` |
 | `platform` | `target.platform` is not `pipos` |
-| `abi` | `target.abi` is not `MAJOR.MINOR`, out of range, or the wrong major |
-| `path` | A path breaks a path rule |
-| `icon` | The icon file is missing or breaks the icon rules |
-| `sources` | `build.sources` is empty or holds more than 256 patterns, a pattern matches nothing or matches a file that is not `.c`, or a path spells a file name in another case |
+| `abi` | `target.abi` is not `MAJOR.MINOR`, has a leading zero, is out of range, or has the wrong major |
+| `path` | A path that the manifest writes breaks one of rules 1 to 5 of [Syntax](#syntax) |
+| `icon` | The icon file is missing, is spelled in another case, is no regular file, or breaks the icon rules |
+| `sources` | `build.sources` is empty or holds more than 256 patterns, a pattern matches nothing, matches a file that is not `.c` or matches a file whose name breaks a path rule, a path names something that is no regular file, a path spells a name in another case, or two sources differ only in case |
 
 ## robco.lock
 
@@ -321,7 +369,7 @@ A tool reports the first error it finds as `manifest: <code>: <detail>` and buil
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `format` | integer | Yes | `1` |
-| `index` | string | Yes | The index the packages came from, as the tool was given it: a URL or a local path. For the record only. |
+| `index` | string | Yes | The index the packages came from, as the tool was given it: a URL or a local path. For the record only. Any string passes, since no tool acts on it. |
 | `[[package]]` | array of tables | No | One entry per package. A package the project needs and the lock lacks makes the lock [stale](#a-stale-lock). |
 | `[[tool]]` | array of tables | No | One entry per tool: at most two, one named `gcc` and one named `qemu`. A lock without both is stale. |
 
@@ -338,7 +386,7 @@ Each `[[tool]]`:
 | Key | Type | Required | Meaning |
 |---|---|---|---|
 | `name` | string | Yes | `gcc` or `qemu`, and nothing else. No two entries have the same name. |
-| `version` | string | Yes | The version that the locked `pipos` package names for this tool, such as `15.2.1-1.1`. 1 to 64 bytes from `0x21` to `0x7E`, with no `"` and no `\`. See [Tools a package names](./SDK_PACKAGE.md#tools-a-package-names). |
+| `version` | string | Yes | The version that the locked `pipos` package names for this tool, such as `15.2.1-1.1`. It has the form of a tool version in [The index](./SDK_PACKAGE.md#the-index): a [plain name](./SDK_PACKAGE.md#plain-names). See [Tools a package names](./SDK_PACKAGE.md#tools-a-package-names). |
 | `[tool.archives]` | table | Yes | One key per host, such as `linux-x64`, and at least one. Each key is a host name in the form of [The index](./SDK_PACKAGE.md#the-index). Each value is the SHA-256 of that host's archive, 64 lower case hex digits. |
 
 The lock lists the archives of every host the index offers, not only the host that wrote it, and that includes a host name this version of the tool does not know. A lock written on macOS then works unchanged on Windows and Linux.
@@ -353,7 +401,7 @@ A lock names no tool but `gcc` and `qemu`. Format 1 knows no other tool, and no 
 | The file exists, and the host refuses to open or to read it | `io: read`, with the path. Exit code 9. The code is not a `lock:` code, since the tool has read nothing of the lock. |
 | The bytes are not UTF-8 or not TOML 1.1 | `lock: syntax`, with the line |
 | `format` is missing, is not a positive integer, or is larger than the tool knows | `lock: format`. For a larger one the message asks for a newer tool. |
-| A key or a table that this spec does not define, at the top, in an entry or under one | `lock: unknown key`, with its dotted name, such as `tool.arch` |
+| A key or a table that this spec does not define, at the top, in an entry or under one | `lock: unknown key`, with its dotted name, such as `tool.arch`. When there are several, the first in the order of the file is reported. |
 | A required key is missing, a key has the wrong TOML type, a value breaks the form its table gives, two entries have the same `name`, a `[[tool]]` has a name other than `gcc` and `qemu`, or `[tool.archives]` is empty | `lock: entry`, with the key and for a bad value the value, such as `package.sha256` or `tool.name = "gdb"`. The message ends with `run robco update`. |
 | The lock is stale | `lock: stale`, by [A stale lock](#a-stale-lock) |
 
@@ -466,7 +514,7 @@ backend = "robco"
 sources = ["src/*.c"]
 ```
 
-Culvert, a project that also builds with a Makefile. Its folder, `holotapes/culvert` in Deitrix, holds `Makefile`, `robco.toml`, `icon.pbm`, four `.c` files and their headers. The Makefile says `SRCS := main.c game.c logic.c draw.c` today. It will also say `ABI := 1.4`, the ABI its tape carries today. By [A project that also builds with a Makefile](#a-project-that-also-builds-with-a-makefile), the manifest holds:
+Culvert, a project that also builds with a Makefile. Its folder, `holotapes/culvert` in Deitrix, holds `Makefile`, `robco.toml`, `icon.pbm`, four `.c` files and their headers. The Makefile says `SRCS := main.c game.c logic.c draw.c` and `ABI := 1.4`, the ABI its tape carries. By [A project that also builds with a Makefile](#a-project-that-also-builds-with-a-makefile), the manifest holds:
 
 ```toml
 format = 1

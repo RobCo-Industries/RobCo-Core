@@ -45,8 +45,8 @@ CHAINS = {
         ("UOS trusts the boot info", "uos", "handoff", {"trusted": "1"}),
         ("UOS shows the login screen", "uos", "ready", {"screen": "login"}),
     ],
-    # BOOT_PROTOCOL.md lists `ready` for the stage `deitrix`, but Deitrix
-    # prints "deitrix: ready" through the log call. Either line counts.
+    # Deitrix prints "deitrix: ready" through the log call and no marker.
+    # The pattern also takes the marker form, for a ROM that prints one later.
     "pipboy": [
         ("Pip-OS starts", "pipos", "boot", {}),
         ("Pip-OS loads the ROM", "pipos", "load", {}),

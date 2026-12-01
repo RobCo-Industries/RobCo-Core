@@ -27,13 +27,15 @@ The harness is Python with pytest and Pillow in a venv. `tests/harness/` holds t
 
 `tests/conftest.py` adds the `--board` option and the shared fixtures. `tests/fwstub/` holds the firmware stub.
 
+`parse_markers()` in `boot.py` reads markers in the format of [Serial markers](./BOOT_PROTOCOL.md#serial-markers). It keeps every complete line that holds a marker, in order, whatever its stage. It is looser than the format in two ways: it finds a marker that does not start its line, and it accepts upper case letters in a key. It applies none of the rules of [Whose line a marker is](./BOOT_PROTOCOL.md#whose-line-a-marker-is). A test that needs the order of the lines around a handoff or a launch takes it from that section, and takes the stage that prints an event from [Events](./BOOT_PROTOCOL.md#events).
+
 ## Booting images in QEMU
 
 ### Why not plain -kernel
 
 A raw image passed with `-kernel` loads at `0x10000`, not `0x8000` (fact V1). Our images link at `0x8000` and do not relocate. A raw `-kernel` run would crash.
 
-An ELF passed with `-kernel` loads at its link address (V2). On `raspi2b` it starts all four cores at the entry point. Real firmware parks the secondaries and enters in HYP. So an ELF run does not match hardware either.
+An ELF passed with `-kernel` loads at its link address (V2). On `raspi2b` it starts all four cores at the entry point. A firmware entry on that board keeps the secondaries out of the image and is in HYP mode, by [State at entry](./BOOT_PROTOCOL.md#state-at-entry). So an ELF run does not match hardware either.
 
 ### Firmware stub plus loader
 
@@ -49,7 +51,7 @@ qemu-system-arm -M raspi2b -display none -monitor none -no-user-config \
   -device loader,addr=0x7f00,data=<word>,data-len=4 ...
 ```
 
-`fwstub.bin` mimics the firmware handoff. It is loaded raw at `0x0`, where AArch32 cores start when QEMU has no kernel. All cores run it.
+`fwstub.bin` makes the firmware entry in place of the firmware. It is loaded raw at `0x0`, where AArch32 cores start when QEMU has no kernel. All cores run it. [State at entry](./BOOT_PROTOCOL.md#state-at-entry) has one column for the stub and one for the firmware of a board, and says where the two differ.
 
 - It parks secondary cores in a `wfi` loop. It reads MPIDR only when the MIDR part is not `0xB76`.
 - It reads a parameter block at `0x7F00`: the magic `RCFW`, the machine id, the RAM size and flags. The harness writes these four words with `-device loader`. Without the magic it uses `0xC42` and 256 MiB.
@@ -130,7 +132,7 @@ A board entry:
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `qemu` | string | Yes | The QEMU program: `qemu-system-arm` or `qemu-system-aarch64` |
-| `machine` | string | Yes | The `-M` value |
+| `machine` | string | Yes | The `-M` value. It equals the key of the entry. |
 | `default_mode` | string | Yes | The mode `boot()` uses with `mode="auto"` |
 | `modes` | object | Yes | `svc`, and `hyp` where the board has it. Each holds the arguments of that mode. |
 
@@ -157,18 +159,30 @@ A tool builds the command line in this order, which is the harness's order:
 
 The mode arguments do what [Firmware stub plus loader](#firmware-stub-plus-loader) and [raspi3b](#raspi3b) describe. They load the stub at `0x0`, the image at `0x8000` and the four parameter words at `0x7F00`. The flags word is 1 only for `hyp` on `raspi2b`. On `raspi3b` it stays 0 in both modes, because the shim already enters HYP or SVC. There the mode arguments also load the seven shim words at `0x80000` and start all four cores there, CPU 0 first. The shim's third word differs between the two modes.
 
-A tool ignores a field it does not know. A board or a mode the file does not list cannot boot, and the tool says so. A reader also follows these rules:
+A tool ignores a key it does not know in the top object and in a board entry, and nowhere else. A board, a mode, a program and an argument are closed: [What a tool accepts in boot.json](#what-a-tool-accepts-in-bootjson) gives the form of each, and a reader refuses a file that leaves one. A board or a mode the file does not list cannot boot, and the tool says so. A reader also follows these rules:
 
 - `format`: a reader accepts exactly `1` and fails on any other value, lower or higher.
 - A `default_mode` that names a mode the board does not list makes the file invalid. A reader fails when it reads the file.
 - Only `{stub}`, `{image}` and `{sd}` exist. A string with any other placeholder makes the file invalid, and a reader fails when it reads the file.
-- A string that uses `{sd}` when the tool was given no SD image fails the boot. The reader never passes a placeholder through as text.
+- `{sd}` stands only in `sd`, and a reader adds `sd` only when it has an SD image. A reader never passes a placeholder through as text.
 
-The writer checks the first three rules on what it writes, and puts `{sd}` only in `sd`.
+What counts as another placeholder, in a string of an argument list:
+
+| Text in a string | Result |
+|---|---|
+| A `{` that starts `{stub}`, `{image}` or `{sd}` | A placeholder. A reader goes on after its `}`. |
+| Any other `{`: `{x}`, `{STUB}`, `{ sd}`, `{{`, or a `{` with no `}` after it | The file is invalid |
+| A `}` that closes no placeholder | Plain text |
+
+So a reader needs no rule for an escape: format 1 has no way to write a `{` as text, and no argument of a boot needs one.
+
+The writer checks the first three rules on what it writes, and puts `{sd}` only in `sd`. The closed forms hold the place of each placeholder for the writer, the checker and a tool alike: a reader refuses a `{sd}` outside `sd`, since no form of `common` or of a mode holds one.
+
+The `boot.json` of a package also follows [JSON forms](./SDK_PACKAGE.md#json-forms): an integer is written with digits only, and the checker refuses a key that comes twice in one object.
 
 A reader also follows these two rules about where a placeholder may stand:
 
-- Any argument list may hold a placeholder: `common`, `sd` and the list of each mode. A reader fills every string of all of them, the same way.
+- Each placeholder stands only where its form has it: `{stub}` and `{image}` in the list of a mode, each in its own loader, and `{sd}` in `sd`. `common` holds none. A reader fills a placeholder nowhere else.
 - A board's `machine` and `qemu` are names, not arguments. A reader fills nothing in them. A `{` in either makes the file invalid, and a reader fails when it reads the file.
 
 The example, for every board the harness knows:
@@ -280,6 +294,112 @@ The example, for every board the harness knows:
   }
 }
 ```
+
+#### What a tool accepts in boot.json
+
+`boot.json` crosses a boundary. A package comes from an index, and the strings of the file become the program and the arguments of a QEMU that runs on the person's machine. With open strings, a package hands QEMU any option. A `common` of `-drive` and `if=sd,format=raw,file=/home/someone/notes.txt` gives the guest a host file to write. A `machine` of `raspi0,usb=on` adds a machine option. A `qemu` with a folder in it starts another program. A list of refused options would always miss one. So every value has a closed form, and a reader refuses anything else.
+
+The names:
+
+| Value | Closed set |
+|---|---|
+| A key of `boards` | `raspi0`, `raspi1ap`, `raspi2b`, `raspi3b`. A file need not list all four. |
+| `machine` | The key of its board entry, byte for byte |
+| `qemu` | `qemu-system-arm`, `qemu-system-aarch64`. The bare name: no folder, no separator and no `.exe`. |
+| A key of `modes` | `svc`, `hyp`. Every board entry holds `svc`. |
+| A board with `hyp` | `raspi2b`, `raspi3b`. On any other board a `hyp` key is refused. |
+| `default_mode` | `svc`, `hyp`. It is a key of the entry's `modes`. |
+
+The arguments. A reader goes through an argument list from its first string to its last. Each string it meets must be an option of that list in the table below. An option with a value takes the next string, and that string must match the value as a whole. Every letter is ASCII and lower case.
+
+| List | Option | Value |
+|---|---|---|
+| `common` | `-display` | `none` |
+| `common` | `-monitor` | `none` |
+| `common` | `-no-user-config` | No value |
+| `sd` | `-drive` | `if=sd,format=raw,file={sd}` |
+| A mode | `-device` | `loader,file={stub},addr=0x0,force-raw=on` |
+| A mode | `-device` | `loader,file={image},addr=0x8000,force-raw=on` |
+| A mode | `-device` | `loader,addr=0x<address>,data=0x<word>,data-len=4` |
+| A mode | `-device` | `loader,addr=0x80000,cpu-num=<core>` |
+
+The parts of a value:
+
+| Part | Form |
+|---|---|
+| `<address>` | 1 to 8 hex digits, each from `0` to `9` or `a` to `f`. The last one is `0`, `4`, `8` or `c`. |
+| `<word>` | Exactly 8 hex digits, each from `0` to `9` or `a` to `f` |
+| `<core>` | One digit from `0` to `3` |
+
+Each placeholder has one place: `{stub}` in the loader at `0x0`, `{image}` in the loader at `0x8000` and `{sd}` in the drive of `sd`. No other string holds one.
+
+These are refused, one example for each kind of break:
+
+| In the file | Why |
+|---|---|
+| `-kernel` in a mode | The list has no such option |
+| `-display`, then `gtk` | The value leaves its form |
+| `-monitor` as the last string of `common` | The option has no value after it |
+| `-drive`, then `if=sd,format=raw,file=/somewhere/else.img` | The form has `{sd}` there and nothing else |
+| `-device`, then `loader,file={stub},addr=0x8000,force-raw=on` | `{stub}` stands only in the loader at `0x0` |
+| `-device`, then `loader,addr=0x7f02,data=0x00000000,data-len=4` | The address is no multiple of 4 |
+| `-device`, then `loader,addr=0x7F00,data=0x00000000,data-len=4` | An upper case digit |
+| `-device`, then `loader,addr=0x80000,cpu-num=4` | The cores are 0 to 3 |
+| A `qemu` of `/opt/tools/qemu-system-arm` | A program is a bare name |
+| A `machine` of `raspi2b` in the entry `raspi0` | `machine` is the key of its entry |
+| A board `virt` | It is none of the four |
+
+What the forms fix:
+
+| What | Fixed to |
+|---|---|
+| The program | One of two names. The tool finds it where it keeps its own QEMU, never by a path of the file. |
+| The machine | One of four names, with no option after it |
+| The display and the monitor | `none` for both |
+| The card | One raw SD image, the file of `{sd}` |
+| The stub | The file of `{stub}`, as raw bytes at `0x0` |
+| The image | The file of `{image}`, as raw bytes at `0x8000` |
+| A data word | 4 bytes at an address of the guest |
+| The start of a core | `0x80000`, for a core from 0 to 3 |
+| A host path | None in the file. A path reaches QEMU only through `{stub}`, `{image}` and `{sd}`, and the tool chooses all three. |
+
+The forms are wider than the one file the writer makes. A file in the forms may still hold what this table lists, and none of it reaches the host:
+
+| Still allowed | What it does | Why the host is safe |
+|---|---|---|
+| A data word of any value at any `<address>`: every multiple of 4 below 4 GiB. Any number of words. | Puts 4 bytes into the guest's memory before its first instruction | It changes guest memory only. An address of the guest names no file, no device and no memory of the host. The package also ships the kernel that runs in the guest, so a word gives a package nothing that its kernel lacks. |
+| A core from 0 to 3 started at `0x80000`, on any board and in any mode | Sets where that core of the guest starts | It changes the guest only. Where the board lacks the core, QEMU refuses the argument or the guest does not boot. |
+| Either program for any board, and either listed mode as `default_mode` | Starts the machine with the other emulator, or in the other mode | Both programs are the tool's own QEMU. A program without that machine does not start it. |
+| An argument that is left out, comes twice or comes in another order. An empty list. | The guest boots another way, or not at all | QEMU gets fewer or repeated arguments of the same forms, and no new one |
+
+So the forms close the command line, and they do no more:
+
+- A file in the forms need not boot. `tests/tools/test_boot_json.py` holds the file the writer makes to `boot_args()`, value by value. A tool that is given a file which does not boot reports a failed run.
+- The forms do not contain the guest. A guest stays inside QEMU as far as QEMU keeps it there.
+
+Who must hold the forms:
+
+| Party | When | A file outside the forms |
+|---|---|---|
+| The writer, `tests/harness/bootjson.py` | When it writes the file | The writer must write none |
+| The checker, `tools/sdk_check.py` | On a package archive, before anyone publishes it | Refused. The checker also refuses a key it does not know, in every object. |
+| A tool that installs a `pipos` package | Before the package enters the cache | Refused with `package: manifest`. The package never enters the cache. See [Layout of pipos](./SDK_PACKAGE.md#layout-of-pipos). |
+| A tool that starts QEMU | Each time, after it reads the file and before it builds the command line. The cache is a folder that a person can change. | Refused with `package: manifest`. No QEMU starts. See [Starting QEMU](./STUDIO_CLI.md#starting-qemu). |
+
+A key that a reader does not know:
+
+| Object | The checker | A tool |
+|---|---|---|
+| The top object | Refused | Ignored. Nothing of it reaches the command line. |
+| A board entry | Refused | Ignored, in the same way |
+| `boards` | Refused | Refused: a key of `boards` is a board |
+| `modes` | Refused | Refused: a key of `modes` is a mode |
+
+So a later file of format 1 may add a key to the top object or to a board entry, and an older tool still reads it. It may add no board, no mode, no program and no argument. A tool that passed an unknown argument on would hand QEMU text it cannot judge, and a tool that dropped one would boot another machine than the file describes.
+
+A change to a table of this section is a change to this spec, and it needs a higher `format`. A reader refuses a `format` it does not know, by the rules above. A package with such a file names the higher value under `boot` in `formats` of its `sdk.json`. A tool that does not know that value passes the package over when it resolves, by rule 4 of [Version and ABI rules](./SDK_PACKAGE.md#version-and-abi-rules).
+
+State today: the checker holds every table of this section, as `BOOT_TABLE` and `BOOT_ARGS` of `tools/sdk_check.py`. The writer makes no check of the forms of its own: `boot_args()` produces them. `tests/tools/test_sdk_check.py` holds the tables of this section to the checker's, and holds every argument the writer makes, for every board and mode, to a row of the argument table. RobCo-Studio has a reader of the file by the reader rules above, and no command calls it yet. It does not hold the closed forms yet.
 
 ### Guest state on timeout
 
@@ -547,7 +667,7 @@ When the test step fails, the step "Rerun failed tests" runs `pytest --lf` once 
 
 `tools/nightly/pack_card.py` refuses a card that holds `bootcode.bin`, `start.elf` or `fixup.dat`, the names in the `FILES` line of `tools/fetch_firmware.sh`. It reads the FAT directory entries of every partition itself, so a hidden or system file, a long or short name in any case and a file at any folder depth all count. It fails closed: a folder with starting cluster 0, a cluster out of range, a chain shorter or longer than its file, a size past the partition, a long name with no short entry, a volume label bit outside the root label, an invalid short name, a FAT32 root cluster of 0 and FAT copies that differ all fail the job. It skips only what a healthy card holds: deleted entries, the volume label in the root and the `.` and `..` entries. Then it writes the card, `SHA256SUMS` and `VERSIONS.txt`, the version table.
 
-Nothing is kept that was not booted. `tools/nightly/boot_card.py` checks the packed card against `SHA256SUMS`, copies it and boots the first-stage image with the copy as the SD card, `snapshot=on`, through the harness in `tests/harness`. It passes when the markers show every step in order and no stage prints `error`, `panic`, `exception`, `shell`, `halt` or `rom_kill`. The terminal steps are the BIOS `boot`, `load` of `/ROBCO/MFBOOT.SYS` and `jump`, the agent's `boot`, `handoff trusted=1`, `load` and `jump`, and UOS's `boot`, `handoff trusted=1` and `ready screen=login`. The Pip-Boy steps are Pip-OS's `boot`, `load` and `jump`, then the ROM's `deitrix: ready` line. BOOT_PROTOCOL.md names a `deitrix` `ready` marker, which Deitrix does not print yet, so either form counts. Last, it checks that neither the card nor the copy changed. The `uos-chain` tests boot the packed card from `ROBCO_CHAIN_CARD`. The `pins` cards are kept 14 days, the `core-head` cards 3 days, the stage images 3 days, the failure folders 7 days. A failure folder holds the JUnit file and the temp folders of the failed tests.
+Nothing is kept that was not booted. `tools/nightly/boot_card.py` checks the packed card against `SHA256SUMS`, copies it and boots the first-stage image with the copy as the SD card, `snapshot=on`, through the harness in `tests/harness`. It passes when the markers show every step in order and no stage prints `error`, `panic`, `exception`, `shell`, `halt` or `rom_kill`. The terminal steps are the BIOS `boot`, `load` of `/ROBCO/MFBOOT.SYS` and `jump`, the agent's `boot`, `handoff trusted=1`, `load` and `jump`, and UOS's `boot`, `handoff trusted=1` and `ready screen=login`. The Pip-Boy steps are Pip-OS's `boot`, `load` and `jump`, then the ROM's `deitrix: ready` line. BOOT_PROTOCOL.md names that line as the ROM's ready signal. The check also takes a `ready` marker of the stage `deitrix`, which no ROM prints today. Last, it checks that neither the card nor the copy changed. The `uos-chain` tests boot the packed card from `ROBCO_CHAIN_CARD`. The `pins` cards are kept 14 days, the `core-head` cards 3 days, the stage images 3 days, the failure folders 7 days. A failure folder holds the JUnit file and the temp folders of the failed tests.
 
 A red night is a failed run. GitHub emails the person who last changed the `cron` line, and the badge in the README turns red. The red job names the repository to look at:
 
