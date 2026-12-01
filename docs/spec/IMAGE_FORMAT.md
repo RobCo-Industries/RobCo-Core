@@ -1,6 +1,6 @@
 # Image format: rimg
 
-Every loadable file in the suite uses one format, `rimg`. Stages, ROMs and holotapes all use it. A `rimg` file is a flat binary. The loader copies it to `load_addr` and jumps to byte 0. Stage images stay directly bootable by the firmware and by QEMU, because byte 0 is a branch.
+Every loadable file in the suite uses one format, `rimg`. Stages, ROMs and holotape items all use it. A `rimg` file is a flat binary. The loader copies it to `load_addr` and jumps to byte 0. Stage images stay directly bootable by the firmware and by QEMU, because byte 0 is a branch.
 
 ## File layout
 
@@ -11,9 +11,9 @@ Every loadable file in the suite uses one format, `rimg`. Stages, ROMs and holot
 | `0x60` | `0xC0` | META block. Present only if `flags` bit 0 is set. |
 | `0x60` or `0x120` | rest | Code and data |
 
-Code follows whatever is present. Stage images have no META block, so their code starts at `0x60`. ROMs and holotapes have one, so their code starts at `0x120`.
+Code follows whatever is present. Stage images have no META block, so their code starts at `0x60`. ROMs and program items have one, so their code starts at `0x120`.
 
-`start.S` emits the stub and header for stages. It refuses to build with `flags` bit 0 set. `crt0.S` from the Pip-OS SDK emits the stub, the header with `flags` bit 0 set, and a zeroed META block for ROMs and holotapes.
+`start.S` emits the stub and header for stages. It refuses to build with `flags` bit 0 set. `crt0.S` from the Pip-OS SDK emits the stub, the header with `flags` bit 0 set, and a zeroed META block for ROMs and program items.
 
 The branch stub is a branch to the image's entry point, padded with zeros to `0x20`. The encoding is not fixed. Only word 0 runs.
 
@@ -94,7 +94,7 @@ _Static_assert(sizeof(rimg_meta_t) == 192, "rimg_meta_t must be 192 bytes");
 |---|---|---|---|
 | `"BOOT\0\0\0\0"` | Boot stage or OS | Firmware, RETROS-BIOS, MFBootAgent | 2, the `robco_bootinfo_t` version |
 | `"ROM1\0\0\0\0"` | Pip-Boy ROM | Pip-OS | 2, the Pip-OS ABI major. See below. |
-| `"ROBCO78\0"` | Holotape | Pip-OS, UOS | 2, the Pip-OS ABI major. See below. |
+| `"ROBCO78\0"` | Holotape item | Pip-OS, UOS | 2, the Pip-OS ABI major. See below. |
 
 The rule for `ROM1` and `ROBCO78` is that the ABI major of an image is the major of the Pip-OS ABI in [PIPOS_ABI.md](./PIPOS_ABI.md). That document defines ABI 2.0, so the rule gives 2: `abi_version = 0x00020000`. `rimg_validate()` in `src/lib/rimg.c`, `rimg_seal()`, `rimg_pack()`, `tools/rimg.py` and the test vectors take major 2 for both magics, and they refuse an image whose header says major 1 with `abi`. A caller can still ask for major 1 with `abi_major` in `rimg_expect_t` or with `--abi-major 1`. The major was 1 up to ABI 1.6. Pip-OS, in its own repository, implements ABI 2.0 and loads images of major 2 only.
 
@@ -215,7 +215,7 @@ The boot partition is FAT32. Names are 8.3 and upper case. Each name is 1 to 8 c
 | `.SYS` | Stage or OS loaded by another stage |
 | `.BAK` | Fallback copy of a `.SYS` file |
 | `.ROM` | Pip-Boy ROM |
-| `.HTP` | Holotape |
+| `.HTP` | Holotape item |
 | `.REQ` | Request file, read once by the next boot |
 
 ## tools/rimg.py
@@ -371,7 +371,7 @@ State: `tools/rimg.py` and `src/lib/rimg_seal.c` both follow this section. `_pbm
 | `0000000032` | Read as 32, and the icon is accepted | `io` |
 | `32` with a vertical tab or a form feed before or after it | Read as 32, and the icon is accepted: `int()` drops those bytes | `io` |
 
-These vectors in `tests/vectors/rimg/` check the rule. Each vector is a seal of a holotape image with an icon in the `P1` form, whose header is `P1`, a line feed, the width, a space, the height and a line feed:
+These vectors in `tests/vectors/rimg/` check the rule. Each vector is a seal of a program item with an icon in the `P1` form, whose header is `P1`, a line feed, the width, a space, the height and a line feed:
 
 1. Vector `seal_err_icon_num_plus`: width `+32`, height `32`. Expect `io`.
 2. Vector `seal_err_icon_num_minus`: width `-32`, height `32`. Expect `io`.
