@@ -139,6 +139,13 @@ def test_ready_names_the_screen_of_uos():
         assert word in row, f"ready lacks {word}"
 
 
+def test_uos_prints_one_ready_per_boot():
+    """UOS prints `ready screen=login` or `ready screen=first`, never both."""
+    row = events_row("ready")
+    assert "second `ready`" not in row, "ready says UOS prints a second ready"
+    assert "one `ready`" in row, "ready does not say UOS prints one ready"
+
+
 def test_login_has_a_line_per_attempt_and_a_line_per_state():
     row = events_row("login")
     for word in ("`result`", "`ok`", "`bad`", "`state`"):
