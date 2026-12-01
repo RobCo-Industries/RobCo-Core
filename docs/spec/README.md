@@ -6,7 +6,7 @@ These files are the contracts for RobCo-Core and every repo built on it. Code fo
 |---|---|---|
 | [BOARD_SUPPORT.md](./BOARD_SUPPORT.md) | Boards, runtime detection, UART, `config.txt`, startup sequence | stable |
 | [MEMORY_MAP.md](./MEMORY_MAP.md) | Address ranges for both chains, lore vs real numbers | stable |
-| [IMAGE_FORMAT.md](./IMAGE_FORMAT.md) | The `rimg` format, validation order, SD card files, `tools/rimg.py`, sealing and packing rules with test vectors | stable |
+| [IMAGE_FORMAT.md](./IMAGE_FORMAT.md) | The `rimg` format, validation order, SD card files, `tools/rimg.py`, sealing and packing rules with test vectors, item kinds, data items and the label of a tape | stable |
 | [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md) | Stage loading, register handoff, entry API, boot info, `@RC` markers, failure handling | stable |
 | [PIPOS_ABI.md](./PIPOS_ABI.md) | Pip-OS entry state, syscalls, display, saves, sandbox, SDK | draft |
 | [TESTING.md](./TESTING.md) | Test layers, QEMU boot methods, `boot.json`, canary suite, SD images, CI, hardware checklists | stable |
@@ -82,6 +82,11 @@ Each table lists the parts of one document. "Implemented" means the code in this
 | The form of a number in a PBM header | Implemented in `tools/rimg.py` and in C, checked by seven vectors |
 | Seal and pack test vectors in `tests/vectors/rimg/`, checked against `tools/rimg.py` | Implemented |
 | `rimg_seal()` and `rimg_pack()` in C, checked against every vector by `tests/host/test_rimg_seal.c` | Implemented |
+| Item kinds 2 to 5, the data item layout and the data block, `rimg_data_t` | Specified |
+| Validation steps 3 and 4 for a data item | Specified |
+| The label of a tape and the rule for unknown kinds | Specified |
+| `tools/rimg.py data`, the kind lines of `info`, and `rimg_data()` in C | Specified |
+| Data item test vectors in `tests/vectors/rimg/` | Specified |
 
 ### BOOT_PROTOCOL.md
 
