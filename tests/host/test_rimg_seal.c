@@ -1,5 +1,5 @@
 /*
- * rimg_seal() and rimg_pack() against tests/vectors/rimg/vectors.ini,
+ * rimg_seal(), rimg_pack() and rimg_data() against tests/vectors/rimg/vectors.ini,
  * read with the library's INI parser. Every vector must give the bytes of
  * its output file, or fail with its code. Runs from the repository root.
  */
@@ -16,15 +16,16 @@
 typedef struct {
     char id[INI_MAX_SECTION + 1];
     unsigned have;      /* bit per key, see KEYS */
-    char val[16][TEXT_MAX];
+    char val[18][TEXT_MAX];
 } vector_t;
 
-static const char *const KEYS[16] = {
+static const char *const KEYS[18] = {
     "op", "input", "magic", "subtype", "load_addr", "mem_size", "entry", "name",
     "image_version", "abi_version", "title", "meta", "icon", "icon_format", "expect", "output",
+    "rate", "loop",
 };
 enum { K_OP, K_INPUT, K_MAGIC, K_SUBTYPE, K_LOAD, K_MEM, K_ENTRY, K_NAME, K_IVER, K_ABI,
-       K_TITLE, K_META, K_ICON, K_ICON_FMT, K_EXPECT, K_OUTPUT };
+       K_TITLE, K_META, K_ICON, K_ICON_FMT, K_EXPECT, K_OUTPUT, K_RATE, K_LOOP };
 
 static vector_t vecs[MAX_VECTORS];
 static int nvecs;
@@ -53,7 +54,7 @@ static int on_key(const char *section, const char *key, const char *value, unsig
 
     (void)section;
     (void)ctx;
-    for (k = 0; k < 16; k++) {
+    for (k = 0; k < 18; k++) {
         if (strcmp(key, KEYS[k]) == 0 && !(v->have & (1u << k))) {
             v->have |= 1u << k;
             snprintf(v->val[k], TEXT_MAX, "%s", value);
@@ -141,6 +142,7 @@ static int run_vector(const vector_t *v)
 {
     rimg_seal_opts_t s;
     rimg_pack_opts_t p;
+    rimg_data_opts_t d;
     size_t in_len, want_len = 0, out_len = 0;
     int ok = 1, rc;
 
@@ -179,6 +181,19 @@ static int run_vector(const vector_t *v)
         memcpy(out_buf, exact, in_len);
         free(exact);
         out_len = rc == RIMG_OK ? in_len : 0;
+    } else if (strcmp(v->val[K_OP], "data") == 0) {
+        memset(&d, 0, sizeof(d));
+        d.seal = s;
+        d.subtype = number(v->val[K_SUBTYPE]);
+        d.has_rate = HAS(K_RATE);
+        d.rate = HAS(K_RATE) ? number(v->val[K_RATE]) : 0;
+        d.loop = HAS(K_LOOP) && strcmp(v->val[K_LOOP], "yes") == 0;
+        out_len = 12345;
+        rc = rimg_data(in_buf, in_len, &d, out_buf, sizeof(out_buf), &out_len);
+        if (rc != RIMG_OK && out_len != 0) {
+            printf("  %s: out_len %zu after a failure\n", v->id, out_len);
+            return 0;
+        }
     } else {
         memset(&p, 0, sizeof(p));
         p.seal = s;
@@ -211,18 +226,19 @@ static int run_vector(const vector_t *v)
 
 TEST(every_vector)
 {
-    int i, passed = 0, seal = 0, pack = 0;
+    int i, passed = 0, seal = 0, pack = 0, data = 0;
 
     CHECK(read_vectors());
-    CHECK(nvecs >= 69);
+    CHECK(nvecs >= 98);
     for (i = 0; i < nvecs; i++) {
         passed += run_vector(&vecs[i]);
         seal += strcmp(vecs[i].val[K_OP], "seal") == 0;
         pack += strcmp(vecs[i].val[K_OP], "pack") == 0;
+        data += strcmp(vecs[i].val[K_OP], "data") == 0;
     }
     CHECK_EQ(passed, nvecs);
-    CHECK_EQ(seal + pack, nvecs);
-    CHECK(seal > 0 && pack > 0);
+    CHECK_EQ(seal + pack + data, nvecs);
+    CHECK(seal > 0 && pack > 0 && data > 0);
 }
 
 /* A sealable holotape image of 0x140 bytes with a META block. */
