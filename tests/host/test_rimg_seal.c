@@ -1,5 +1,5 @@
 /*
- * rimg_seal() and rimg_pack() against tests/vectors/rimg/vectors.ini,
+ * rimg_seal(), rimg_pack() and rimg_data() against tests/vectors/rimg/vectors.ini,
  * read with the library's INI parser. Every vector must give the bytes of
  * its output file, or fail with its code. Runs from the repository root.
  */
@@ -16,15 +16,16 @@
 typedef struct {
     char id[INI_MAX_SECTION + 1];
     unsigned have;      /* bit per key, see KEYS */
-    char val[16][TEXT_MAX];
+    char val[18][TEXT_MAX];
 } vector_t;
 
-static const char *const KEYS[16] = {
+static const char *const KEYS[18] = {
     "op", "input", "magic", "subtype", "load_addr", "mem_size", "entry", "name",
     "image_version", "abi_version", "title", "meta", "icon", "icon_format", "expect", "output",
+    "rate", "loop",
 };
 enum { K_OP, K_INPUT, K_MAGIC, K_SUBTYPE, K_LOAD, K_MEM, K_ENTRY, K_NAME, K_IVER, K_ABI,
-       K_TITLE, K_META, K_ICON, K_ICON_FMT, K_EXPECT, K_OUTPUT };
+       K_TITLE, K_META, K_ICON, K_ICON_FMT, K_EXPECT, K_OUTPUT, K_RATE, K_LOOP };
 
 static vector_t vecs[MAX_VECTORS];
 static int nvecs;
@@ -53,7 +54,7 @@ static int on_key(const char *section, const char *key, const char *value, unsig
 
     (void)section;
     (void)ctx;
-    for (k = 0; k < 16; k++) {
+    for (k = 0; k < 18; k++) {
         if (strcmp(key, KEYS[k]) == 0 && !(v->have & (1u << k))) {
             v->have |= 1u << k;
             snprintf(v->val[k], TEXT_MAX, "%s", value);
@@ -141,6 +142,7 @@ static int run_vector(const vector_t *v)
 {
     rimg_seal_opts_t s;
     rimg_pack_opts_t p;
+    rimg_data_opts_t d;
     size_t in_len, want_len = 0, out_len = 0;
     int ok = 1, rc;
 
@@ -179,6 +181,19 @@ static int run_vector(const vector_t *v)
         memcpy(out_buf, exact, in_len);
         free(exact);
         out_len = rc == RIMG_OK ? in_len : 0;
+    } else if (strcmp(v->val[K_OP], "data") == 0) {
+        memset(&d, 0, sizeof(d));
+        d.seal = s;
+        d.subtype = number(v->val[K_SUBTYPE]);
+        d.has_rate = HAS(K_RATE);
+        d.rate = HAS(K_RATE) ? number(v->val[K_RATE]) : 0;
+        d.loop = HAS(K_LOOP) && strcmp(v->val[K_LOOP], "yes") == 0;
+        out_len = 12345;
+        rc = rimg_data(in_buf, in_len, &d, out_buf, sizeof(out_buf), &out_len);
+        if (rc != RIMG_OK && out_len != 0) {
+            printf("  %s: out_len %zu after a failure\n", v->id, out_len);
+            return 0;
+        }
     } else {
         memset(&p, 0, sizeof(p));
         p.seal = s;
@@ -211,18 +226,19 @@ static int run_vector(const vector_t *v)
 
 TEST(every_vector)
 {
-    int i, passed = 0, seal = 0, pack = 0;
+    int i, passed = 0, seal = 0, pack = 0, data = 0;
 
     CHECK(read_vectors());
-    CHECK(nvecs >= 69);
+    CHECK(nvecs >= 98);
     for (i = 0; i < nvecs; i++) {
         passed += run_vector(&vecs[i]);
         seal += strcmp(vecs[i].val[K_OP], "seal") == 0;
         pack += strcmp(vecs[i].val[K_OP], "pack") == 0;
+        data += strcmp(vecs[i].val[K_OP], "data") == 0;
     }
     CHECK_EQ(passed, nvecs);
-    CHECK_EQ(seal + pack, nvecs);
-    CHECK(seal > 0 && pack > 0);
+    CHECK_EQ(seal + pack + data, nvecs);
+    CHECK(seal > 0 && pack > 0 && data > 0);
 }
 
 /* A sealable holotape image of 0x140 bytes with a META block. */
@@ -398,4 +414,191 @@ TEST(seal_meta_short_icon)
         CHECK_EQ(rimg_seal(img, len, &s, out), RIMG_E_SIZE);
         free(out);
     }
+}
+
+/* ---- rimg_data(): data items ---- */
+
+static uint8_t data_out[0x140 + 40000];
+
+static int data_build(int64_t subtype, const void *payload, size_t n, int has_rate, int64_t rate,
+                      int loop, size_t *len)
+{
+    rimg_data_opts_t d;
+
+    memset(&d, 0, sizeof(d));
+    d.subtype = subtype;
+    d.has_rate = has_rate;
+    d.rate = rate;
+    d.loop = loop;
+    *len = 99;
+    return rimg_data(payload, n, &d, data_out, sizeof(data_out), len);
+}
+
+static uint32_t data_word(size_t off)
+{
+    return (uint32_t)data_out[off] | (uint32_t)data_out[off + 1] << 8 |
+           (uint32_t)data_out[off + 2] << 16 | (uint32_t)data_out[off + 3] << 24;
+}
+
+static uint16_t data_half(size_t off)
+{
+    return (uint16_t)(data_out[off] | data_out[off + 1] << 8);
+}
+
+TEST(data_fields)
+{
+    static uint8_t audio[8000];
+    rimg_expect_t slot = { NULL, 0x800000, 0x400000, 0, 0 };
+    size_t len;
+
+    memset(audio, 0x80, sizeof(audio));
+    CHECK_EQ(data_build(RIMG_HOLO_AUDIO, audio, sizeof(audio), 0, 0, 1, &len), RIMG_OK);
+    CHECK_EQ(len, 0x140 + 8000);
+    CHECK_EQ(data_word(0), 0xEAFFFFFEu);
+    CHECK_EQ(data_word(0x120), 0x140);
+    CHECK_EQ(data_word(0x124), 8000);
+    CHECK_EQ(data_half(0x128), 0);
+    CHECK_EQ(data_half(0x12A), 1);
+    CHECK_EQ(data_word(0x12C), 8000);
+    CHECK_EQ(rimg_validate(data_out, len, NULL, NULL), RIMG_OK);
+    CHECK_EQ(rimg_validate(data_out, len, &slot, NULL), RIMG_E_BOUNDS);
+
+    CHECK_EQ(data_build(RIMG_HOLO_TEXT, "Hello\n", 6, 0, 0, 0, &len), RIMG_OK);
+    CHECK_EQ(data_half(0x12A), 0);
+    CHECK_EQ(data_word(0x12C), 0);
+    CHECK_EQ(rimg_validate(data_out, len, NULL, NULL), RIMG_OK);
+}
+
+TEST(data_null_arguments)
+{
+    rimg_data_opts_t d;
+    size_t len;
+
+    memset(&d, 0, sizeof(d));
+    d.subtype = RIMG_HOLO_DATA;
+    len = 99;
+    CHECK_EQ(rimg_data("abcd", 4, rc_launder(NULL), data_out, sizeof(data_out), &len), RIMG_E_IO);
+    CHECK_EQ(len, 0);
+    len = 99;
+    CHECK_EQ(rimg_data("abcd", 4, &d, rc_launder(NULL), sizeof(data_out), &len), RIMG_E_IO);
+    CHECK_EQ(len, 0);
+    CHECK_EQ(rimg_data("abcd", 4, &d, data_out, sizeof(data_out), rc_launder(NULL)), RIMG_E_IO);
+    len = 99;
+    CHECK_EQ(rimg_data(rc_launder(NULL), 4, &d, data_out, sizeof(data_out), &len), RIMG_E_IO);
+    CHECK_EQ(len, 0);
+}
+
+TEST(data_capacity)
+{
+    static const uint8_t payload[16] = { 1, 2, 3 };
+    rimg_data_opts_t d;
+    size_t len = 99;
+    uint8_t *exact = malloc(0x140 + sizeof(payload));
+
+    CHECK(exact != NULL);
+    if (exact == NULL) {
+        return;
+    }
+    memset(&d, 0, sizeof(d));
+    d.subtype = RIMG_HOLO_DATA;
+    CHECK_EQ(rimg_data(payload, sizeof(payload), &d, exact, 0x140 + sizeof(payload) - 1, &len),
+             RIMG_E_IO);
+    CHECK_EQ(len, 0);
+    /* Step 1 comes before the capacity check. */
+    d.subtype = 9;
+    CHECK_EQ(rimg_data(payload, sizeof(payload), &d, exact, 0, &len), RIMG_E_BOUNDS);
+    d.subtype = RIMG_HOLO_DATA;
+    CHECK_EQ(rimg_data(payload, sizeof(payload), &d, exact, 0x140 + sizeof(payload), &len),
+             RIMG_OK);
+    CHECK_EQ(len, 0x140 + sizeof(payload));
+    CHECK_EQ(rimg_validate(exact, len, NULL, NULL), RIMG_OK);
+    free(exact);
+}
+
+TEST(data_payload_too_long)
+{
+    size_t len;
+
+    if (sizeof(size_t) < 8) {
+        return;
+    }
+    /* The payload is never read: step 3 fails first. */
+    CHECK_EQ(data_build(RIMG_HOLO_DATA, data_out,
+                        (size_t)RIMG_DATA_FILE_MAX - RIMG_DATA_END + 1, 0, 0, 0, &len),
+             RIMG_E_SIZE);
+    CHECK_EQ(len, 0);
+}
+
+TEST(data_kind_and_rate)
+{
+    static uint8_t audio[44100];
+    static const int64_t bad[] = { 0, 1, 6, -1 };
+    size_t i, len;
+
+    memset(audio, 0x80, sizeof(audio));
+    for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        CHECK_EQ(data_build(bad[i], "x", 1, 0, 0, 0, &len), RIMG_E_BOUNDS);
+    }
+    CHECK_EQ(data_build(RIMG_HOLO_AUDIO, audio, sizeof(audio), 1, 44100, 0, &len), RIMG_E_BOUNDS);
+    CHECK_EQ(data_build(RIMG_HOLO_TEXT, "a", 1, 1, 8000, 0, &len), RIMG_E_BOUNDS);
+    CHECK_EQ(data_build(RIMG_HOLO_LABEL, "version = 1\n", 12, 0, 0, 1, &len), RIMG_E_BOUNDS);
+    CHECK_EQ(data_build(RIMG_HOLO_AUDIO, audio, 37499, 1, 37500, 0, &len), RIMG_E_SIZE);
+    CHECK_EQ(data_build(RIMG_HOLO_AUDIO, audio, 37500, 1, 37500, 0, &len), RIMG_OK);
+}
+
+TEST(data_text_rules)
+{
+    static uint8_t big[RIMG_TEXT_MAX + 1];
+    size_t len;
+
+    CHECK_EQ(data_build(RIMG_HOLO_TEXT, "a\tb\nc\r\n", 7, 0, 0, 0, &len), RIMG_OK);
+    CHECK_EQ(data_build(RIMG_HOLO_TEXT, "a\rb", 3, 0, 0, 0, &len), RIMG_E_IO);
+    CHECK_EQ(data_build(RIMG_HOLO_TEXT, "a\x7f", 2, 0, 0, 0, &len), RIMG_E_IO);
+    CHECK_EQ(data_build(RIMG_HOLO_TEXT, "a\x80", 2, 0, 0, 0, &len), RIMG_E_IO);
+    memset(big, 'a', sizeof(big));
+    CHECK_EQ(data_build(RIMG_HOLO_TEXT, big, sizeof(big), 0, 0, 0, &len), RIMG_E_SIZE);
+}
+
+/* The cases of test_data_label_rules in tests/tools/test_rimg_tool.py. */
+static const struct {
+    const char *text;
+    int code;
+} label_cases[] = {
+    { "version = 1\n\n[tape]\nstart = INTRO.HTP\n\n[items]\n1 = INTRO.HTP\n"
+      "2 = SIDE_A.HTP\n3 = SIDE_B.HTP\n", RIMG_OK },
+    { "version = 1\n[tape]\nstart = A.HTP\n", RIMG_OK },
+    { "version = 1\n[items]\n1 = intro.htp\n2 = side_a.htp\n", RIMG_OK },
+    { "version = 1\n[items]\n1 = \"#1.HTP\"\n", RIMG_OK },
+    { "version = 1\n[items]\n1 = BAD\n1 = GOOD.HTP\n", RIMG_OK },
+    { "version = 2\n[tape]\nstart = nope\n[items]\n1 = A.HTP\n2 = a.htp\n", RIMG_OK },
+    { "version = 1\n[items]\n1 = A.HTP\n02 = A.HTP\n", RIMG_OK },
+    { "version = 1\njunk\n", RIMG_E_IO },
+    { "version = 1\n[ssssssssssssssssssssssssssssssss]\n", RIMG_E_IO },
+    { "version = 1\n[tape]\nstart = A.TXT\n", RIMG_E_IO },
+    { "version = 1\n[items]\n1 = ABCDEFGHI.HTP\n", RIMG_E_IO },
+    { "version = 1\n[items]\n3 = SIDE.HTP\n7 = side.htp\n", RIMG_E_IO },
+};
+
+TEST(data_label_rules)
+{
+    static char line[300];
+    size_t i, n, len;
+
+    for (i = 0; i < sizeof(label_cases) / sizeof(label_cases[0]); i++) {
+        int rc = data_build(RIMG_HOLO_LABEL, label_cases[i].text, strlen(label_cases[i].text), 0,
+                            0, 0, &len);
+
+        if (rc != label_cases[i].code) {
+            printf("  label case %zu\n", i);
+        }
+        CHECK_EQ(rc, label_cases[i].code);
+    }
+    /* A line of 256 bytes. */
+    n = (size_t)snprintf(line, sizeof(line), "version = 1\n# ");
+    memset(line + n, 'x', 254);
+    line[n + 254] = '\n';
+    CHECK_EQ(data_build(RIMG_HOLO_LABEL, line, n + 255, 0, 0, 0, &len), RIMG_E_IO);
+    /* A line of 255 bytes is fine. */
+    line[n + 253] = '\n';
+    CHECK_EQ(data_build(RIMG_HOLO_LABEL, line, n + 254, 0, 0, 0, &len), RIMG_OK);
 }

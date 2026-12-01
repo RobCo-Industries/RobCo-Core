@@ -503,7 +503,7 @@ A runner that reaches its end prints exactly one `done` line, and it is the last
 | `exit` | 0 to 255 | The tape ran and ended. `rc` is its exit status. |
 | `fault` | `-PIP_EFAULT`, -14 | The kernel killed the tape after a fault. The kernel printed `ev=holo_kill` first. |
 | `missing` | `-PIP_ENOENT`, -2 | No such tape on the card |
-| `bad` | `-PIP_ENOEXEC`, -40 | The file failed a validation step, or it is a data tape |
+| `bad` | `-PIP_ENOEXEC`, -40 | The file failed a validation step, or it is no program: a data item or an item of an unknown kind |
 | `io` | `-PIP_EIO`, -5 | A read of the card failed |
 | `eject` | `-PIP_ENODEV`, -41 | The slot card was pulled while its tape ran |
 | `mode` | `-PIP_ECANCELED`, -43 | A new position of the mode selector ended the tape. The kernel printed `ev=holo_kill reason=mode` first. See [The mode selector and holotapes](./PIPOS_ABI.md#the-mode-selector-and-holotapes). |

@@ -28,8 +28,8 @@ A nightly run builds the five siblings and boots both chains in QEMU. [Nightly](
 - User-mode tasks with `umode_run()`, with or without the MMU.
 - An I2C master, a DS1307, DS1338 or DS3231 real-time clock with a software clock, an SPI master, date and time functions and an INI parser.
 - A screen console with four colour schemes and two built-in 8x16 fonts, Fixedsys Excelsior by default and Spleen. See [FONTS.md](./docs/FONTS.md).
-- Hardware-independent code: klibc, `k_printf`, CRC-32, a heap, `rimg` image validation, the sealer and packer `rimg_seal()` and `rimg_pack()`, and the boot info block.
-- `tools/rimg.py` to seal, pack and check images, META title and icon included. Every build seals its image. `tools/mksdimage.sh` builds an SD card image, also through the optional `make sdimage` target of `mk/robco.mk`, which a project extends with its own files.
+- Hardware-independent code: klibc, `k_printf`, CRC-32, a heap, `rimg` image validation, the sealer, packer and data item builder `rimg_seal()`, `rimg_pack()` and `rimg_data()`, and the boot info block.
+- `tools/rimg.py` to seal, pack and check images, META title and icon included, and to build data items. Every build seals its image. `tools/mksdimage.sh` builds an SD card image, also through the optional `make sdimage` target of `mk/robco.mk`, which a project extends with its own files.
 - Examples in `examples/`, a QEMU test harness, host unit tests, target tests on four QEMU boards, a canary suite and a pinned CI container.
 - Sound tools: `tools/sfx_table.py` renders a sound effect model into 8-bit tables, `tools/sfx_check.py` checks tables against their model, and `tools/audio_preview.py` turns a serial log's audio trace into a WAV file.
 - The nightly run in `.github/workflows/nightly.yml`, with its scripts in `tools/nightly/`.

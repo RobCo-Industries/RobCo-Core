@@ -1,6 +1,6 @@
 # Image format: rimg
 
-Every loadable file in the suite uses one format, `rimg`. Stages, ROMs and holotapes all use it. A `rimg` file is a flat binary. The loader copies it to `load_addr` and jumps to byte 0. Stage images stay directly bootable by the firmware and by QEMU, because byte 0 is a branch.
+Every loadable file in the suite uses one format, `rimg`. Stages, ROMs and holotape items all use it. A `rimg` file is a flat binary. The loader copies it to `load_addr` and jumps to byte 0. Stage images stay directly bootable by the firmware and by QEMU, because byte 0 is a branch. A data item is the exception. It holds no code, and no loader copies or runs it. See [Data items](#data-items).
 
 ## File layout
 
@@ -11,9 +11,9 @@ Every loadable file in the suite uses one format, `rimg`. Stages, ROMs and holot
 | `0x60` | `0xC0` | META block. Present only if `flags` bit 0 is set. |
 | `0x60` or `0x120` | rest | Code and data |
 
-Code follows whatever is present. Stage images have no META block, so their code starts at `0x60`. ROMs and holotapes have one, so their code starts at `0x120`.
+Code follows whatever is present. Stage images have no META block, so their code starts at `0x60`. ROMs and program items have one, so their code starts at `0x120`. A data item has a data block and a payload where a program has code. See [Data items](#data-items).
 
-`start.S` emits the stub and header for stages. It refuses to build with `flags` bit 0 set. `crt0.S` from the Pip-OS SDK emits the stub, the header with `flags` bit 0 set, and a zeroed META block for ROMs and holotapes.
+`start.S` emits the stub and header for stages. It refuses to build with `flags` bit 0 set. `crt0.S` from the Pip-OS SDK emits the stub, the header with `flags` bit 0 set, and a zeroed META block for ROMs and program items.
 
 The branch stub is a branch to the image's entry point, padded with zeros to `0x20`. The encoding is not fixed. Only word 0 runs.
 
@@ -58,9 +58,9 @@ _Static_assert(sizeof(rimg_header_t) == 64, "rimg_header_t must be 64 bytes");
 | `0x08` | `0x28` | 2 | `hdr_version` | `1` |
 | `0x0A` | `0x2A` | 2 | `hdr_size` | `64` |
 | `0x0C` | `0x2C` | 4 | `flags` | Bit 0: META block valid. Bits 1 to 31 must be 0. |
-| `0x10` | `0x30` | 4 | `load_addr` | Address of byte 0 in memory. Also the entry point. Must equal the slot base. |
+| `0x10` | `0x30` | 4 | `load_addr` | Address of byte 0 in memory. Also the entry point. Must equal the slot base. 0 for a data item. |
 | `0x14` | `0x34` | 4 | `file_size` | Size of the file in bytes. |
-| `0x18` | `0x38` | 4 | `mem_size` | Bytes used in memory from `load_addr`: file, BSS and stacks. At least `file_size`. |
+| `0x18` | `0x38` | 4 | `mem_size` | Bytes used in memory from `load_addr`: file, BSS and stacks. At least `file_size`. Equal to `file_size` for a data item. |
 | `0x1C` | `0x3C` | 4 | `crc32` | CRC of the whole file. See CRC. |
 | `0x20` | `0x40` | 4 | `abi_version` | ABI the image was built for: `(major << 16) \| minor`. |
 | `0x24` | `0x44` | 4 | `image_version` | Image's own version: `(major << 16) \| (minor << 8) \| patch`. Shown to users only. |
@@ -94,7 +94,7 @@ _Static_assert(sizeof(rimg_meta_t) == 192, "rimg_meta_t must be 192 bytes");
 |---|---|---|---|
 | `"BOOT\0\0\0\0"` | Boot stage or OS | Firmware, RETROS-BIOS, MFBootAgent | 2, the `robco_bootinfo_t` version |
 | `"ROM1\0\0\0\0"` | Pip-Boy ROM | Pip-OS | 2, the Pip-OS ABI major. See below. |
-| `"ROBCO78\0"` | Holotape | Pip-OS, UOS | 2, the Pip-OS ABI major. See below. |
+| `"ROBCO78\0"` | Holotape item | Pip-OS, UOS | 2, the Pip-OS ABI major. See below. |
 
 The rule for `ROM1` and `ROBCO78` is that the ABI major of an image is the major of the Pip-OS ABI in [PIPOS_ABI.md](./PIPOS_ABI.md). That document defines ABI 2.0, so the rule gives 2: `abi_version = 0x00020000`. `rimg_validate()` in `src/lib/rimg.c`, `rimg_seal()`, `rimg_pack()`, `tools/rimg.py` and the test vectors take major 2 for both magics, and they refuse an image whose header says major 1 with `abi`. A caller can still ask for major 1 with `abi_major` in `rimg_expect_t` or with `--abi-major 1`. The major was 1 up to ABI 1.6. Pip-OS, in its own repository, implements ABI 2.0 and loads images of major 2 only.
 
@@ -111,13 +111,248 @@ The rule for `ROM1` and `ROBCO78` is that the ABI major of an image is the major
 | BOOT | 6 | `RIMG_BOOT_PIPOS` | Pip-OS kernel | `0x00008000`-`0x003FFFFF` | `/PIPOS.IMG` |
 | BOOT | 7 | `RIMG_BOOT_EXAMPLE` | Example or test image. The default in `start.S`. | `0x00008000`-`0x000FFFFF` | none, booted directly in tests |
 | ROM1 | 0 | `RIMG_ROM1_SYSTEM` | System ROM, Deitrix | `0x00400000`-`0x007FFFFF` | `/PIPBOY/ROM1.ROM` |
-| ROBCO78 | 0 | `RIMG_HOLO_GAME` | Game | `0x00800000`-`0x00BFFFFF` | `/PIPBOY/HOLO/*.HTP`, or `*.HTP` in the root of a holotape slot card |
-| ROBCO78 | 1 | `RIMG_HOLO_UTILITY` | Utility | `0x00800000`-`0x00BFFFFF` | `/PIPBOY/HOLO/*.HTP`, or `*.HTP` in the root of a holotape slot card |
-| ROBCO78 | 2 | `RIMG_HOLO_DATA` | Data. Not executable. | none | `/PIPBOY/HOLO/*.HTP`, `*.HTP` in the root of a holotape slot card, `/UOS/HOLO/*.HTP` |
+| ROBCO78 | 0 | `RIMG_HOLO_GAME` | Game. A program. | `0x00800000`-`0x00BFFFFF` | `/PIPBOY/HOLO/*.HTP`, or `*.HTP` in the root of a holotape slot card |
+| ROBCO78 | 1 | `RIMG_HOLO_UTILITY` | Utility. A program. | `0x00800000`-`0x00BFFFFF` | `/PIPBOY/HOLO/*.HTP`, or `*.HTP` in the root of a holotape slot card |
+| ROBCO78 | 2 | `RIMG_HOLO_DATA` | Program data. A data item that a program opens for itself. | none | `/PIPBOY/HOLO/*.HTP`, or `*.HTP` in the root of a holotape slot card |
+| ROBCO78 | 3 | `RIMG_HOLO_AUDIO` | Audio. A data item. | none | `/PIPBOY/HOLO/*.HTP`, or `*.HTP` in the root of a holotape slot card |
+| ROBCO78 | 4 | `RIMG_HOLO_TEXT` | Text. A data item. | none | `/PIPBOY/HOLO/*.HTP`, `*.HTP` in the root of a holotape slot card, `/UOS/HOLO/*.HTP` |
+| ROBCO78 | 5 | `RIMG_HOLO_LABEL` | The label of a tape. A data item. | none | `TAPE.HTP` in the root of a holotape slot card |
+| ROBCO78 | 6 to 255 | | Reserved for later kinds. See [Unknown kinds](#unknown-kinds). | none | |
+| ROBCO78 | 256 and up | | Never valid. A listing entry holds the kind in one byte. | | |
 
-Values not listed are reserved. A loader rejects them at the bounds step.
+Values not listed are reserved. A loader rejects them at the bounds step. For `ROBCO78` these are 6 and up. [Item kinds](#item-kinds) says what each kind is for.
 
 The firmware loads subtypes 5 and 6, and tests load subtype 7 the same way. It checks nothing. These images do not check themselves either. `tools/rimg.py verify` checks them at build time.
+
+## Tapes and items
+
+A holotape is a tape: the card a person puts in the holotape slot of a Pip-Boy, with its file system. A tape holds items.
+
+| Word | Meaning |
+|---|---|
+| Tape | The card in the holotape slot. [PIPOS_ABI.md](./PIPOS_ABI.md#holotapes) also calls it the slot card. |
+| Item | One `NAME.HTP` file in the `ROBCO78` format. It sits in the root of a tape, or in a folder of a device's own card: `/PIPBOY/HOLO` on a Pip-Boy, `/UOS/HOLO` on a terminal. |
+| Program | An item that holds code: kind 0 or 1. A loader copies it into its slot and runs it. |
+| Data item | An item that holds data: kind 2, 3, 4 or 5. Nothing runs it. |
+
+One file is one item. A tape with several audio items is an album, and a tape with several text items is a journal. A tape can mix kinds. A device lists at most 32 items, the items of the tape first, then those of its own card.
+
+Names in code and file names keep the word they have: `RIMG_HOLO_*`, `holo_launch`, `.HTP`.
+
+## Item kinds
+
+The kind of an item is the `subtype` field of its header. A listing hands it out with each entry.
+
+| Value | `rimg.h` name | Class | Who opens it | In a device's list |
+|---|---|---|---|---|
+| 0 | `RIMG_HOLO_GAME` | Program | The loader of Pip-OS | Shown |
+| 1 | `RIMG_HOLO_UTILITY` | Program | The loader of Pip-OS | Shown |
+| 2 | `RIMG_HOLO_DATA` | Program data | A program, with `holo_open` of the [Pip-OS ABI](./PIPOS_ABI.md#holotapes). It has no player. | Hidden |
+| 3 | `RIMG_HOLO_AUDIO` | Audio | An audio player of the device | Shown |
+| 4 | `RIMG_HOLO_TEXT` | Text | A text reader of the device, on a Pip-Boy and on a terminal | Shown |
+| 5 | `RIMG_HOLO_LABEL` | The label of a tape | The device, when a tape goes in | Hidden |
+| 6 to 255 | | Reserved for later kinds | Nobody yet | Shown as an unknown kind |
+| 256 and up | | Never valid | | |
+
+An item that a person can open is a visible item: kinds 0, 1, 3 and 4, and any kind the device does not know. Kinds 2 and 5 serve another item or the tape. A device hides them in its list and does not count them when it looks for the item to start.
+
+A game is kind 0. Its engine is code linked into the item, and its data sits in the same image. A game that needs more data than its slot holds keeps it in a kind 2 item beside it on the same tape and reads it in parts.
+
+## Data items
+
+A data item is a `ROBCO78` image of kind 2, 3, 4 or 5. The four kinds share one layout.
+
+State: `tools/rimg.py`, `src/lib/rimg.c` and `src/lib/rimg_seal.c` follow this section, and the vectors check them.
+
+### Layout of a data item
+
+| File offset | Size | Content |
+|---|---|---|
+| `0x000` | `0x20` | Stub. Word 0 is `0xEAFFFFFE`, a branch to itself. The rest is zero. |
+| `0x020` | `0x40` | `rimg_header_t`, with the rules below |
+| `0x060` | `0xC0` | META block, as for a program |
+| `0x120` | `0x20` | Data block, `rimg_data_t` |
+| `0x140` | rest | Payload |
+
+### Header of a data item
+
+| Field | Value |
+|---|---|
+| `magic` | `ROBCO78` |
+| `flags` | 1 |
+| `load_addr` | 0 |
+| `file_size` | The file length, at most `0x7FFFFFFF` |
+| `mem_size` | Equal to `file_size` |
+| `crc32` | The CRC of the whole file, by the one rule of [CRC](#crc) |
+| `abi_version` | The ABI the item's format follows. The major is the Pip-OS ABI major, as for a program. |
+| `subtype` | 2, 3, 4 or 5 |
+| `name`, `image_version`, `reserved` | As for a program |
+
+### Data block
+
+`include/robco/rimg.h` holds these definitions.
+
+```c
+#define RIMG_HOLO_AUDIO      3
+#define RIMG_HOLO_TEXT       4
+#define RIMG_HOLO_LABEL      5
+
+#define RIMG_DATA_OFFSET     0x120
+#define RIMG_DATA_SIZE       32
+#define RIMG_DATA_END        0x140
+#define RIMG_DATA_STUB       0xEAFFFFFE
+#define RIMG_DATA_FILE_MAX   0x7FFFFFFF
+#define RIMG_DATA_FLAG_LOOP  (1 << 0)
+#define RIMG_TEXT_MAX        32768
+#define RIMG_LABEL_MAX       2048
+#define RIMG_LABEL_FILE      "TAPE.HTP"
+
+typedef struct __attribute__((packed)) rimg_data {
+    uint32_t data_offset;
+    uint32_t data_size;
+    uint16_t format;
+    uint16_t flags;
+    uint32_t rate;
+    uint8_t  reserved[16];
+} rimg_data_t;
+
+_Static_assert(sizeof(rimg_data_t) == 32, "rimg_data_t must be 32 bytes");
+```
+
+| Offset in block | File offset | Size | Field | Meaning |
+|---|---|---|---|---|
+| `0x00` | `0x120` | 4 | `data_offset` | File offset of the payload. `0x140` in this version. A reader uses the field, never the constant. |
+| `0x04` | `0x124` | 4 | `data_size` | Bytes of payload, 1 or more |
+| `0x08` | `0x128` | 2 | `format` | Per kind. See [Payload by kind](#payload-by-kind). |
+| `0x0A` | `0x12A` | 2 | `flags` | Per kind. For audio, bit 0, `RIMG_DATA_FLAG_LOOP`, means the track loops. The other kinds have no bit. |
+| `0x0C` | `0x12C` | 4 | `rate` | Audio: 8000 or 37500, in hertz. The other kinds: 0. |
+| `0x10` | `0x130` | 16 | `reserved` | A writer writes 0. A reader ignores it. |
+| | | 32 | | Total |
+
+### Payload by kind
+
+Every kind has one format today, `format` 0.
+
+| Kind | `format` 0 | Payload size |
+|---|---|---|
+| 2, program data | Untyped bytes. Only the program that opens the item knows them. | 1 byte and up |
+| 3, audio | Raw unsigned 8-bit mono samples. 128 is silence. | One second and up: at least `rate` bytes |
+| 4, text | ASCII text | 1 to 32768 bytes |
+| 5, label | INI text | 1 to 2048 bytes |
+
+### Rules that stay fixed
+
+A later version of this format keeps these rules. So a tool or a device of today reads an item that a later tool wrote, or says plainly that it cannot.
+
+1. The stub of a data item is `0xEAFFFFFE` in word 0, a branch to itself, and zeros up to `0x20`. It is harmless when something jumps to it, and it passes seal step 2.
+2. Validation step 3 asks for at least `0x140` bytes and for a `file_size` of at most `0x7FFFFFFF`. So a read result and a file position stay positive in a signed 32-bit number.
+3. Validation step 4 checks the structure of a data item and nothing else, as [Validation](#validation) says. A failure is `bounds`. A caller that validates for a slot gets `bounds` for every data item.
+4. The validator does not judge `format`, `flags`, `rate`, `reserved` or the bytes of the payload. The player and the build tool do. So a validator of today accepts an item with a later format code, and the player says that the item needs a newer system.
+5. A writer of this version puts the payload at `0x140` and ends the file with it. `data_offset` and `data_size` leave room for more fields before the payload and for more sections after it.
+6. A reader finds the payload with `data_offset`, never with the constant `0x140`.
+7. A reader ignores the `flags` bits it does not know. It refuses a `format` it does not know.
+8. A writer writes 0 into `reserved`. A reader ignores it.
+
+### Audio payload
+
+The samples are raw unsigned 8-bit mono, with 128 for silence. The file holds no other header and no compression. 8000 Hz is the rate for a voice: nothing above 4 kHz comes through. 37500 Hz is the rate for music.
+
+| Length | At 8000 Hz | At 37500 Hz |
+|---|---|---|
+| One minute | 480000 bytes | 2250000 bytes |
+| One hour | 28.8 MB | 135 MB |
+
+| Limit | Value | Why |
+|---|---|---|
+| Shortest payload | One second: `rate` bytes | A player reads in chunks of one second, and every chunk but the last is whole |
+| Longest file | `0x7FFFFFFF` bytes, about 74 hours at 8000 Hz | File positions stay positive |
+| Program slot | Does not apply | No loader copies a data item into memory |
+| A looping item | Its last byte and its first byte differ by at most 16 | The joint then makes no click. No tool checks this rule. |
+
+A player checks the fields of the data block before it plays. It may play without a CRC check, because the check reads the whole file first. The build tools check the CRC.
+
+### Text payload
+
+| Rule | Detail |
+|---|---|
+| Bytes | `0x20` to `0x7E`, tab `0x09` and line feed `0x0A`. A carriage return `0x0D` is accepted right before a line feed and nowhere else. |
+| Title | The META title. The payload is the body alone, with no title line. |
+| Size | 1 to 32768 bytes |
+| Any other byte | The build tool refuses the payload |
+| CRC | A reader reads the whole file, so it checks the CRC and refuses an item that fails |
+
+The Pip-Boy and the terminal read the same kind 4 item.
+
+## The label of a tape
+
+A tape with several items can carry a label. The label says which item starts by itself, gives the tape a title and an icon, and sets the order of the list.
+
+| Rule | Detail |
+|---|---|
+| Kind | 5, `RIMG_HOLO_LABEL` |
+| File name | `TAPE.HTP`, in the root of the tape. The name is fixed, so a tape has at most one label. |
+| A kind 5 item of another name | Ignored |
+| A `TAPE.HTP` on a device's own card | Ignored. That card is no tape. |
+| Title and icon of the tape | The META title and the META icon of the label |
+| Payload | INI text in the syntax of [`ini.h`](../guide/api/buses.md#configuration-files-inih), 1 to 2048 bytes |
+| No label | Fine. A tape with one item needs none. |
+
+```ini
+version = 1
+
+[tape]
+start = INTRO.HTP
+
+[items]
+1 = INTRO.HTP
+2 = SIDE_A.HTP
+3 = SIDE_B.HTP
+```
+
+| Key | Value | Missing or bad |
+|---|---|---|
+| `version`, before any section | `1` | Another value, or no such key: a device uses the title and the icon of the label and ignores every other key |
+| `start` in `[tape]` | The file name of the item that starts by itself | No item starts by itself. A name that matches no visible item of the tape counts as missing. |
+| `1` to `31` in `[items]` | File names. A device lists the items of the tape in the order of these numbers. | Items that the section does not name follow in folder order. A name that matches no item is skipped. |
+| Any other section or key | | Ignored, so a later version can add keys |
+
+- A key of `[items]` is a decimal number from `1` to `31` with no leading zero.
+- A file name is `NAME.HTP`: 1 to 8 characters from `A-Z`, `0-9` and ``! # $ % & ' ( ) - @ ^ _ ` { } ~``, then `.HTP`. Lower case letters are accepted, and names compare without case. Quote a name that starts with `#`.
+- When a key repeats, its last value counts.
+- A device that ignores the label loses the start, the title and the order, and nothing else.
+
+A build tool refuses a label payload in three cases, each with `io`:
+
+1. The payload does not parse as INI text.
+2. `version` is `1`, and the value of `start` or of a key `1` to `31` of `[items]` is not a file name.
+3. `version` is `1`, and two keys of `[items]` name the same file.
+
+With another `version` the tool checks the syntax alone, since it cannot know what the keys mean.
+
+The label and the items decide which item a device starts when the tape goes in:
+
+| The tape holds | Start item |
+|---|---|
+| One visible item, of a kind the device knows | That item |
+| Several visible items, and a label whose `start` names one of them | The named item |
+| Several visible items and no `start` | None. The device shows the list. |
+| Nothing the device can open | None |
+
+Whether and when a device opens the start item by itself is the device's matter.
+
+## Unknown kinds
+
+A device or a tool meets a kind from 6 to 255 that it does not know. It does this:
+
+| Who | What it does with a kind it does not know |
+|---|---|
+| A listing, such as `holo_enumerate` of Pip-OS | Lists the item, with the value in `subtype`. A listing runs validation steps 1 to 3 alone. |
+| A program loader | Refuses the item at the bounds step |
+| A call that opens an item for reading, such as `holo_open` of Pip-OS | Opens it. Reading bytes harms nothing. |
+| A device | Shows the item as an unknown kind and says that it needs a newer system. It neither runs nor plays it, by hand or by itself. |
+| `tools/rimg.py info` and any other tool | Shows the header and the META block, and names the value |
+
+So a later kind needs no new header version and no new ABI major.
 
 ## CRC
 
@@ -136,7 +371,7 @@ The CRC covers file bytes `[0, file_size)` with the four `crc32` bytes at file o
 
 ## Validation
 
-A loader validates in this order. It stops at the first failure and reports that step's code. The loader reads the first `0x60` bytes for steps 1 to 5. It then reads the whole file into the slot and runs step 6.
+A loader validates in this order. It stops at the first failure and reports that step's code. The loader reads the first `0x60` bytes for steps 1 to 5. It then reads the whole file into the slot and runs step 6. A program loader never passes step 4 with a data item, so those bytes are enough for it. A reader that validates a data item needs the first `0x140` bytes for step 4.
 
 | Step | Check | Error |
 |---|---|---|
@@ -144,10 +379,12 @@ A loader validates in this order. It stops at the first failure and reports that
 | 0 | Every read succeeds. Applies to all steps. | `RIMG_E_IO` |
 | 1 | `magic` matches a magic the loader accepts for this slot. | `RIMG_E_MAGIC` |
 | 2 | `hdr_version == 1`, `hdr_size == 64`, unknown `flags` bits are 0, `reserved == 0`. `flags` bit 0 is set for `ROM1` and `ROBCO78` and clear for `BOOT`. | `RIMG_E_VERSION` |
-| 3 | `file_size` equals the size in the FAT directory entry. It is at least `0x60`, or `0x120` if `flags` bit 0 is set. | `RIMG_E_SIZE` |
-| 4 | `subtype` is valid for the magic and has a slot, so data holotapes fail here. `load_addr` equals the slot base. `mem_size >= file_size`. `load_addr + mem_size` does not pass the slot end. | `RIMG_E_BOUNDS` |
+| 3 | `file_size` equals the size in the FAT directory entry. It is at least `0x60`, or `0x120` if `flags` bit 0 is set, or `0x140` for a data item. For a data item it is also at most `0x7FFFFFFF`. | `RIMG_E_SIZE` |
+| 4 | For a stage, a ROM or a program: `subtype` is valid for the magic and has a slot, `load_addr` equals the slot base, `mem_size >= file_size`, and `load_addr + mem_size` does not pass the slot end. For a data item whose caller gives no slot: `load_addr` is 0, `mem_size` equals `file_size`, `data_offset` is at least `0x140`, `data_size` is at least 1, and `data_offset + data_size` does not pass `file_size`. A data item whose caller gives a slot fails here, and so does a `ROBCO78` subtype of 6 or more. | `RIMG_E_BOUNDS` |
 | 5 | `abi_version >> 16` equals the loader's ABI major for this magic. The minor is not checked. | `RIMG_E_ABI` |
 | 6 | The CRC matches. | `RIMG_E_CRC` |
+
+A data item is a `ROBCO78` image of subtype 2, 3, 4 or 5. A caller gives a slot with a `slot_size` other than 0 in `rimg_expect_t`, or with `--slot-base` and `--slot-size`. A program loader always gives its slot, so it refuses every data item with `bounds` and writes nothing. The sum `data_offset + data_size` is computed without a 32-bit wrap. Step 4 checks the structure of a data item and nothing else: [Rules that stay fixed](#rules-that-stay-fixed) says what it leaves to the player.
 
 ```c
 typedef enum rimg_err {
@@ -175,7 +412,7 @@ typedef enum rimg_err {
 | `RIMG_E_ABI` | 7 | `abi` |
 | `RIMG_E_CRC` | 8 | `crc` |
 
-`rimg_validate()` in `src/lib/rimg.c` runs steps 1 to 6 on an image already in memory. `rimg_expect_t` gives the accepted magic, the slot, the ABI major and the FAT size. Step 3 also fails when `file_size` is larger than the readable bytes. `rimg_strerror()` returns the `@RC` name. `tools/rimg.py verify` runs the same steps.
+`rimg_validate()` in `src/lib/rimg.c` runs steps 1 to 6 on an image already in memory. `rimg_expect_t` gives the accepted magic, the slot, the ABI major and the FAT size. Step 3 also fails when `file_size` is larger than the readable bytes. `rimg_strerror()` returns the `@RC` name. `tools/rimg.py verify` runs the same steps. `rimg_check_header()` holds the first `0x60` bytes alone. For a data item it runs the header part of step 4, `load_addr` and `mem_size`, and `rimg_validate()` adds the data block part.
 
 A loader that fails at step 6 has already overwritten the slot. That is fine, because the slot belongs to the image being loaded.
 
@@ -199,12 +436,13 @@ The boot partition is FAT32. Names are 8.3 and upper case. Each name is 1 to 8 c
 | Terminal | `/ROBCO/MAINT.REQ` | Maintenance request, text, see [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md#maintenance-request) |
 | Terminal | `/UOS/...` | UOS data files |
 | Terminal | `/UOS/SYSUAF.DEF` | Default user file, copied by the maintenance image's restore users tool |
-| Terminal | `/UOS/HOLO/*.HTP` | ROBCO78 2, read by UOS |
+| Terminal | `/UOS/HOLO/*.HTP` | ROBCO78 4, text items for the terminal |
 | Pip-Boy | `/PIPOS.IMG` | BOOT 6, loaded by firmware |
 | Pip-Boy | `/PIPBOY/PIPOS.CFG` | Pip-OS config, INI text |
 | Pip-Boy | `/PIPBOY/ROM1.ROM` | ROM1 0 |
-| Pip-Boy | `/PIPBOY/HOLO/*.HTP` | ROBCO78 0, 1 or 2 |
-| Holotape slot card | `/*.HTP` | ROBCO78 0, 1 or 2, read-only, see [PIPOS_ABI.md](./PIPOS_ABI.md#holotapes) |
+| Pip-Boy | `/PIPBOY/HOLO/*.HTP` | ROBCO78 0 to 4 |
+| Holotape slot card | `/*.HTP` | ROBCO78 0 to 5, read-only, see [PIPOS_ABI.md](./PIPOS_ABI.md#holotapes). This card is the tape. |
+| Holotape slot card | `/TAPE.HTP` | ROBCO78 5, the optional [label of the tape](#the-label-of-a-tape) |
 | Pip-Boy | `/PIPBOY/SAVE/*.SAV` | Save files, not `rimg` |
 | Both | `/bootcode.bin`, `/start.elf`, `/fixup.dat` | Firmware, fetched by `tools/fetch_firmware.sh` at a pinned release with pinned SHA-256 values, never committed |
 | Both | `/config.txt` | See [BOARD_SUPPORT.md](./BOARD_SUPPORT.md). `tools/mkbootdir.sh` writes it with the firmware and the image into a boot directory. |
@@ -215,7 +453,7 @@ The boot partition is FAT32. Names are 8.3 and upper case. Each name is 1 to 8 c
 | `.SYS` | Stage or OS loaded by another stage |
 | `.BAK` | Fallback copy of a `.SYS` file |
 | `.ROM` | Pip-Boy ROM |
-| `.HTP` | Holotape |
+| `.HTP` | Holotape item |
 | `.REQ` | Request file, read once by the next boot |
 
 ## tools/rimg.py
@@ -259,13 +497,29 @@ Wraps a raw payload into a complete image, for tests and for builds that do not 
 
 `pack` exits 0 on success, 64 on a usage error such as a bad `--entry`, and 1 on a bad input.
 
+### data
+
+```
+rimg.py data PAYLOAD -o OUT --kind data|audio|text|label --name NAME [--title TEXT]
+             [--icon FILE] [--icon-format auto|raw|pbm] [--image-version X.Y.Z]
+             [--rate 8000|37500] [--loop]
+```
+
+Wraps a payload into a data item of kind 2, 3, 4 or 5, by the [data steps](#data-steps). It writes the stub, the header, the META block, the data block, the payload and the CRC. The name, the title and the icon follow the rules of `seal`.
+
+`data` refuses a text with a byte outside the text set, an audio payload shorter than one second, and a label that breaks a rule of [The label of a tape](#the-label-of-a-tape). `--rate` and `--loop` go with `--kind audio` alone. Without `--rate` an audio item has the rate 8000.
+
+`data` does not convert sound. The payload already holds raw unsigned 8-bit mono samples at the stated rate.
+
+`data` exits 0 on success, 64 on a usage error and 1 on a bad input. It writes nothing unless every step passes.
+
 ### info
 
 ```
 rimg.py info FILE
 ```
 
-Prints every header field, one per line as `field=value`. Numbers are in hex with `0x`. `magic` and `name` print as text without the NUL padding. With `flags` bit 0 set it also prints `title=` with the META title and `icon=set` or `icon=blank`, blank meaning all 128 icon bytes are 0. The last line is `crc_ok=1` or `crc_ok=0`. Exits 0 if the header parses.
+Prints every header field, one per line as `field=value`. Numbers are in hex with `0x`. `magic` and `name` print as text without the NUL padding. With `flags` bit 0 set it also prints `title=` with the META title and `icon=set` or `icon=blank`, blank meaning all 128 icon bytes are 0. For a `ROBCO78` file it then prints `kind=` with `game`, `utility`, `data`, `audio`, `text` or `label`, or `unknown` for any other subtype. For a data item of at least `0x140` bytes it then prints the data block as `data_offset=`, `data_size=`, `data_format=`, `data_flags=` and `data_rate=`, in hex. The last line is `crc_ok=1` or `crc_ok=0`. Exits 0 if the header parses.
 
 ### verify
 
@@ -277,7 +531,7 @@ Runs validation steps 1 to 6. Step 2 also checks that the META flag matches the 
 
 - Step 1 accepts any of the three magics, or only `--magic`.
 - Step 3 compares with `--fat-size`, or with the file's own size if absent.
-- Step 4 uses the slot from the subtype table, or `--slot-base` and `--slot-size`.
+- Step 4 uses the slot from the subtype table, or `--slot-base` and `--slot-size`. A data item passes step 4 only without these two options.
 - Step 5 uses the ABI major from the magic table, or `--abi-major`.
 
 Prints `ok` or the `@RC` error name. The exit code is the error code from the table above, so 0 on success. A file shorter than `0x60` bytes gives `io`. Bad usage exits 64.
@@ -292,6 +546,8 @@ Sealing fills in the fields that only exist once the image is linked and writes 
 |---|---|
 | `seal()` and `pack()` in `tools/rimg.py`, behind the `seal` and `pack` commands | Exists |
 | `rimg_seal()` and `rimg_pack()` in C, beside `rimg_validate()` | Exists, in `src/lib/rimg_seal.c`, with the signatures of [C functions](#c-functions) |
+| `data_item()` in `tools/rimg.py`, behind the `data` command | Exists |
+| `rimg_data()` in C, beside `rimg_seal()` in `src/lib/rimg_seal.c` | Exists |
 
 Both give the same bytes for the same inputs and fail with the same code at the same step. The [test vectors](#test-vectors) prove it. The code is a `rimg_err_t` value and its `@RC` name, as in [Validation](#validation).
 
@@ -312,6 +568,10 @@ An implementation writes nothing when a step fails. It returns the whole sealed 
 | `abi_version`, for pack | `MAJOR.MINOR` or absent | Two parts, each one or more of the ASCII digits `0` to `9`, each at most 65535. Absent means the ABI major of the magic, minor 0. | A usage error, before any step |
 | `meta`, for pack | Yes, no or absent | Absent follows the magic: yes for `ROM1` and `ROBCO78`, no for `BOOT` | See the steps |
 | `entry`, for pack | Integer | Byte offset into the payload. Default 0. | `size`, at pack step 4 |
+| Payload, for data | Bytes | The payload of the item, by the rules of its kind | See the steps |
+| `subtype`, for data | Integer | 2, 3, 4 or 5 | `bounds`, at data step 1 |
+| `rate`, for data | Integer or absent | Audio alone: 8000 or 37500. Absent means 8000. | `bounds`, at data step 2 |
+| `loop`, for data | Yes or no | Audio alone | `bounds`, at data step 2 |
 
 A usage error is not a `rimg_err_t` code. `rimg.py` exits 64 for it. The C functions take `image_version` and `abi_version` as numbers, so the caller parses the text and reports the error itself.
 
@@ -371,7 +631,7 @@ State: `tools/rimg.py` and `src/lib/rimg_seal.c` both follow this section. `_pbm
 | `0000000032` | Read as 32, and the icon is accepted | `io` |
 | `32` with a vertical tab or a form feed before or after it | Read as 32, and the icon is accepted: `int()` drops those bytes | `io` |
 
-These vectors in `tests/vectors/rimg/` check the rule. Each vector is a seal of a holotape image with an icon in the `P1` form, whose header is `P1`, a line feed, the width, a space, the height and a line feed:
+These vectors in `tests/vectors/rimg/` check the rule. Each vector is a seal of a program item with an icon in the `P1` form, whose header is `P1`, a line feed, the width, a space, the height and a line feed:
 
 1. Vector `seal_err_icon_num_plus`: width `+32`, height `32`. Expect `io`.
 2. Vector `seal_err_icon_num_minus`: width `-32`, height `32`. Expect `io`.
@@ -398,7 +658,7 @@ These vectors in `tests/vectors/rimg/` check the rule. Each vector is a seal of 
 | 11 | Compute the CRC over the whole image with the `crc32` field read as zero, and write it. | |
 | 12 | Run [validation](#validation) steps 1 to 6 on the result. Step 1 accepts the three magics. Step 3 compares with the image length. Step 4 uses the slot of the subtype from [Subtypes](#subtypes). Step 5 uses the ABI major of the magic. Step 2 also checks that `flags` bit 0 is set for `ROM1` and `ROBCO78` and clear for `BOOT`. | That step's code |
 
-Seal never changes the stub, `flags`, `load_addr`, `mem_size`, `abi_version`, `subtype`, `reserved` or the code bytes. Step 12 catches what the startup code got wrong: a data tape fails there with `bounds`, because subtype 2 has no slot.
+Seal never changes the stub, `flags`, `load_addr`, `mem_size`, `abi_version`, `subtype`, `reserved` or the code bytes. Step 12 catches what the startup code got wrong: an image of subtype 2 from the startup code of a program fails there with `bounds`, because its `load_addr` is not 0. Seal takes a finished data item as its input like any image: it sets the name, the title, the icon and the CRC.
 
 ### Pack steps
 
@@ -417,6 +677,26 @@ Seal never changes the stub, `flags`, `load_addr`, `mem_size`, `abi_version`, `s
 `rimg.py pack` on the command line checks `entry` before step 1 and exits 64, a usage error, where the function returns `size`. The C function returns `size`.
 
 Seal never writes `abi_version`, and a Studio build does not pack. The startup code writes the project's target ABI into the header when it is compiled. See [Startup code](./SDK_PACKAGE.md#startup-code).
+
+### Data steps
+
+The icon is decoded first, as for seal and pack.
+
+| Step | Action | Code on failure |
+|---|---|---|
+| 1 | `subtype` is 2, 3, 4 or 5. | `bounds` |
+| 2 | For audio, `rate` is 8000 or 37500, and an absent `rate` is 8000. For another kind, `rate` is absent and `loop` is no. | `bounds` |
+| 3 | The payload is 1 to `0x7FFFFEBF` bytes long, so `file_size` is at most `0x7FFFFFFF`. An audio payload is at least `rate` bytes. A text payload is at most 32768 bytes. A label payload is at most 2048 bytes. | `size` |
+| 4 | A text payload holds only the bytes of [Text payload](#text-payload). A label payload passes the three checks of [The label of a tape](#the-label-of-a-tape). | `io` |
+| 5 | The file size is `0x140` plus the payload length. Start from that many zero bytes. Word 0 is `0xEAFFFFFE`. | |
+| 6 | Write the header: magic `ROBCO78`, `hdr_version` 1, `hdr_size` 64, `flags` 1, `load_addr` 0, `file_size`, `mem_size` equal to it, `crc32` 0, `abi_version` with the ABI major of the magic and minor 0, `image_version` or 0, `subtype`, 16 NUL bytes of `name`, `reserved` 0. The META block stays zero. | |
+| 7 | Write the data block: `data_offset` `0x140`, `data_size` the payload length, `format` 0, `flags` 1 for an audio item that loops and 0 otherwise, `rate` for audio and 0 otherwise, `reserved` zero. | |
+| 8 | Copy the payload to `0x140`. | |
+| 9 | Seal the result with `name`, `title` and `icon` and no `image_version`, by the seal steps. | That step's code |
+
+`rimg.py data` on the command line checks more before step 1: a `--kind` or a `--rate` outside its list, a missing `--name`, and `--rate` or `--loop` with a kind other than audio. It exits 64, a usage error, where the function returns `bounds`.
+
+Pack is no way to build a data item: it writes a branch into code.
 
 ### C functions
 
@@ -493,6 +773,42 @@ int rimg_pack(const void *payload, size_t payload_len, const rimg_pack_opts_t *o
               void *out, size_t out_cap, size_t *out_len);
 ```
 
+`rimg_data()` follows the [data steps](#data-steps). It lives in `src/lib/rimg_seal.c` too.
+
+```c
+/*
+ * Data item inputs. seal holds name, image_version, title and icon, as for
+ * pack. The numbers are signed and 64 bits wide so that steps 1 and 2 see
+ * a value out of range.
+ *   subtype   RIMG_HOLO_DATA, RIMG_HOLO_AUDIO, RIMG_HOLO_TEXT or RIMG_HOLO_LABEL.
+ *   rate      Audio alone: 8000 or 37500. Absent: 8000.
+ *   loop      Audio alone: a value other than 0 sets RIMG_DATA_FLAG_LOOP.
+ */
+typedef struct rimg_data_opts {
+    rimg_seal_opts_t seal;
+    int64_t          subtype;
+    int              has_rate;
+    int64_t          rate;
+    int              loop;
+} rimg_data_opts_t;
+
+/*
+ * Builds a data item from payload_len bytes into out, which holds out_cap
+ * bytes and does not overlap payload. The item is payload_len + 0x140
+ * bytes. Runs icon decoding, then data steps 1 to 9. At step 5 an out_cap
+ * below the item length gives RIMG_E_IO.
+ * Returns RIMG_OK and sets *out_len to the item length, or the code of the
+ * first failed check. On a failure *out_len is 0 and the bytes of out are
+ * undefined. A NULL opts, out or out_len, or a NULL payload with a non-zero
+ * payload_len, returns RIMG_E_IO before any step. *out_len is 0 then too,
+ * if out_len is not NULL.
+ */
+int rimg_data(const void *payload, size_t payload_len, const rimg_data_opts_t *opts,
+              void *out, size_t out_cap, size_t *out_len);
+```
+
+`rimg_data()` writes an item of exactly `payload_len + 0x140` bytes. A buffer that is too small fails at step 5, after the checks of steps 1 to 4, so their codes come first. The C function reads the label with `ini_parse()` of `ini.h`. `rimg.py` holds a port of that parser, and the vectors keep the two alike.
+
 An `icon_format` outside the enum returns `RIMG_E_IO`, as an unknown `--icon-format` does in `rimg.py`.
 
 `rimg_pack()` writes an image of exactly this many bytes:
@@ -522,7 +838,7 @@ Both functions decode the PBM themselves. A C host test then runs every vector a
 | File | Content |
 |---|---|
 | `vectors.ini` | One section per vector |
-| `*.in` | The input of each vector: an image for seal, a payload for pack |
+| `*.in` | The input of each vector: an image for seal, a payload for pack and for data |
 | `*.out` | The expected output of each vector that succeeds |
 | `icon_*` | Icon files that vectors name |
 | `generate.py` | Writes every other file |
@@ -531,12 +847,14 @@ Both functions decode the PBM themselves. A C host test then runs every vector a
 
 | Key | Meaning |
 |---|---|
-| `op` | `seal` or `pack` |
+| `op` | `seal`, `pack` or `data` |
 | `input` | The input file, in the same folder |
-| `magic`, `subtype`, `load_addr`, `mem_size`, `entry` | Pack inputs. Numbers are C literals, decimal or `0x` hex. |
+| `magic`, `subtype`, `load_addr`, `mem_size`, `entry` | Pack inputs. Numbers are C literals, decimal or `0x` hex. A data vector has `subtype` alone of these. |
 | `name`, `image_version`, `abi_version`, `title` | Inputs as text. A quoted empty value is an empty text, which is not the same as an absent key. |
 | `meta` | `yes` or `no`. Absent follows the magic. |
 | `icon`, `icon_format` | The icon file and its format. `icon_format` absent means `auto`. |
+| `rate` | Data input: the rate of an audio item, a C literal. Absent is an input that is not given. |
+| `loop` | Data input: `yes` sets the loop flag. Absent means no. |
 | `expect` | `ok` or the `@RC` name of the code |
 | `output` | The expected file. Present only when `expect` is `ok`. |
 
@@ -546,6 +864,47 @@ A key that is absent is an input that is not given. A vector that expects a fail
 
 1. `tools/rimg.py` gives every expected output and code.
 2. `generate.py` run again writes the same files, byte for byte.
-3. The `seal` and `pack` commands give the same bytes as the functions for every vector that succeeds.
+3. The `seal`, `pack` and `data` commands give the same bytes as the functions for every vector that succeeds.
 
 A change to `rimg.py` that changes a vector is a change to this spec. The vectors cover each code a sealer returns: `io`, `magic`, `version`, `size`, `bounds` and `abi`. Seal computes the CRC, so it never returns `crc`.
+
+### Data item vectors
+
+29 vectors with `op = data` check the [data steps](#data-steps). Each one names its kind in `subtype`.
+
+`tools/rimg.py` and `rimg_data()` both give every one of them.
+
+These build an item. Expect `ok`:
+
+1. Vector `data_raw`: program data of one byte. The smallest data item, `0x141` bytes.
+2. Vector `data_raw_full`: program data of 64 bytes with a name, an image version, a title and a `P1` icon. It shows that the header fields and the META block work as for a program.
+3. Vector `data_audio_8000`: audio of 8000 bytes with no `rate`. The rate field holds 8000 and the flags field 0. One second is the shortest payload.
+4. Vector `data_audio_hi_loop`: audio of 37500 bytes with `rate` 37500 and `loop`. The rate field holds 37500 and the flags field 1.
+5. Vector `data_text`: a text with a tab, a line feed, a carriage return before a line feed, and no line end on its last line.
+6. Vector `data_text_max`: a text of 32768 bytes, the largest one.
+7. Vector `data_label`: the label of the example in [The label of a tape](#the-label-of-a-tape), with a title and a `P4` icon.
+8. Vector `data_label_min`: a label that holds `version = 1` and nothing else.
+9. Vector `data_label_later`: a label with `version = 2`, a `start` that is no file name and two keys that name one file. The tool checks its syntax alone.
+10. Vector `data_label_max`: a label of 2048 bytes, the largest one.
+
+These fail:
+
+11. Vector `data_err_icon_first`: `subtype` 9 and a 16x16 icon. Expect `size`. The icon is decoded before step 1.
+12. Vector `data_err_kind_program`: `subtype` 1. Expect `bounds`. A program is no data item.
+13. Vector `data_err_kind_6`: `subtype` 6. Expect `bounds`.
+14. Vector `data_err_rate`: audio with `rate` 44100. Expect `bounds`.
+15. Vector `data_err_rate_text`: an empty text with `rate` 8000. Expect `bounds`. Step 2 comes before step 3.
+16. Vector `data_err_loop_label`: a label with `loop`. Expect `bounds`.
+17. Vector `data_err_empty`: program data of no byte. Expect `size`.
+18. Vector `data_err_audio_short`: audio of 7999 bytes at 8000 Hz. Expect `size`.
+19. Vector `data_err_audio_short_hi`: audio of 8000 bytes at 37500 Hz. Expect `size`. One second is `rate` bytes, not 8000.
+20. Vector `data_err_text_long`: a text of 32769 bytes whose last byte is `0x80`. Expect `size`. Step 3 comes before step 4.
+21. Vector `data_err_text_high`: a text with the bytes `0xC3 0xA9`. Expect `io`.
+22. Vector `data_err_text_ctrl`: a text with the byte `0x07`. Expect `io`.
+23. Vector `data_err_text_cr`: a text with a carriage return that no line feed follows. Expect `io`.
+24. Vector `data_err_label_long`: a label of 2049 bytes. Expect `size`.
+25. Vector `data_err_label_syntax`: a label with a line that is no section, no key and no comment. Expect `io`.
+26. Vector `data_err_label_start`: a label whose `start` is `INTRO.TXT`. Expect `io`.
+27. Vector `data_err_label_item`: a label whose key `1` names `TOOLONGNAME.HTP`. Expect `io`.
+28. Vector `data_err_label_twice`: a label whose keys `1` and `2` name `SIDE_A.HTP` and `side_a.htp`. Expect `io`. Names compare without case.
+29. Vector `data_err_name_17`: a name of 17 bytes. Expect `version`, the code of seal step 6.

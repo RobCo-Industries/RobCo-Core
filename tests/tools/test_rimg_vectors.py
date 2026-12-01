@@ -1,4 +1,4 @@
-"""tools/rimg.py against the seal and pack vectors in tests/vectors/rimg/.
+"""tools/rimg.py against the seal, pack and data vectors in tests/vectors/rimg/.
 
 The vectors are the contract of docs/spec/IMAGE_FORMAT.md, section Test
 vectors. A C sealer must reproduce the same bytes and codes.
@@ -6,6 +6,7 @@ vectors. A C sealer must reproduce the same bytes and codes.
 
 import filecmp
 import os
+import re
 import subprocess
 import sys
 
@@ -18,7 +19,8 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import rimg  # noqa: E402
 
 KEYS = {"op", "input", "magic", "subtype", "load_addr", "name", "image_version", "abi_version",
-        "mem_size", "entry", "meta", "title", "icon", "icon_format", "expect", "output"}
+        "mem_size", "entry", "meta", "title", "icon", "icon_format", "rate", "loop", "expect",
+        "output"}
 
 
 def unquote(value):
@@ -75,6 +77,11 @@ def apply(v):
         data = load(v["input"])
         if v["op"] == "seal":
             out = rimg.seal(data, v.get("name"), version, v.get("title"), icon)
+        elif v["op"] == "data":
+            out = rimg.data_item(data, int(v["subtype"], 0), v.get("name"), version or 0,
+                                 v.get("title"), icon,
+                                 int(v["rate"], 0) if "rate" in v else None,
+                                 v.get("loop") == "yes")
         else:
             assert v["op"] == "pack", v
             out = rimg.pack(data, v["magic"], int(v["subtype"], 0), int(v["load_addr"], 0),
@@ -102,7 +109,27 @@ def test_vector(v):
 def test_vectors_cover_every_code_a_sealer_returns():
     codes = {v["expect"] for v in VECTORS}
     assert codes == {"ok", "io", "magic", "version", "size", "bounds", "abi"}
-    assert {v["op"] for v in VECTORS} == {"seal", "pack"}
+    assert {v["op"] for v in VECTORS} == {"seal", "pack", "data"}
+
+
+def test_data_vectors_match_the_spec():
+    """The numbered list of "Data item vectors" names each data vector and its code."""
+    with open(os.path.join(ROOT, "docs", "spec", "IMAGE_FORMAT.md"), encoding="utf-8") as f:
+        text = f.read()
+    part = text.split("### Data item vectors", 1)[1].split("\n## ", 1)[0]
+    spec = []
+    for line in part.splitlines():
+        m = re.match(r"\d+\. Vector `(\w+)`:", line)
+        if not m:
+            continue
+        code = re.search(r"Expect `(\w+)`", line)
+        spec.append((m.group(1), code.group(1) if code else None))
+    assert len(spec) == 29
+    assert all(code is None for _, code in spec[:10])
+    assert all(code is not None for _, code in spec[10:])
+    spec = [(name, code or "ok") for name, code in spec]
+    data = [(v["id"], v["expect"]) for v in VECTORS if v["op"] == "data"]
+    assert spec == data
 
 
 def test_generator_reproduces_the_committed_files(tmp_path):
@@ -122,6 +149,13 @@ def test_command_line_gives_the_same_bytes(tmp_path, v):
     args = [sys.executable, TOOL, v["op"], os.path.join(VEC, v["input"]), "-o", str(out)]
     if v["op"] == "pack":
         args += ["--magic", v["magic"], "--subtype", v["subtype"], "--load-addr", v["load_addr"]]
+    if v["op"] == "data":
+        kinds = {value: name for name, value in rimg.DATA_KINDS.items()}
+        args += ["--kind", kinds[int(v["subtype"], 0)]]
+        if "rate" in v:
+            args += ["--rate", v["rate"]]
+        if v.get("loop") == "yes":
+            args.append("--loop")
     for key in ("name", "image_version", "abi_version", "mem_size", "entry", "title",
                 "icon_format"):
         if key in v:
