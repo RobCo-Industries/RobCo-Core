@@ -270,6 +270,12 @@ def load(path):
     return data
 
 
+def fits_image_header(version):
+    """True when an image header can hold the version: docs/spec/IMAGE_FORMAT.md, Inputs."""
+    major, minor, patch = (int(p) for p in version.split("."))
+    return major <= 65535 and minor <= 255 and patch <= 255
+
+
 def shape_errors(data):
     """Every problem in the manifest's shape."""
     if not isinstance(data, dict):
@@ -294,6 +300,9 @@ def shape_errors(data):
         version, commit = entry.get("version"), entry.get("commit")
         if not isinstance(version, str) or not VERSION_RE.fullmatch(version):
             errors.append(f"{name}: version {version!r} is not MAJOR.MINOR.PATCH")
+        elif not fits_image_header(version):
+            errors.append(f"{name}: version {version!r} does not fit an image header, "
+                          f"at most 65535.255.255")
         if not isinstance(commit, str) or not COMMIT_RE.fullmatch(commit):
             errors.append(f"{name}: commit {commit!r} is not 40 lower-case hex digits")
     return errors

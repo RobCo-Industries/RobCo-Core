@@ -170,6 +170,12 @@ VECTORS = [
     ("twice_escaped",
      raw_replace(b"\n  }\n}\n", b'\n  },\n  "\\u0073uite": "suite-2026.12"\n}\n'),
      "refused", None),
+    ("ok_version_at_limit",
+     change(setter("repositories", "RobCo-Core", "version", "65535.255.255")), "ok", None),
+    ("limit_major", change(uos("version", "65536.0.0")), "refused", 1),
+    ("limit_minor", change(uos("version", "0.256.0")), "refused", 1),
+    ("limit_patch", change(uos("version", "0.0.256")), "refused", 1),
+    ("limit_long", change(uos("version", "0.1." + "9" * 30)), "refused", 1),
 ]
 
 
