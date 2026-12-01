@@ -214,7 +214,7 @@ const char *rimg_strerror(int code);
 /*
  * Sealing and packing, src/lib/rimg_seal.c. See IMAGE_FORMAT.md,
  * "Sealing and packing". They give the same bytes and codes as
- * tools/rimg.py seal and pack. Touches no hardware.
+ * tools/rimg.py seal, pack and data. Touches no hardware.
  */
 
 /* Icon file formats, as rimg.py --icon-format. */
@@ -286,6 +286,36 @@ int rimg_seal(const void *image, size_t len, const rimg_seal_opts_t *opts, void 
  * RIMG_E_IO before any step. *out_len is 0 then too, if out_len is not NULL.
  */
 int rimg_pack(const void *payload, size_t payload_len, const rimg_pack_opts_t *opts,
+              void *out, size_t out_cap, size_t *out_len);
+
+/*
+ * Data item inputs. seal holds name, image_version, title and icon, as for
+ * pack. The numbers are signed and 64 bits wide so that steps 1 and 2 see
+ * a value out of range.
+ *   subtype   RIMG_HOLO_DATA, RIMG_HOLO_AUDIO, RIMG_HOLO_TEXT or RIMG_HOLO_LABEL.
+ *   rate      Audio alone: 8000 or 37500. Absent: 8000.
+ *   loop      Audio alone: a value other than 0 sets RIMG_DATA_FLAG_LOOP.
+ */
+typedef struct rimg_data_opts {
+    rimg_seal_opts_t seal;
+    int64_t          subtype;
+    int              has_rate;
+    int64_t          rate;
+    int              loop;
+} rimg_data_opts_t;
+
+/*
+ * Builds a data item from payload_len bytes into out, which holds out_cap
+ * bytes and does not overlap payload. The item is payload_len + 0x140
+ * bytes. Runs icon decoding, then data steps 1 to 9. At step 5 an out_cap
+ * below the item length gives RIMG_E_IO.
+ * Returns RIMG_OK and sets *out_len to the item length, or the code of the
+ * first failed check. On a failure *out_len is 0 and the bytes of out are
+ * undefined. A NULL opts, out or out_len, or a NULL payload with a non-zero
+ * payload_len, returns RIMG_E_IO before any step. *out_len is 0 then too,
+ * if out_len is not NULL.
+ */
+int rimg_data(const void *payload, size_t payload_len, const rimg_data_opts_t *opts,
               void *out, size_t out_cap, size_t *out_len);
 #endif
 

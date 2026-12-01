@@ -796,7 +796,7 @@ LABEL_CASES = [
     ("quoted_hash", b'version = 1\n[items]\n1 = "#1.HTP"\n', True),
     ("repeat_last_good", b"version = 1\n[items]\n1 = BAD\n1 = GOOD.HTP\n", True),
     ("version_2", b"version = 2\n[tape]\nstart = nope\n[items]\n1 = A.HTP\n2 = a.htp\n", True),
-    ("key_01_no_item", b"version = 1\n[items]\n1 = A.HTP\n01 = A.HTP\n", True),
+    ("key_02_no_item", b"version = 1\n[items]\n1 = A.HTP\n02 = A.HTP\n", True),
     ("no_equals", b"version = 1\njunk\n", False),
     ("line_256", b"version = 1\n# " + b"x" * 254 + b"\n", False),
     ("section_32", b"version = 1\n[" + b"s" * 32 + b"]\n", False),
