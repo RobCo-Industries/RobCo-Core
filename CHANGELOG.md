@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `tools/release/manifest.py` refuses a version above `65535.255.255`, the largest an image header holds.
+- `tools/release/manifest.py` refuses a manifest in which an object gives a key twice. It kept the last value before.
+- `tools/release/manifest.py` and `tools/release/assemble.py` take only the ASCII digits `0` to `9` in a suite name and a version. They took every Unicode decimal digit before.
+- Suite manifest vectors in `tests/vectors/suite/`: one JSON file per case and `vectors.ini` with the result and the count of problems. `tests/tools/test_release_manifest_vectors.py` runs them through `tools/release/manifest.py`, as a function and from the command line. A reader in another language runs the same files.
 - 29 data item vectors in `tests/vectors/rimg/`, with `op = data` and the new keys `rate` and `loop`. `tests/tools/test_rimg_vectors.py` runs them through `tools/rimg.py` and checks their names against `IMAGE_FORMAT.md`. `tests/host/test_rimg_seal.c` runs them through `rimg_data()`.
 - `rimg_data()` in `src/lib/rimg_seal.c` builds a data item in C, with the bytes and the codes of `tools/rimg.py data`. It reads a label with `ini_parse()`.
 - `tools/rimg.py data` builds a data item from a payload: program data, audio at 8000 or 37500 Hz with an optional loop flag, text, or the label of a tape. It refuses a text with a byte outside the text set, audio shorter than one second, and a label that does not parse, names a file that is no `NAME.HTP`, or names one file twice. It does not convert sound. `rimg.py info` prints `kind=` for a `ROBCO78` file and the five fields of the data block for a data item.
