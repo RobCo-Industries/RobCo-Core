@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Events table of `BOOT_PROTOCOL.md` names who prints `keyboard`: the first stage, the boot agent, the maintenance image, the diagnostics image and UOS. `tests/tools/test_boot_markers.py` holds that cell, the `mode` reason of `holo_kill` and the `keyboard` source of `shell_request`.
 - Tests: the spec examples hold the size table of a golden image to twice the logical surface, the two byte counts to the pair, and the table of stated sizes to its six rows. The link check knows `BOARD_SUPPORT.md`.
 - `STUDIO_CLI.md`, "The size of a golden image": a golden image has the size of the screen it was taken from, 640 by 480, and the list of sizes is closed with that one pair. Before, `IHDR` could state up to 2^31 - 1 pixels a side, and the header was the only limit of what a reader inflated. A reader checks the length of a chunk against the file, then the pair, then inflates at most 922,080 or 922,500 bytes. The builder, the checker, `robco test` and `--update-golden` hold the rule. A capture of another size fails its step with `size` on the header of the PPM.
 - `SDK_PACKAGE.md`, "Limits": one more row for the pixel data of a golden image, and a table of every size that a file states for itself with the rule that bounds it: a zip entry, an entry of a tool archive, a golden image, a capture, a PBM icon and the header of a tape. `IMAGE_FORMAT.md`, "Icon decoding": a reader holds 32 by 32 before it reads a pixel and takes no size from the header.
