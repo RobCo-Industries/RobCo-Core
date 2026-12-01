@@ -198,7 +198,7 @@ A size that a file states for its own content is never a bound. A reader reserve
 | The width and the height of a PBM icon | A tool that builds, the check of a template, the checker | 32 by 32, by [Icon decoding](./IMAGE_FORMAT.md#icon-decoding). The result is always 128 bytes. |
 | `file_size` and `mem_size` of the header of a tape | A tool that seals | [Seal steps](./IMAGE_FORMAT.md#seal-steps) 5 and 12: `file_size` equals the length of the image the tool holds, and `load_addr + mem_size` stays inside the slot. A tool reserves nothing by either field. |
 
-State: RobCo-Studio and the checker hold every limit of the first table but its last row. RobCo-Studio has no `robco test` and reads no golden image. The checker stops at what the header of a golden image asks for, and does not hold the size of 640 by 480 yet.
+State: RobCo-Studio and the checker hold every limit of the first table but its last row. RobCo-Studio has no `robco test` and reads no golden image. The checker holds the last row too: it refuses a golden image of another size before it inflates anything.
 
 ### The cache folder
 

@@ -1612,11 +1612,17 @@ def check_scenario(tid, path, data, substitute, paths, held, fail):
 
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
+# The sizes of a golden image, by STUDIO_CLI.md "The size of a golden image".
+GOLDEN_SIZES = ((640, 480),)
+
 
 def png_problem(data):
     """Why bytes are not a PNG of STUDIO_CLI.md "Golden images", or None:
-    8 bits per channel, colour type 2, no alpha and no palette. It checks
-    every chunk and inflates the pixel data to its exact length."""
+    8 bits per channel, colour type 2, no alpha and no palette, and a size
+    of GOLDEN_SIZES. It makes the three checks of "The size of a golden
+    image" in their order: the length of each chunk against the file, the
+    size of IHDR before it inflates a byte, then the pixel data inflated to
+    its exact length."""
     if not data.startswith(PNG_SIGNATURE):
         return "no PNG signature"
     at, chunks = len(PNG_SIGNATURE), []
@@ -1643,8 +1649,9 @@ def png_problem(data):
     hdr = chunks[0][1]
     w, h = int.from_bytes(hdr[0:4], "big"), int.from_bytes(hdr[4:8], "big")
     depth, colour, method, filt, interlace = hdr[8:13]
-    if not (0 < w < 1 << 31 and 0 < h < 1 << 31):
-        return "the width or the height is 0 or too large"
+    if (w, h) not in GOLDEN_SIZES:
+        sizes = ", ".join(f"{a} by {b}" for a, b in GOLDEN_SIZES)
+        return f"the size is {w} by {h}, not {sizes}"
     if depth != 8 or colour != 2:
         return f"bit depth {depth} and colour type {colour}, not 8 and 2"
     if method != 0 or filt != 0 or interlace not in (0, 1):

@@ -1074,7 +1074,7 @@ A capture is held to the table too. A `screen` step reads the header of the PPM 
 
 That holds with and without `--update-golden`. So the tool never keeps, compares or writes an image of another size.
 
-State: the checker makes checks 1 and 3. It does not hold the table yet: it accepts a width and a height from 1 to 2^31 - 1, so the header is still its only limit. RobCo-Studio has no `robco test` and reads no golden image. The golden image of `holotape-c` and the suite's own full captures are 640 by 480.
+State: the checker makes the three checks in their order. RobCo-Studio has no `robco test` and reads no golden image. The golden image of `holotape-c` and the suite's own full captures are 640 by 480.
 
 ### Time
 

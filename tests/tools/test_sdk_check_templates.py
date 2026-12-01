@@ -26,7 +26,7 @@ import sdk_check as pkg  # noqa: E402
 COMMIT = "3" * 40
 
 
-def png(w=4, h=3, depth=8, colour=2, interlace=0, extra=(), raw=None):
+def png(w=640, h=480, depth=8, colour=2, interlace=0, extra=(), raw=None):
     """A PNG of w x h black pixels, or of the given filtered rows `raw`."""
     def chunk(kind, body):
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
@@ -36,6 +36,15 @@ def png(w=4, h=3, depth=8, colour=2, interlace=0, extra=(), raw=None):
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
             + b"".join(chunk(k, b) for k, b in extra)
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+# The good golden image, 640 by 480, built once: its rows are about 922 KB.
+PNG = png()
+# One plain row of a 640 by 480 image: filter type 0 and 640 black pixels.
+ROW = b"\0" + bytes(3 * 640)
+# The rows of an interlaced 640 by 480 image: seven passes, as (pixels, rows).
+ADAM7 = ((80, 60), (80, 60), (160, 60), (160, 120), (320, 120), (320, 240), (640, 240))
+INTERLACED_RAW = b"".join(b"\0" + bytes(3 * pw) for pw, ph in ADAM7 for _ in range(ph))
 
 
 OTHER_TOML = (b'format = 1\n\n[project]\nname = "@NAME@"\nversion = "1.0.0"\n'
@@ -50,7 +59,7 @@ def good_files():
         "holotape-c/icon.pbm": b"P1\n32 32\n" + b"0" * 1024 + b"\n",
         "holotape-c/robco.toml": pkg.HOLOTAPE_C_BYTES["robco.toml"],
         "holotape-c/src/main.c": b"/* SPDX-License-Identifier: MIT */\n#include <pipos/pip.h>\n",
-        "holotape-c/tests/golden/start/ready.png": png(),
+        "holotape-c/tests/golden/start/ready.png": PNG,
         "holotape-c/tests/start.toml": pkg.HOLOTAPE_C_BYTES["tests/start.toml"],
     }
     return files
@@ -826,7 +835,7 @@ def scenario(body):
     return b"format = 1\n\n" + body
 
 
-GOLDEN = {"tests/golden/s/ready.png": (png(), False)}
+GOLDEN = {"tests/golden/s/ready.png": (PNG, False)}
 
 SCENARIO_ROWS = [
     ("Start.toml", scenario(b'[[step]]\nexit = 0\n'),
@@ -919,21 +928,19 @@ GOLDEN_ROWS = [
     ("PLTE", png(extra=[(b"PLTE", bytes(3))]), "a PLTE chunk"),
     ("tRNS", png(extra=[(b"tRNS", bytes(6))]), "a tRNS chunk"),
     ("unknown critical", png(extra=[(b"ABCD", b"")]), "an unknown critical chunk"),
-    ("bad crc", png()[:-1] + bytes([png()[-1] ^ 1]), "the CRC of a b'IEND' chunk is wrong"),
-    ("short pixels", png(raw=b"\0" + bytes(12)), "the pixel data is shorter"),
-    ("long pixels", png(raw=bytes(13 * 4)), "the pixel data is longer"),
-    ("trailing bytes", png() + b"x", "bytes follow IEND"),
-    ("no IEND", png()[:-12], "no IEND chunk"),
-    ("zero width", png(w=0, raw=b""), "the width or the height is 0"),
-    ("filter 5", png(raw=b"\0" + bytes(12) + b"\5" + bytes(12) + b"\0" + bytes(12)),
+    ("bad crc", PNG[:-1] + bytes([PNG[-1] ^ 1]), "the CRC of a b'IEND' chunk is wrong"),
+    ("short pixels", png(raw=ROW * 479), "the pixel data is shorter"),
+    ("long pixels", png(raw=ROW * 480 + b"\0"), "the pixel data is longer"),
+    ("trailing bytes", PNG + b"x", "bytes follow IEND"),
+    ("no IEND", PNG[:-12], "no IEND chunk"),
+    ("filter 5", png(raw=ROW * 240 + b"\5" + bytes(3 * 640) + ROW * 239),
      "a row starts with the filter type 5, not 0 to 4"),
-    ("filter 255 first", png(raw=b"\xff" + bytes(12) + b"\0" + bytes(24)),
+    ("filter 255 first", png(raw=b"\xff" + bytes(3 * 640) + ROW * 479),
      "a row starts with the filter type 255"),
-    ("filter 5 last interlaced row", png(w=9, h=9, interlace=1, raw=b"".join(
-        b"\0" + bytes(3 * pw) for pw, ph in ((2, 2), (1, 2), (3, 1), (2, 3), (5, 2), (4, 5),
-                                             (9, 4)) for _ in range(ph))[:-28] + b"\5" + bytes(27)),
+    ("filter 5 last interlaced row",
+     png(interlace=1, raw=INTERLACED_RAW[:-len(ROW)] + b"\5" + bytes(3 * 640)),
      "a row starts with the filter type 5"),
-    ("bad zlib", png()[:33] + chunk(b"IDAT", b"xx") + chunk(b"IEND", b""),
+    ("bad zlib", PNG[:33] + chunk(b"IDAT", b"xx") + chunk(b"IEND", b""),
      "the pixel data does not inflate"),
 ]
 
@@ -948,18 +955,49 @@ def test_golden_image_rules(tmp_path, data, text):
 
 
 @pytest.mark.parametrize("data", [
-    png(), png(w=1, h=1), png(w=9, h=9, interlace=1, raw=b"".join(
-        b"\0" + bytes(3 * pw) for pw, ph in ((2, 2), (1, 2), (3, 1), (2, 3), (5, 2), (4, 5),
-                                             (9, 4)) for _ in range(ph))),
+    PNG, png(interlace=1, raw=INTERLACED_RAW),
     png(extra=[(b"tEXt", b"k\0v")]),
-    png(raw=b"".join(bytes([t]) + bytes(12) for t in (1, 4, 2))),
-    png(w=1, h=5, raw=b"".join(bytes([t]) + bytes(3) for t in range(5))),
-], ids=["4x3", "1x1", "interlaced", "text chunk", "filters 1 4 2", "filters 0 to 4"])
+    png(raw=b"".join(bytes([i % 5]) + bytes(3 * 640) for i in range(480))),
+], ids=["plain", "interlaced", "text chunk", "filters 0 to 4"])
 def test_golden_images_that_pass(tmp_path, data):
     files = good_files()
     files["holotape-c/tests/golden/start/ready.png"] = data
     status, out = check(write(tmp_path, files=files))
     assert status == 0, out
+
+
+@pytest.mark.parametrize("w,h,raw", [
+    (1, 1, None), (4, 3, None), (320, 240, None), (641, 480, None), (640, 481, None),
+    (480, 640, None), (0, 480, b""), ((1 << 31) - 1, (1 << 31) - 1, b"abc"),
+], ids=["1x1", "4x3", "320x240", "641x480", "640x481", "480x640", "0x480", "2^31-1"])
+def test_golden_image_of_another_size(tmp_path, w, h, raw):
+    files = good_files()
+    files["holotape-c/tests/golden/start/ready.png"] = png(w=w, h=h, raw=raw)
+    assert_fails(write(tmp_path, files=files),
+                 "holotape-c/tests/golden/start/ready.png: not a golden image: "
+                 f"the size is {w} by {h}, not 640 by 480")
+
+
+def test_the_size_is_checked_before_anything_inflates(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("inflated")
+    monkeypatch.setattr(pkg.zlib, "decompressobj", boom)
+    assert pkg.png_problem(png(w=1, h=1)) == "the size is 1 by 1, not 640 by 480"
+    with pytest.raises(AssertionError, match="inflated"):
+        pkg.png_problem(PNG)
+
+
+def test_golden_sizes_are_the_table_of_the_spec():
+    text = open(os.path.join(ROOT, "docs", "spec", "STUDIO_CLI.md"), encoding="utf-8").read()
+    head = "| Width | Height | The screen |"
+    rows = text[text.index(head):].split("\n")[2:]
+    pairs = []
+    for r in rows:
+        if not r.startswith("|"):
+            break
+        cells = [c.strip() for c in r.strip("|").split("|")]
+        pairs.append((int(cells[0]), int(cells[1])))
+    assert tuple(pairs) == pkg.GOLDEN_SIZES
 
 
 # ---- the package as RobCo-Reel builds it ---------------------------------------------

@@ -178,7 +178,7 @@ Pip-OS, in its own repository, implements ABI 2.0. Its controls have run in QEMU
 | The code `project: path`, and the cache checks in every command | Specified. RobCo-Studio implements them. |
 | What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio makes the nine checks. It reads no scenario file of a template, since it has no `robco test` yet. |
 | The environment of a program the tool starts: one closed table per system, for `gcc`, `objcopy` and QEMU | Specified. RobCo-Studio passes the environment of the person on to `gcc` and `objcopy` today. The rows for QEMU are not verified on a real start. |
-| The size of a golden image: 640 by 480, checked on the header before anything is inflated | Specified. The checker does not hold the size yet. RobCo-Studio reads no golden image. |
+| The size of a golden image: 640 by 480, checked on the header before anything is inflated | Specified. The checker holds it. RobCo-Studio reads no golden image. |
 
 ### SFX_MODEL.md
 
