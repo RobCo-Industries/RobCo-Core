@@ -68,6 +68,22 @@ OK, E_NOFILE, E_IO, E_MAGIC, E_VERSION, E_SIZE, E_BOUNDS, E_ABI, E_CRC = range(9
 ERR_NAMES = ["ok", "nofile", "io", "magic", "version", "size", "bounds", "abi", "crc"]
 EX_USAGE = 64
 
+DATA_OFFSET = 0x120
+DATA_SIZE = 32
+DATA_END = DATA_OFFSET + DATA_SIZE
+DATA_STUB = 0xEAFFFFFE
+DATA_FILE_MAX = 0x7FFFFFFF
+DATA_FLAG_LOOP = 1
+DATA_FMT = "<IIHHI16s"
+DATA_FIELDS = ("data_offset", "data_size", "format", "flags", "rate", "reserved")
+TEXT_MAX = 32768
+LABEL_MAX = 2048
+LABEL_FILE = "TAPE.HTP"
+RATES = (8000, 37500)
+# ROBCO78 subtypes by name. Programs have a slot, data items have none.
+KIND_NAMES = {0: "game", 1: "utility", 2: "data", 3: "audio", 4: "text", 5: "label"}
+DATA_KINDS = {"data": 2, "audio": 3, "text": 4, "label": 5}
+
 
 class RimgError(Exception):
     def __init__(self, code, msg):
@@ -79,6 +95,11 @@ def parse_header(data):
     if len(data) < HDR_END:
         raise RimgError(E_IO, f"file is {len(data)} bytes, shorter than the header")
     return dict(zip(FIELDS, struct.unpack_from(HDR_FMT, data, HDR_OFFSET)))
+
+
+def parse_data(data):
+    """The fields of the data block of a data item, by DATA_FIELDS."""
+    return dict(zip(DATA_FIELDS, struct.unpack_from(DATA_FMT, data, DATA_OFFSET)))
 
 
 def magic_kind(magic):
@@ -115,20 +136,37 @@ def validate(data, fat_size=None, magic=None, slot=None, abi_major=None):
                                    " the META flag")
     # 3. File size. Like rimg_validate(), file_size must fit the bytes read
     # in every mode. Without --fat-size the file length is the expected size.
+    # A data item also holds its data block and stays below 2 GiB.
     expected = len(data) if not fat_size else fat_size
+    is_data = kind == "ROBCO78" and h["subtype"] in DATA_KINDS.values()
     min_size = HDR_END + (META_SIZE if h["flags"] & FLAG_META else 0)
+    if is_data:
+        min_size = DATA_END
     if (h["file_size"] < min_size or h["file_size"] > len(data)
+            or (is_data and h["file_size"] > DATA_FILE_MAX)
             or h["file_size"] != expected):
         raise RimgError(E_SIZE, f"file_size {h['file_size']} but expected {expected},"
                                 f" at least {min_size}, at most {len(data)} read")
-    # 4. Subtype, slot and memory bounds. A slot size of 0 uses the default.
-    default = SLOTS.get((kind, h["subtype"]))
-    if default is None:
-        raise RimgError(E_BOUNDS, f"subtype {h['subtype']} has no slot for {kind}")
-    base, size = slot if slot is not None and slot[1] else default
-    if (h["load_addr"] != base or h["mem_size"] < h["file_size"]
-            or h["load_addr"] + h["mem_size"] > base + size):
-        raise RimgError(E_BOUNDS, f"image does not fit the slot {base:#010x}+{size:#x}")
+    # 4. A data item: its structure, and never a slot.
+    if is_data:
+        if slot is not None and slot[1]:
+            raise RimgError(E_BOUNDS, "a data item has no slot")
+        if h["load_addr"] != 0 or h["mem_size"] != h["file_size"]:
+            raise RimgError(E_BOUNDS, "a data item has load_addr 0 and mem_size equal"
+                                      " to file_size")
+        d = parse_data(data)
+        if (d["data_offset"] < DATA_END or d["data_size"] < 1
+                or d["data_offset"] + d["data_size"] > h["file_size"]):
+            raise RimgError(E_BOUNDS, "the payload of the data item is not inside the file")
+    else:
+        # Subtype, slot and memory bounds. A slot size of 0 uses the default.
+        default = SLOTS.get((kind, h["subtype"]))
+        if default is None:
+            raise RimgError(E_BOUNDS, f"subtype {h['subtype']} has no slot for {kind}")
+        base, size = slot if slot is not None and slot[1] else default
+        if (h["load_addr"] != base or h["mem_size"] < h["file_size"]
+                or h["load_addr"] + h["mem_size"] > base + size):
+            raise RimgError(E_BOUNDS, f"image does not fit the slot {base:#010x}+{size:#x}")
     # 5. ABI major.
     # An ABI major of 0 uses the default, as in rimg_validate().
     want = abi_major if abi_major else ABI_MAJOR[kind]

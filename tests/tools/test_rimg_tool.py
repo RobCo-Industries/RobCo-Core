@@ -140,6 +140,34 @@ def rom_major_1():
                   load_addr=0x400000)
 
 
+def data_bytes(subtype=3, payload=b"\x80" * 8000, load_addr=0, mem_delta=0,
+               data_offset=0x140, data_size=None, fmt=0, flags=0, rate=8000,
+               reserved=b"", abi=2 << 16, extra=b""):
+    """A sealed data item built by hand: stub, header, blank META, data block, payload."""
+    size = 0x140 + len(payload) + len(extra)
+    data = bytearray(size)
+    struct.pack_into("<I", data, 0, 0xEAFFFFFE)
+    struct.pack_into(rimg.HDR_FMT, data, 0x20, b"ROBCO78\0", 1, 64, 1, load_addr, size,
+                     size + mem_delta, 0, abi, 0, subtype, b"item", 0)
+    struct.pack_into("<IIHHI16s", data, 0x120, data_offset,
+                     len(payload) if data_size is None else data_size, fmt, flags, rate,
+                     reserved)
+    data[0x140:] = payload + extra
+    struct.pack_into("<I", data, 0x3C, rimg.image_crc(data, size))
+    return bytes(data)
+
+
+def data_corrupt():
+    data = bytearray(data_bytes())
+    data[0x200] ^= 1
+    return bytes(data)
+
+
+def data_short():
+    return sealed(magic=b"ROBCO78\0", subtype=3, abi=2 << 16, flags=1, size=0x130,
+                  load_addr=0)
+
+
 # (id, image bytes, extra verify args, expected code). One case per error code.
 CASES = [
     ("ok", lambda: sealed(), [], rimg.OK),
@@ -170,6 +198,25 @@ CASES = [
     ("abi_rom_major_1", lambda: rom_major_1(), [], rimg.E_ABI),
     ("abi_rom_major_1_asked", lambda: rom_major_1(), ["--abi-major", "1"], rimg.OK),
     ("crc", corrupt_payload, [], rimg.E_CRC),
+    *[(f"ok_data_kind_{k}", lambda k=k: data_bytes(subtype=k), [], rimg.OK) for k in range(2, 6)],
+    ("size_data_short", lambda: data_short(), [], rimg.E_SIZE),
+    ("bounds_data_load_addr", lambda: data_bytes(load_addr=0x800000), [], rimg.E_BOUNDS),
+    ("bounds_data_mem_size", lambda: data_bytes(mem_delta=1), [], rimg.E_BOUNDS),
+    ("bounds_data_offset", lambda: data_bytes(data_offset=0x13C), [], rimg.E_BOUNDS),
+    ("bounds_data_size_zero", lambda: data_bytes(data_size=0), [], rimg.E_BOUNDS),
+    ("bounds_data_past_end", lambda: data_bytes(data_size=8001), [], rimg.E_BOUNDS),
+    ("bounds_data_wrap", lambda: data_bytes(data_offset=0xFFFFFFF0, data_size=0x200), [],
+     rimg.E_BOUNDS),
+    ("bounds_data_slot_arg", lambda: data_bytes(), ["--slot-base", "0", "--slot-size",
+                                                    "0x400000"], rimg.E_BOUNDS),
+    ("bounds_kind_6", lambda: data_bytes(subtype=6), [], rimg.E_BOUNDS),
+    ("ok_data_later_format", lambda: data_bytes(fmt=7, flags=0xFFFF, rate=12345,
+                                                reserved=b"\xff" * 16), [], rimg.OK),
+    ("ok_data_offset_later", lambda: data_bytes(payload=b"\0" * 16 + b"\x80" * 8000,
+                                                data_offset=0x150, data_size=8000), [], rimg.OK),
+    ("ok_data_trailing", lambda: data_bytes(extra=b"more"), [], rimg.OK),
+    ("abi_data_major_1", lambda: data_bytes(abi=1 << 16), [], rimg.E_ABI),
+    ("crc_data", data_corrupt, [], rimg.E_CRC),
 ]
 
 
@@ -193,6 +240,17 @@ def test_verify_order_magic_before_crc(tmp_path):
 
 def test_verify_order_bounds_before_abi(tmp_path):
     data = sealed(load_addr=0x9000, abi=5 << 16)
+    assert run("verify", write(tmp_path, data)).returncode == rimg.E_BOUNDS
+
+
+def test_verify_order_data_size_before_bounds(tmp_path):
+    data = sealed(magic=b"ROBCO78\0", subtype=3, abi=2 << 16, flags=1, size=0x130,
+                  load_addr=0x800000)
+    assert run("verify", write(tmp_path, data)).returncode == rimg.E_SIZE
+
+
+def test_verify_order_data_bounds_before_abi(tmp_path):
+    data = data_bytes(data_size=0, abi=1 << 16)
     assert run("verify", write(tmp_path, data)).returncode == rimg.E_BOUNDS
 
 
@@ -283,6 +341,25 @@ def test_layout_matches_rimg_h():
     assert re.findall(r"\[(\d+)\]", meta) == [str(rimg.TITLE_SIZE), str(rimg.ICON_SIZE)]
     # The ROM1 and holotape subtypes pack uses.
     assert num("RIMG_ROM1_SYSTEM") == 0 and num("RIMG_HOLO_UTILITY") == 1
+    # Data items: the kinds, the constants and the data block.
+    for name, value in (("DATA_OFFSET", rimg.DATA_OFFSET), ("DATA_SIZE", rimg.DATA_SIZE),
+                        ("DATA_END", rimg.DATA_END), ("DATA_STUB", rimg.DATA_STUB),
+                        ("DATA_FILE_MAX", rimg.DATA_FILE_MAX),
+                        ("DATA_FLAG_LOOP", rimg.DATA_FLAG_LOOP),
+                        ("TEXT_MAX", rimg.TEXT_MAX), ("LABEL_MAX", rimg.LABEL_MAX)):
+        assert num(f"RIMG_{name}") == value, name
+    assert defines["RIMG_LABEL_FILE"] == f'"{rimg.LABEL_FILE}"'
+    for kind, value in rimg.DATA_KINDS.items():
+        assert num(f"RIMG_HOLO_{kind.upper()}") == value
+    body = re.search(r"typedef struct __attribute__\(\(packed\)\) rimg_data \{(.*?)\}",
+                     text, re.S).group(1)
+    fmt, names = "<", []
+    for ctype, name, arr in re.findall(r"(\w+)\s+(\w+)(?:\[(\d+)\])?;", body):
+        fmt += f"{arr}s" if arr else sizes[ctype]
+        names.append(name)
+    assert fmt == rimg.DATA_FMT
+    assert tuple(names) == rimg.DATA_FIELDS
+    assert struct.calcsize(rimg.DATA_FMT) == rimg.DATA_SIZE == 32
 
 
 def test_parse_icon_formats(tmp_path):

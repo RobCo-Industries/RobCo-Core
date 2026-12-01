@@ -8,6 +8,13 @@
  *   0x20  rimg_header_t, 64 bytes
  *   0x60  rimg_meta_t, 192 bytes, only if flags bit 0 is set
  *   then  code and data
+ *
+ * A data item, ROBCO78 subtypes 2 to 5, holds no code:
+ *   0x00  0xEAFFFFFE, a branch to itself, padded to 0x20
+ *   0x20  rimg_header_t, 64 bytes
+ *   0x60  rimg_meta_t, 192 bytes
+ *   0x120 rimg_data_t, 32 bytes
+ *   0x140 the payload
  */
 
 #define RIMG_HDR_OFFSET     0x20
@@ -38,6 +45,27 @@
 #define RIMG_HOLO_GAME      0
 #define RIMG_HOLO_UTILITY   1
 #define RIMG_HOLO_DATA      2
+#define RIMG_HOLO_AUDIO     3
+#define RIMG_HOLO_TEXT      4
+#define RIMG_HOLO_LABEL     5
+
+/*
+ * Data items: ROBCO78 subtypes 2 to 5. A 32-byte data block at 0x120,
+ * then the payload. See docs/spec/IMAGE_FORMAT.md, "Data items".
+ *   RIMG_DATA_END       where a writer of this version puts the payload
+ *   RIMG_DATA_STUB      word 0 of a data item, a branch to itself
+ *   RIMG_DATA_FILE_MAX  the largest file_size of a data item
+ *   RIMG_LABEL_FILE     the file name of the label of a tape
+ */
+#define RIMG_DATA_OFFSET    0x120
+#define RIMG_DATA_SIZE      32
+#define RIMG_DATA_END       0x140
+#define RIMG_DATA_STUB      0xEAFFFFFE
+#define RIMG_DATA_FILE_MAX  0x7FFFFFFF
+#define RIMG_DATA_FLAG_LOOP (1 << 0)
+#define RIMG_TEXT_MAX       32768
+#define RIMG_LABEL_MAX      2048
+#define RIMG_LABEL_FILE     "TAPE.HTP"
 
 /*
  * Header defaults for the image start.S builds.
@@ -87,8 +115,18 @@ typedef struct __attribute__((packed)) rimg_meta {
     uint8_t icon[128];
 } rimg_meta_t;
 
+typedef struct __attribute__((packed)) rimg_data {
+    uint32_t data_offset;   /* file offset of the payload */
+    uint32_t data_size;     /* bytes of payload */
+    uint16_t format;        /* per kind, 0 today */
+    uint16_t flags;         /* audio: RIMG_DATA_FLAG_LOOP */
+    uint32_t rate;          /* audio: 8000 or 37500, else 0 */
+    uint8_t  reserved[16];  /* a writer writes 0, a reader ignores it */
+} rimg_data_t;
+
 _Static_assert(sizeof(rimg_header_t) == RIMG_HDR_SIZE, "rimg_header_t must be 64 bytes");
 _Static_assert(sizeof(rimg_meta_t) == RIMG_META_SIZE, "rimg_meta_t must be 192 bytes");
+_Static_assert(sizeof(rimg_data_t) == RIMG_DATA_SIZE, "rimg_data_t must be 32 bytes");
 
 #include <stddef.h>
 
@@ -108,6 +146,7 @@ typedef enum rimg_err {
  * What the loader accepts.
  *   magic      8 bytes, such as RIMG_MAGIC_BOOT. NULL accepts the three known magics.
  *   slot_base  Slot the image must fit. slot_size 0 uses the slot of the subtype.
+ *              A data item has no slot and validates only with slot_size 0.
  *   abi_major  ABI major. 0 uses the major of the magic: 2 for every magic.
  *              For BOOT it is the boot info version, for ROM1 and ROBCO78
  *              the Pip-OS ABI major.
@@ -135,6 +174,8 @@ int rimg_validate(const void *image, size_t avail, const rimg_expect_t *expect,
  * Runs steps 1 to 5 on the first 0x60 bytes of an image, before the rest
  * is read. `head` holds at least 0x60 bytes. `avail` is the size of the
  * whole file. Fewer than 0x60 bytes gives RIMG_E_IO. Reads only `head`.
+ * For a data item it runs the header part of step 4, load_addr and
+ * mem_size, and leaves the data block to rimg_validate().
  */
 int rimg_check_header(const void *head, size_t avail, const rimg_expect_t *expect);
 
