@@ -133,6 +133,45 @@ def test_the_events_section_says_what_it_leaves_out():
     assert "Events that this table does not list belong" in text
 
 
+def test_ready_names_the_screen_of_uos():
+    row = events_row("ready")
+    for word in ("`screen`", "`login`"):
+        assert word in row, f"ready lacks {word}"
+
+
+def test_login_has_a_line_per_attempt_and_a_line_per_state():
+    row = events_row("login")
+    for word in ("`result`", "`ok`", "`bad`", "`state`"):
+        assert word in row, f"login lacks {word}"
+
+
+def test_cmd_is_two_lines_at_least():
+    row = events_row("cmd")
+    for word in ("`state`", "start", "end"):
+        assert word in row, f"cmd lacks {word}"
+    assert "One after every command" not in row
+
+
+def test_nightly_steps_are_rows_with_their_keys():
+    import importlib.util
+    path = ROOT / "tools/nightly/boot_card.py"
+    spec = importlib.util.spec_from_file_location("nightly_boot_card", path)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    by = printed_by()
+    checked = 0
+    for chain, steps in tool.CHAINS.items():
+        for what, stage, ev, keys in steps:
+            if stage is None:
+                continue
+            assert stage in by.get(ev, ()), f"{chain}, {what}: {stage} does not print {ev}"
+            row = events_row(ev)
+            for key in keys:
+                assert f"`{key}" in row, f"{chain}, {what}: the {ev} row names no {key}"
+            checked += 1
+    assert checked >= 10, checked
+
+
 def test_holo_kill_names_the_mode_reason():
     row = events_row("holo_kill")
     for word in ("`mode`", "`eject`"):

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `BOOT_PROTOCOL.md`, Events: the keys of the rows that the "Must emit" table and the nightly run name, as each stage prints them. UOS gives `ready` a `screen`, `login` one line per attempt and one per state, `lockout` its start, seconds and end, `cmd` a start and an end line, and `handoff` `prev flags`. `halt` of Pip-OS also follows a held power button. Smaller fixes on `error`, `post_done`, `config` and `rom_kill`. A test ties each step of the nightly run to its row.
 - `BOOT_PROTOCOL.md`, Events: UOS prints `countdown` too, for the countdown of `SET HALT`, and the row gives its keys. A sentence says that an event the table does not list belongs to the stage that prints it, and that a reader outside that stage ignores it.
 - The state sentences of `SDK_PACKAGE.md`, `STUDIO_CLI.md`, `STUDIO_PROJECT.md`, `IMAGE_FORMAT.md` and `TESTING.md` say what the default branch of RobCo-Studio does, and the spec index names the commits they were read at. Seventeen sentences claimed a rule the tool does not hold yet. `tests/tools/test_studio_spec_examples.py` keeps those claims out.
 - `tools/sdk_check.py` takes the ABI major of a template's target from `tools/rimg.py` and from the `holotape-c` template it holds, and no longer from a number of its own. A template that targets the major the image tools take now passes.
