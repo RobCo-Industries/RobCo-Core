@@ -518,7 +518,7 @@ The lines around each transfer. Lines of the same stage that this table does not
 | The firmware into the first image of a chain, or into an image booted alone | Firmware entry | Nothing. The firmware prints no marker. | The image: `boot`. An image that is no first stage then prints `handoff`, with `trusted=0` unless RAM held an old block that passes the [trust rule](#trust-rule). |
 | RETROS-BIOS into MFBootAgent, at boot or by `BOOT` in the shell | Handoff | `bios`: `load`, `bootinfo`, `jump` | `bootagent`: `boot`, `handoff` |
 | MFBootAgent into UOS, MAINT or DIAG | Handoff | `bootagent`: `choose`, `load`, `bootinfo`, `jump` | `uos`, `maint` or `diag`: `boot`, `handoff` |
-| Pip-OS into the ROM | Launch | `pipos`: `load`, `jump` | `pipos`: `rom_exit` or `rom_kill`, then `ready rom=1` |
+| Pip-OS into the ROM | Launch | `pipos`: `load`, `jump`. A line of its own, `rom`, comes between the two, with the result of the load. | `pipos`: `rom_exit` or `rom_kill`, then `ready rom=1` |
 | Pip-OS into a holotape | Launch | `pipos`: `holo_start` | `pipos`: `holo_exit` or `holo_kill`. Then `holo_launch` returns and the ROM runs on. |
 
 The runner ROM adds its own two lines around the launch of its tape: `run` before `holo_start`, and `done` after `holo_exit` or `holo_kill`. See [Runner markers](./SDK_PACKAGE.md#runner-markers).
@@ -528,7 +528,7 @@ What comes in place of those lines when a transfer does not start, or does not e
 | Case | Lines |
 |---|---|
 | A load fails before a handoff | The loading stage prints `error` and no `jump`. It goes on as [Failure behaviour](#failure-behaviour) says. |
-| The ROM fails to load | `pipos` prints `error` and no `jump`, then `ready rom=0` |
+| The ROM fails to load | `pipos` prints `error` and no `jump`, then `ready rom=0`. Its own line `rom` comes right after `error`. |
 | `holo_launch` does not find the tape | No line |
 | A holotape fails to load | `pipos` prints `holo_error` and no `holo_start` |
 | Pip-OS cannot start the image it loaded | `pipos` prints `error code=umode` after `jump` or `holo_start`. The image ran no code. |

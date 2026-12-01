@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `BOOT_PROTOCOL.md`, "Whose line a marker is": before the launch of the ROM, Pip-OS prints a line of its own, `rom`, between `load` and `jump`, and after `error` when the ROM fails to load.
 - `BOOT_PROTOCOL.md`, "Third-stage markers": UOS prints its markers today, 66 event names, 42 of them outside the Events table. The keys of the rows that `uos` alone prints stay a draft until a release.
 - `BOOT_PROTOCOL.md`, Events: the keys of the rows that the "Must emit" table and the nightly run name, as each stage prints them. UOS gives `ready` a `screen`, `login` one line per attempt and one per state, `lockout` its start, seconds and end, `cmd` a start and an end line, and `handoff` `prev flags`. `halt` of Pip-OS also follows a held power button. Smaller fixes on `error`, `post_done`, `config` and `rom_kill`. A test ties each step of the nightly run to its row.
 - `BOOT_PROTOCOL.md`, Events: UOS prints `countdown` too, for the countdown of `SET HALT`, and the row gives its keys. A sentence says that an event the table does not list belongs to the stage that prints it, and that a reader outside that stage ignores it.
