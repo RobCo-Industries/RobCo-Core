@@ -7,12 +7,15 @@
                       --load-addr A [--name NAME] [--image-version X.Y.Z]
                       [--abi-version MAJOR.MINOR] [--mem-size N] [--entry OFFSET]
                       [--meta | --no-meta] [--title TEXT] [--icon FILE] [--icon-format F]
+    rimg.py data PAYLOAD -o OUT --kind data|audio|text|label --name NAME
+                      [--title TEXT] [--icon FILE] [--icon-format F]
+                      [--image-version X.Y.Z] [--rate 8000|37500] [--loop]
     rimg.py info FILE
     rimg.py verify FILE [--fat-size N] [--slot-base A --slot-size N]
                         [--magic BOOT|ROM1|ROBCO78] [--abi-major N]
 
 verify exits with the error code of the first failed step, 0 on success.
-seal and pack exit 1 on a bad image or input. Usage errors exit 64.
+seal, pack and data exit 1 on a bad image or input. Usage errors exit 64.
 
 The layout constants below copy include/robco/rimg.h. tests/tools/
 test_rimg_tool.py fails when the two disagree.
@@ -416,6 +419,164 @@ def pack(payload, magic, subtype, load_addr, name=None, image_version=0, abi_ver
     return seal(bytes(data), name, None, title, icon)
 
 
+def check_text(payload):
+    """Raises E_IO unless every byte is text: 0x20 to 0x7E, tab, LF, or CR before LF."""
+    for i, b in enumerate(payload):
+        if 0x20 <= b <= 0x7E or b in (0x09, 0x0A):
+            continue
+        if b == 0x0D and payload[i + 1:i + 2] == b"\n":
+            continue
+        raise RimgError(E_IO, f"byte {b:#04x} at offset {i} is not text")
+
+
+INI_NAME = set(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")
+
+
+def ini_keys(text):
+    """(section, key, value) of each key in file order, or None when the text does not parse.
+
+    A port of ini_parse() in src/lib/ini.c: the same lines, limits and bytes.
+    """
+    def blank(rest):
+        rest = rest.lstrip(b" \t")
+        return rest == b"" or rest[:1] in (b"#", b";")
+
+    keys, section = [], b""
+    lines = text.split(b"\n")
+    if text.endswith(b"\n"):
+        lines.pop()
+    for line in lines:
+        if line.endswith(b"\r"):
+            line = line[:-1]
+        if len(line) > 255 or any((b < 0x20 and b != 9) or b == 0x7F for b in line):
+            return None
+        line = line.lstrip(b" \t")
+        if line == b"" or line[:1] in (b"#", b";"):
+            continue
+        if line[:1] == b"[":
+            close = line.find(b"]")
+            if close == -1 or not set(line[1:close]) <= INI_NAME | set(b" \t"):
+                return None
+            name = line[1:close].strip(b" \t")
+            if not 1 <= len(name) <= 31 or not blank(line[close + 1:]):
+                return None
+            section = name
+            continue
+        n = 0
+        while n < len(line) and line[n] in INI_NAME:
+            n += 1
+        rest = line[n:].lstrip(b" \t")
+        if not 1 <= n <= 31 or rest[:1] != b"=":
+            return None
+        rest = rest[1:].lstrip(b" \t")
+        if rest[:1] == b'"':
+            value, i = bytearray(), 1
+            while True:
+                c = rest[i:i + 1]
+                i += 1
+                if c == b"":
+                    return None
+                if c == b'"':
+                    break
+                if c == b"\\":
+                    c = {b"n": b"\n", b'"': b'"', b"\\": b"\\"}.get(rest[i:i + 1])
+                    i += 1
+                    if c is None:
+                        return None
+                value += c
+            if len(value) > 127 or not blank(rest[i:]):
+                return None
+            value = bytes(value)
+        else:
+            stop = len(rest)
+            for i, c in enumerate(rest):
+                if c in b"#;" and (i == 0 or rest[i - 1] in b" \t"):
+                    stop = i
+                    break
+            value = rest[:stop].rstrip(b" \t")
+            if len(value) > 127:
+                return None
+        keys.append((section, line[:n], value))
+    return keys
+
+
+NAME_CHARS = set(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!#$%&'()-@^_`{}~")
+
+
+def item_file_name(value):
+    """True for NAME.HTP: 1 to 8 name characters, then .HTP, in any case."""
+    up = value.upper()
+    return 5 <= len(up) <= 12 and up.endswith(b".HTP") and set(up[:-4]) <= NAME_CHARS
+
+
+def check_label(payload):
+    """Raises E_IO for a label that a build tool refuses. See IMAGE_FORMAT.md."""
+    keys = ini_keys(payload)
+    if keys is None:
+        raise RimgError(E_IO, "the label does not parse as INI text")
+    last = {(section, key): value for section, key, value in keys}
+    if last.get((b"", b"version")) != b"1":
+        return
+    items = [last[(b"items", b"%d" % i)] for i in range(1, 32) if (b"items", b"%d" % i) in last]
+    start = [last[(b"tape", b"start")]] if (b"tape", b"start") in last else []
+    for value in start + items:
+        if not item_file_name(value):
+            raise RimgError(E_IO, f"the label names {value!r}, which is no NAME.HTP")
+    if len({v.upper() for v in items}) != len(items):
+        raise RimgError(E_IO, "the label names a file twice")
+
+
+def data_item(payload, subtype, name=None, image_version=0, title=None, icon=None, rate=None,
+              loop=False):
+    """Wraps a payload into a sealed data item by the data steps. Raises RimgError.
+
+    subtype is one of DATA_KINDS. rate and loop go with audio alone, and an
+    audio item without a rate has the rate 8000. The icon is 128 bytes.
+    """
+    # 1. A data kind.
+    if subtype not in DATA_KINDS.values():
+        raise RimgError(E_BOUNDS, f"subtype {subtype} is no data item")
+    # 2. Rate and loop.
+    if subtype == DATA_KINDS["audio"]:
+        if rate is None:
+            rate = RATES[0]
+        if rate not in RATES:
+            raise RimgError(E_BOUNDS, f"rate {rate} is not one of {RATES}")
+    elif rate is not None or loop:
+        raise RimgError(E_BOUNDS, "a rate and a loop go with audio alone")
+    # 3. Payload size.
+    if not 1 <= len(payload) <= DATA_FILE_MAX - DATA_END:
+        raise RimgError(E_SIZE, f"payload is {len(payload)} bytes, outside 1 to"
+                                f" {DATA_FILE_MAX - DATA_END}")
+    if subtype == DATA_KINDS["audio"] and len(payload) < rate:
+        raise RimgError(E_SIZE, f"audio is {len(payload)} bytes, shorter than one second"
+                                f" at {rate} Hz")
+    if subtype == DATA_KINDS["text"] and len(payload) > TEXT_MAX:
+        raise RimgError(E_SIZE, f"text is {len(payload)} bytes, longer than {TEXT_MAX}")
+    if subtype == DATA_KINDS["label"] and len(payload) > LABEL_MAX:
+        raise RimgError(E_SIZE, f"label is {len(payload)} bytes, longer than {LABEL_MAX}")
+    # 4. Text and label content.
+    if subtype == DATA_KINDS["text"]:
+        check_text(payload)
+    if subtype == DATA_KINDS["label"]:
+        check_label(payload)
+    # 5. Zero bytes and the stub.
+    size = DATA_END + len(payload)
+    out = bytearray(size)
+    struct.pack_into("<I", out, 0, DATA_STUB)
+    # 6. The header.
+    struct.pack_into(HDR_FMT, out, HDR_OFFSET, MAGICS["ROBCO78"], 1, HDR_SIZE, FLAG_META, 0,
+                     size, size, 0, ABI_MAJOR["ROBCO78"] << 16, image_version, subtype, b"", 0)
+    # 7. The data block.
+    struct.pack_into(DATA_FMT, out, DATA_OFFSET, DATA_END, len(payload), 0,
+                     DATA_FLAG_LOOP if loop else 0,
+                     rate if subtype == DATA_KINDS["audio"] else 0, b"")
+    # 8. The payload.
+    out[DATA_END:] = payload
+    # 9. Seal.
+    return seal(bytes(out), name, None, title, icon)
+
+
 def parse_abi(text):
     parts = text.split(".")
     if len(parts) != 2 or not all(ascii_digits(p) for p in parts):
@@ -443,6 +604,13 @@ def info_lines(data):
         lines.append(f"title={text_field(data[META_OFFSET:META_OFFSET + TITLE_SIZE])}")
         icon = data[META_OFFSET + TITLE_SIZE:META_OFFSET + META_SIZE]
         lines.append(f"icon={'set' if any(icon) else 'blank'}")
+    if magic_kind(h["magic"]) == "ROBCO78":
+        lines.append(f"kind={KIND_NAMES.get(h['subtype'], 'unknown')}")
+        if h["subtype"] in DATA_KINDS.values() and len(data) >= DATA_END:
+            d = parse_data(data)
+            for key in ("data_offset", "data_size", "format", "flags", "rate"):
+                name = key if key.startswith("data_") else f"data_{key}"
+                lines.append(f"{name}={d[key]:#x}")
     ok = h["file_size"] <= len(data) and image_crc(data, h["file_size"]) == h["crc32"]
     lines.append(f"crc_ok={int(ok)}")
     return lines
@@ -496,6 +664,20 @@ def main(argv=None):
     k.add_argument("--icon-format", choices=ICON_FORMATS, default="auto",
                    help="auto: 128 bytes is raw, any other length is PBM")
 
+    d = sub.add_parser("data", help="wrap a payload into a data item")
+    d.add_argument("file", metavar="PAYLOAD")
+    d.add_argument("-o", "--output", required=True)
+    d.add_argument("--kind", required=True, choices=sorted(DATA_KINDS))
+    d.add_argument("--name", required=True)
+    d.add_argument("--title")
+    d.add_argument("--icon", help="META icon: a 32x32 PBM (P1 or P4, 1 is lit)"
+                                  " or 128 raw bytes")
+    d.add_argument("--icon-format", choices=ICON_FORMATS, default="auto",
+                   help="auto: 128 bytes is raw, any other length is PBM")
+    d.add_argument("--image-version", type=parse_version, default=0)
+    d.add_argument("--rate", type=int_arg, choices=RATES, help="audio alone: the rate in Hz")
+    d.add_argument("--loop", action="store_true", help="audio alone: the track loops")
+
     i = sub.add_parser("info", help="print the header fields")
     i.add_argument("file")
 
@@ -508,9 +690,11 @@ def main(argv=None):
     v.add_argument("--abi-major", type=int_arg)
 
     args = p.parse_args(argv)
+    if args.cmd == "data" and args.kind != "audio" and (args.rate is not None or args.loop):
+        p.error("--rate and --loop go with --kind audio alone")
     try:
         data = read_file(args.file)
-        if args.cmd in ("seal", "pack"):
+        if args.cmd in ("seal", "pack", "data"):
             icon = None if args.icon is None else parse_icon(read_file(args.icon),
                                                                args.icon_format)
             if args.cmd == "pack":
@@ -520,6 +704,9 @@ def main(argv=None):
                     p.error(str(e))
             if args.cmd == "seal":
                 out = seal(data, args.name, args.image_version, args.title, icon)
+            elif args.cmd == "data":
+                out = data_item(data, DATA_KINDS[args.kind], args.name, args.image_version,
+                                args.title, icon, args.rate, args.loop)
             else:
                 out = pack(data, args.magic, args.subtype, args.load_addr, args.name,
                            args.image_version, args.abi_version, args.mem_size, args.meta,
