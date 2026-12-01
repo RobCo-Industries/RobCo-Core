@@ -166,6 +166,27 @@ def test_cmd_is_two_lines_at_least():
     assert "One after every command" not in row
 
 
+def test_cmd_output_lists_every_value_uos_prints():
+    """UOS write_output() prints written, kept, toobig or failed."""
+    row = events_row("cmd")
+    m = re.search(r"`output` is ([^.]*)\.", row)
+    assert m, "cmd names no values of output"
+    assert set(re.findall(r"`(\w+)`", m[1])) == {"written", "kept", "toobig", "failed"}
+
+
+def test_ready_login_may_wait_for_a_covering_screen():
+    """UOS prints ready screen=login before the login shows when a screen covers the banner."""
+    row = events_row("ready")
+    assert "covers the banner" in row, "ready does not say the login may wait"
+
+
+def test_ready_rtc_differs_by_screen():
+    """On screen=first rtc is the clock read, on screen=login the chip detection."""
+    row = events_row("ready")
+    assert "clock chip answered" not in row, "ready says rtc=1 means a chip answered"
+    assert "read the clock" in row and "detected" in row, "ready lacks the two rtc sources"
+
+
 def test_nightly_steps_are_rows_with_their_keys():
     import importlib.util
     path = ROOT / "tools/nightly/boot_card.py"
