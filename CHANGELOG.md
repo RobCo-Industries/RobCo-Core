@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `tools/sdk_check.py` takes the ABI major of a template's target from `tools/rimg.py` and from the `holotape-c` template it holds, and no longer from a number of its own. A template that targets the major the image tools take now passes.
 - `tools/sdk_check.py` refuses a golden image of a template that is not 640 by 480 pixels, and checks the size before it inflates a byte. It took any size before.
 - The Events table of `BOOT_PROTOCOL.md` names who prints `keyboard`: the first stage, the boot agent, the maintenance image, the diagnostics image and UOS. `tests/tools/test_boot_markers.py` holds that cell, the `mode` reason of `holo_kill` and the `keyboard` source of `shell_request`.
 - Tests: the spec examples hold the size table of a golden image to twice the logical surface, the two byte counts to the pair, and the table of stated sizes to its six rows. The link check knows `BOARD_SUPPORT.md`.

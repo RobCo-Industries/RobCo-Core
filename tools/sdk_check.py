@@ -1364,6 +1364,16 @@ def pattern_matches(pattern, folders):
             if glob_match(pieces, n)]
 
 
+def target_abi_majors():
+    """The majors a template may target, as text. The first is the major
+    the image tools of this repository seal a tape with. The second is the
+    major of the holotape-c template of SDK_PACKAGE.md, which this checker
+    holds byte for byte. They are one major, except while the examples of
+    the specs still show an older one."""
+    example = re.search(rb'^abi = "([0-9]+)\.', HOLOTAPE_C_BYTES["robco.toml"], re.M)
+    return {str(rimg.ABI_MAJOR["ROBCO78"]), example[1].decode()}
+
+
 def check_template_manifest(tid, kind, data, paths, held, fail, filled=None):
     """robco.toml of a template, in the six steps of STUDIO_CLI.md "Order of
     checks". With filled None, it reads the bytes before any substitution,
@@ -1467,8 +1477,10 @@ def check_template_manifest(tid, kind, data, paths, held, fail, filled=None):
             fail(f"{full}: target.platform is not pipos")
         if "abi" not in target:
             fail(f"{full}: target.abi is missing")
-        elif not abi_ok(target["abi"]) or target["abi"].split(".")[0] != "1":
-            fail(f"{full}: target.abi is not MAJOR.MINOR with no leading zero and major 1")
+        elif not abi_ok(target["abi"]) or target["abi"].split(".")[0] not in target_abi_majors():
+            majors = " or ".join(sorted(target_abi_majors(), key=int))
+            fail(f"{full}: target.abi is not MAJOR.MINOR with no leading zero and a major "
+                 f"of {majors}")
     sources = None
     if build is not None:
         if "backend" in build and not is_str(build["backend"]):

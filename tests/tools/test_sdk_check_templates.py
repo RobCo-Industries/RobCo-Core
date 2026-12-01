@@ -660,7 +660,8 @@ MANIFEST_ROWS = [
      "project.icon 'a\\\\b.pbm' holds \\"),
     ("platform", toml_with(b'"pipos"', b'"uos"'), "target.platform is not pipos"),
     ("abi zero", toml_with(b'"1.4"', b'"1.04"'), "target.abi is not MAJOR.MINOR"),
-    ("abi major", toml_with(b'"1.4"', b'"2.0"'), "target.abi is not MAJOR.MINOR"),
+    ("abi major", toml_with(b'"1.4"', b'"%d.0"' % (max(map(int, pkg.target_abi_majors())) + 1)),
+     "target.abi is not MAJOR.MINOR"),
     ("no target", toml_with(b'[target]\nplatform = "pipos"\nabi = "1.4"\n', b""),
      "target.platform is missing"),
     ("backend make", toml_with(b"[build]\n", b'[build]\nbackend = "make"\n'),
@@ -998,6 +999,44 @@ def test_golden_sizes_are_the_table_of_the_spec():
         cells = [c.strip() for c in r.strip("|").split("|")]
         pairs.append((int(cells[0]), int(cells[1])))
     assert tuple(pairs) == pkg.GOLDEN_SIZES
+
+
+def example_major():
+    """The major of the holotape-c template that the checker holds."""
+    toml = pkg.HOLOTAPE_C_BYTES["robco.toml"]
+    return toml.split(b'abi = "')[1].split(b".")[0].decode()
+
+
+def with_major(tmp_path, major):
+    """The package with a second template whose target has `major`."""
+    return other(tmp_path, toml_with(b'abi = "1.4"', b'abi = "' + major.encode() + b'.0"'))
+
+
+def test_a_template_may_target_the_major_of_the_image_tools(tmp_path):
+    status, out = check(with_major(tmp_path, str(pkg.rimg.ABI_MAJOR["ROBCO78"])))
+    assert status == 0, out
+
+
+def test_the_example_template_still_passes(tmp_path):
+    status, out = check(write(tmp_path))
+    assert status == 0, out
+
+
+def test_target_majors_come_from_the_image_tools_and_the_example():
+    assert pkg.target_abi_majors() == {str(pkg.rimg.ABI_MAJOR["ROBCO78"]), example_major()}
+
+
+def test_one_major_when_the_two_agree(tmp_path, monkeypatch):
+    before = str(pkg.rimg.ABI_MAJOR["ROBCO78"])
+    monkeypatch.setitem(pkg.rimg.ABI_MAJOR, "ROBCO78", int(example_major()))
+    assert pkg.target_abi_majors() == {example_major()}
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    status, out = check(write(tmp_path / "a"))
+    assert status == 0, out
+    if before != example_major():
+        assert_fails(with_major(tmp_path / "b", before),
+                     "other/robco.toml: target.abi is not MAJOR.MINOR")
 
 
 # ---- the package as RobCo-Reel builds it ---------------------------------------------
