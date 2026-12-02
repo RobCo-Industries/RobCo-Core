@@ -1187,7 +1187,7 @@ The `result` line adds:
 
 The command reads `CARD` and the file of each option before its first check. A file that the host does not let the tool open or read ends the command with `io: read`, and the detail names the path. No check runs then. Every other fault of these files is a failed check, with exit code 1: a `CARD` that is no card image at all fails `layout`, and a manifest that does not parse or has the wrong shape fails `manifest`. The command judges these files. It does not configure itself from them, so a fault in them is a finding and not a refused input.
 
-The command runs every check it can, also after one failed, so one run shows every fault. A check that cannot run because an earlier one failed is reported as `not run`, never as held. When the chain is not known, because `chain` did not hold, each check that works per file, per item, per stage or per exchange writes exactly one `verdict` line, with an empty `subject` and the state `not run`. The counts of the `result` line count that one line.
+The command runs every check it can, also after one failed, so one run shows every fault. A check that cannot run because an earlier one failed is reported as `not run`, never as held. When the chain is not known, because `chain` did not hold, each check that works per file, per item, per stage or per exchange writes exactly one `verdict` line, with an empty `subject` and the state `not run`. The counts of the `result` line count that one line. A check that an option turns on writes no line at all without its option, also when the chain is not known: `version` and `commits` need `--manifest`, and `input` of [robco card boot](#robco-card-boot) needs `--input`.
 
 ### The layout of a released card
 
@@ -1290,7 +1290,7 @@ The command works in this order:
 
 1. It checks the command line, by [Options](#options), and the place of the cache.
 2. It reads `FILE`, as step 1 of [Starting QEMU](#starting-qemu) reads `boot.json`. A `--board` that `FILE` does not list fails here with `run: board`, before the tool reads `CARD`.
-3. It reads `CARD`, and runs the checks `layout`, `chain` and `image` of [robco card check](#robco-card-check), the last for the first-stage image alone. When one of them fails, no machine starts and every check of the boot is `not run`. When `chain` failed, the checks `stage` and `input` each write one line with an empty subject, by the rule of [robco card check](#robco-card-check).
+3. It reads `CARD`, and runs the checks `layout`, `chain` and `image` of [robco card check](#robco-card-check), the last for the first-stage image alone. When one of them fails, no machine starts and every check of the boot is `not run`. When `chain` failed, the check `stage` writes one line with an empty subject, by the rule of [robco card check](#robco-card-check), and with `--input` the check `input` does too.
 4. It chooses the board. Without `--board`, it takes the board of the card's chain. A board that `FILE` does not list fails with `run: board`.
 5. It finds the `qemu` tool, the QEMU program of the chosen board and the stub, as step 2 of [Starting QEMU](#starting-qemu) does, with `sdk: no tool`, `tool: program` and `package: manifest`.
 6. It makes the run's folder and writes the copy of the card and the first-stage image there, in a `card` step. It starts QEMU, in a `boot` step, sends `cont` and reads the PL011 by [Serial lines](#serial-lines). With `--json` each line is a `serial` line.
