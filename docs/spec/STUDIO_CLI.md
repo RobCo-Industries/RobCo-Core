@@ -2,7 +2,7 @@
 
 `robco` is the command line of RobCo Studio. It installs SDK packages, writes a project from a template, builds a tape, runs it in QEMU and runs a project's scenarios. It also judges the card image of a suite release, by its files and by a boot in QEMU. This spec fixes what crosses between `robco` and whatever calls it: the command lines, the two output streams, the JSON lines of `--json`, the exit codes, the card image of a run, what ends a run, and the scenario files of `robco test`.
 
-State today: RobCo-Studio has `robco --version`, `robco sdk list`, `robco sdk install`, `robco new` and `robco build`. `robco update`, `robco run`, `robco test`, `robco card check` and `robco card boot` are not built yet, and that tool answers them with `usage`, as unknown commands. Nor is the option `--kernel-card` of `robco run`. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) fixes the project files and [SDK_PACKAGE.md](./SDK_PACKAGE.md) the packages. This spec is version 1 of every format it defines.
+State today: RobCo-Studio has `robco --version`, `robco sdk list`, `robco sdk install`, `robco new`, `robco build`, `robco card check` and `robco card boot`. `robco update`, `robco run` and `robco test` are not built yet, and that tool answers them with `usage`, as unknown commands. It has no `robco run`, so it has no option `--kernel-card` either. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) fixes the project files and [SDK_PACKAGE.md](./SDK_PACKAGE.md) the packages. This spec is version 1 of every format it defines.
 
 ## Commands
 
@@ -1674,12 +1674,12 @@ Its golden images are `tests/golden/moves/title.png` and `tests/golden/moves/mov
 {"v":1,"kind":"verdict","check":"image","subject":"/ROBCO/MFBOOT.SYS","state":"held","detail":""}
 {"v":1,"kind":"verdict","check":"image","subject":"/ROBCO/UOS.SYS","state":"held","detail":""}
 {"v":1,"kind":"verdict","check":"image","subject":"/UOS/HOLO/STORY.HTP","state":"held","detail":""}
-{"v":1,"kind":"verdict","check":"item","subject":"/UOS/HOLO/STORY.HTP","state":"held","detail":"text, title \"Story\", no icon"}
+{"v":1,"kind":"verdict","check":"item","subject":"/UOS/HOLO/STORY.HTP","state":"held","detail":"kind text, title \"Story\", no icon"}
 {"v":1,"kind":"verdict","check":"firmware","subject":"","state":"held","detail":""}
 {"v":1,"kind":"verdict","check":"manifest","subject":"releases/suite-2026.12.json","state":"held","detail":""}
-{"v":1,"kind":"verdict","check":"version","subject":"/RETROS.IMG","state":"held","detail":"0.1.0"}
-{"v":1,"kind":"verdict","check":"version","subject":"/ROBCO/MFBOOT.SYS","state":"held","detail":"0.1.0"}
-{"v":1,"kind":"verdict","check":"version","subject":"/ROBCO/UOS.SYS","state":"failed","detail":"the image seals 0.1.1, the manifest gives UOS 0.1.0"}
+{"v":1,"kind":"verdict","check":"version","subject":"/RETROS.IMG","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"version","subject":"/ROBCO/MFBOOT.SYS","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"version","subject":"/ROBCO/UOS.SYS","state":"failed","detail":"the image seals 0.1.1, the manifest names UOS 0.1.0"}
 {"v":1,"kind":"verdict","check":"commits","subject":"/ROBCO/VERSIONS.TXT","state":"held","detail":""}
 {"v":1,"kind":"verdict","check":"sums","subject":"robco-terminal.img","state":"held","detail":""}
 {"v":1,"kind":"error","code":"card: failed","detail":"1 check failed, 0 not run","exit":1}
