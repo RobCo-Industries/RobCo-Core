@@ -35,7 +35,7 @@ static void build(void)
     h->load_addr = 0x8000;
     h->file_size = IMG_SIZE;
     h->mem_size = IMG_SIZE + 0x4000;
-    h->abi_version = (2 << 16) | 3;
+    h->abi_version = (1 << 16) | 3;
     h->subtype = RIMG_BOOT_EXAMPLE;
     memcpy(h->name, "test", 4);
     for (i = 0x60; i < IMG_SIZE; i++) {
@@ -60,7 +60,7 @@ TEST(ok_default_slot)
 
 TEST(ok_explicit_expect_and_crc_matches_zlib_rule)
 {
-    rimg_expect_t e = { RIMG_MAGIC_BOOT, 0x200000, 0x200000, 2, IMG_SIZE };
+    rimg_expect_t e = { RIMG_MAGIC_BOOT, 0x200000, 0x200000, 1, IMG_SIZE };
 
     build();
     hdr()->load_addr = 0x200000;
@@ -118,7 +118,7 @@ TEST(meta_follows_magic)
     build();
     memcpy(hdr()->magic, RIMG_MAGIC_ROM1, 8);
     hdr()->load_addr = 0x400000;
-    hdr()->abi_version = 2 << 16;
+    hdr()->abi_version = 1 << 16;
     hdr()->subtype = RIMG_ROM1_SYSTEM;
     reseal();
     CHECK_EQ(check(NULL), RIMG_E_VERSION);
@@ -168,7 +168,7 @@ TEST(bounds)
     hdr()->flags = RIMG_FLAG_META;
     hdr()->subtype = RIMG_HOLO_DATA;
     hdr()->load_addr = 0x800000;
-    hdr()->abi_version = 2 << 16;
+    hdr()->abi_version = 1 << 16;
     CHECK_EQ(check(NULL), RIMG_E_BOUNDS);
 }
 
@@ -184,18 +184,18 @@ static void build_meta(const char *magic, uint32_t subtype, uint32_t load_addr, 
     reseal();
 }
 
-/* Major 1 needs abi_major = 1, major 2 is the default. */
+/* Major 2 needs abi_major = 2, major 1 is the default. */
 static void check_majors(const char *magic, uint32_t subtype, uint32_t load_addr)
 {
-    rimg_expect_t one = { NULL, 0, 0, 1, 0 };
+    rimg_expect_t two = { NULL, 0, 0, 2, 0 };
 
-    build_meta(magic, subtype, load_addr, 1);
+    build_meta(magic, subtype, load_addr, 2);
     CHECK_EQ(check(NULL), RIMG_E_ABI);
     CHECK_EQ(rimg_check_header(img, IMG_SIZE, NULL), RIMG_E_ABI);
-    CHECK_EQ(check(&one), RIMG_OK);
-    build_meta(magic, subtype, load_addr, 2);
+    CHECK_EQ(check(&two), RIMG_OK);
+    build_meta(magic, subtype, load_addr, 1);
     CHECK_EQ(check(NULL), RIMG_OK);
-    CHECK_EQ(check(&one), RIMG_E_ABI);
+    CHECK_EQ(check(&two), RIMG_E_ABI);
 }
 
 TEST(abi)
@@ -204,7 +204,7 @@ TEST(abi)
 
     build();
     CHECK_EQ(check(&e), RIMG_E_ABI);
-    hdr()->abi_version = 1 << 16;
+    hdr()->abi_version = 2 << 16;
     reseal();
     CHECK_EQ(check(NULL), RIMG_E_ABI);
     check_majors(RIMG_MAGIC_ROM1, RIMG_ROM1_SYSTEM, 0x400000);
@@ -344,7 +344,7 @@ static void build_data(uint32_t subtype)
     hdr()->subtype = subtype;
     hdr()->load_addr = 0;
     hdr()->mem_size = IMG_SIZE;
-    hdr()->abi_version = 2 << 16;
+    hdr()->abi_version = 1 << 16;
     memset(img + RIMG_META_OFFSET, 0, RIMG_META_SIZE + RIMG_DATA_SIZE);
     blk()->data_offset = RIMG_DATA_END;
     blk()->data_size = IMG_SIZE - RIMG_DATA_END;
@@ -446,12 +446,12 @@ TEST(data_item_order)
     /* Step 4 before step 5. */
     build_data(RIMG_HOLO_AUDIO);
     blk()->data_size = 0;
-    hdr()->abi_version = 1 << 16;
+    hdr()->abi_version = 2 << 16;
     reseal();
     CHECK_EQ(check(NULL), RIMG_E_BOUNDS);
     /* Step 5 before step 6. */
     build_data(RIMG_HOLO_AUDIO);
-    hdr()->abi_version = 1 << 16;
+    hdr()->abi_version = 2 << 16;
     reseal();
     img[0x180] ^= 1;
     CHECK_EQ(check(NULL), RIMG_E_ABI);

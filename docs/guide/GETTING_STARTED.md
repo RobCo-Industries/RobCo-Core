@@ -148,7 +148,7 @@ The fragment compiles every `.c` and `.S` file under `robco-core/src/*/` into `b
 
 #define ROBCO_IMG_MAGIC         RIMG_MAGIC_BOOT
 #define ROBCO_IMG_SUBTYPE       RIMG_BOOT_EXAMPLE
-#define ROBCO_IMG_ABI_VERSION   (2 << 16)
+#define ROBCO_IMG_ABI_VERSION   (1 << 16)
 #define ROBCO_IMG_VERSION       1
 #define ROBCO_IMG_NAME          "hello-pi"
 
@@ -163,7 +163,7 @@ Every macro the library reads, with its default when you leave it out:
 | `ROBCO_FIRST_STAGE` | `0` | `bootinfo.h` | 1 for an image the firmware loads. It then ignores any boot info block in memory. |
 | `ROBCO_IMG_MAGIC` | `RIMG_MAGIC_BOOT` | `rimg.h` | Header magic |
 | `ROBCO_IMG_SUBTYPE` | `RIMG_BOOT_EXAMPLE` | `rimg.h` | Header subtype. Picks the slot the image must fit. |
-| `ROBCO_IMG_ABI_VERSION` | `(2 << 16)` | `rimg.h` | Header ABI version, `(major << 16) \| minor` |
+| `ROBCO_IMG_ABI_VERSION` | `(1 << 16)` | `rimg.h` | Header ABI version, `(major << 16) \| minor` |
 | `ROBCO_IMG_VERSION` | `0` | `rimg.h` | Header image version |
 | `ROBCO_IMG_NAME` | `"robco"` | `rimg.h` | Header name, at most 16 bytes |
 | `ROBCO_IMG_FLAGS` | `0` | `rimg.h` | Header flags. Must not set `RIMG_FLAG_META`. |
@@ -251,7 +251,7 @@ load_addr=0x8000
 file_size=0x1810
 mem_size=0x9aa0
 crc32=0x2f9ca34b
-abi_version=0x20000
+abi_version=0x10000
 image_version=0x1
 subtype=0x7
 name=hello-pi

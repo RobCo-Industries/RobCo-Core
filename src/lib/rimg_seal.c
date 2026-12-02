@@ -367,8 +367,8 @@ int rimg_pack(const void *payload, size_t payload_len, const rimg_pack_opts_t *o
     }
     memset(o, 0, size);
     put32(o, 0xEA000000u | (((target - 8) >> 2) & 0x00FFFFFFu));
-    /* 7. The default major is 2 for every magic. It follows abi_majors in rimg.c. */
-    abi = opts->has_abi_version ? opts->abi_version : 2u << 16;
+    /* 7. The default major is 1 for every magic. It follows abi_majors in rimg.c. */
+    abi = opts->has_abi_version ? opts->abi_version : 1u << 16;
     memcpy(o + HDR(magic), magic, 8);
     put16(o + HDR(hdr_version), RIMG_HDR_VERSION);
     put16(o + HDR(hdr_size), RIMG_HDR_SIZE);
@@ -587,14 +587,14 @@ int rimg_data(const void *payload, size_t payload_len, const rimg_data_opts_t *o
     }
     memset(o, 0, RIMG_DATA_END);
     put32(o, RIMG_DATA_STUB);
-    /* 6. The header. The major is 2, as in rimg_pack(). It follows abi_majors in rimg.c. */
+    /* 6. The header. The major is 1, as in rimg_pack(). It follows abi_majors in rimg.c. */
     memcpy(o + HDR(magic), RIMG_MAGIC_ROBCO78, 8);
     put16(o + HDR(hdr_version), RIMG_HDR_VERSION);
     put16(o + HDR(hdr_size), RIMG_HDR_SIZE);
     put32(o + HDR(flags), RIMG_FLAG_META);
     put32(o + HDR(file_size), (uint32_t)size);
     put32(o + HDR(mem_size), (uint32_t)size);
-    put32(o + HDR(abi_version), 2u << 16);
+    put32(o + HDR(abi_version), 1u << 16);
     put32(o + HDR(image_version), s->has_image_version ? s->image_version : 0);
     put32(o + HDR(subtype), (uint32_t)opts->subtype);
     /* 7. The data block. */

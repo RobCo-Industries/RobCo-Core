@@ -26,7 +26,7 @@ TEST(seal_fills_header)
 
     build();
     CHECK_EQ(bi.magic, ROBCO_BOOTINFO_MAGIC);
-    CHECK_EQ(bi.version, 2);
+    CHECK_EQ(bi.version, 1);
     CHECK_EQ(bi.size, 320);
     CHECK_MEM(&bi, "CBOR", 4);
     copy = bi;
@@ -52,7 +52,7 @@ TEST(validate_magic)
 TEST(validate_version)
 {
     build();
-    bi.version = 1;
+    bi.version = 2;
     CHECK_EQ(bootinfo_validate(&bi), BOOTINFO_E_VERSION);
 }
 

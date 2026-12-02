@@ -1067,7 +1067,7 @@ uint32_t crc32(const void *data, size_t len);
 |---|---|---|
 | `ROBCO_IMG_MAGIC` | `RIMG_MAGIC_BOOT` | `magic` |
 | `ROBCO_IMG_SUBTYPE` | `RIMG_BOOT_EXAMPLE` | `subtype` |
-| `ROBCO_IMG_ABI_VERSION` | `(2 << 16)` | `abi_version`, `(major << 16) \| minor` |
+| `ROBCO_IMG_ABI_VERSION` | `(1 << 16)` | `abi_version`, `(major << 16) \| minor` |
 | `ROBCO_IMG_VERSION` | `0` | `image_version` |
 | `ROBCO_IMG_NAME` | `"robco"` | `name`, at most 16 bytes |
 | `ROBCO_IMG_FLAGS` | `0` | `flags`. `start.S` refuses `RIMG_FLAG_META`. |
@@ -1132,7 +1132,7 @@ typedef struct rimg_expect {
 |---|---|---|
 | `magic` | 8-byte magic to accept | Any of the three magics |
 | `slot_base`, `slot_size` | Slot the image must fit. A data item has no slot and validates only with `slot_size` 0. | The default slot of the subtype (when `slot_size` is 0) |
-| `abi_major` | ABI major to accept | 2 for every magic |
+| `abi_major` | ABI major to accept | 1 for every magic |
 | `file_size` | Size from the FAT directory entry | Skip that comparison |
 
 ```c
@@ -1174,7 +1174,7 @@ const rimg_expect_t expect = {
     .magic = RIMG_MAGIC_BOOT,
     .slot_base = NEXT_ADDR,
     .slot_size = NEXT_SIZE,
-    .abi_major = 2,
+    .abi_major = 1,
 };
 const rimg_header_t *h;
 
@@ -1216,7 +1216,7 @@ The C builder of a data item, in `src/lib/rimg_seal.c`. It wraps a payload into 
 |---|---|---|
 | `ROBCO_BOOTINFO_ADDR` | `0x00100000u` | Where the block lives during a handoff |
 | `ROBCO_BOOTINFO_MAGIC` | `0x524F4243u` | `magic` field |
-| `ROBCO_BOOTINFO_VERSION` | `2u` | `version` field |
+| `ROBCO_BOOTINFO_VERSION` | `1u` | `version` field |
 | `ROBCO_BOOTINFO_SIZE` | `320u` | `size` field and `sizeof(robco_bootinfo_t)` |
 | `ROBCO_HANDOFF_FDT_ADDR` | `0x00101000u` | Where the ATAGS or DTB copy goes |
 | `ROBCO_HANDOFF_FDT_MAX` | `0x0001F000u` | Largest copy |

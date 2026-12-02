@@ -903,7 +903,7 @@ The fallback rule from [BOOT_PROTOCOL.md](../../spec/BOOT_PROTOCOL.md): loads `p
 
 ```c
 const loader_slot_t slot = { 0x00200000, 0x00200000, NULL };
-const rimg_expect_t expect = { .magic = RIMG_MAGIC_BOOT, .abi_major = 2 };
+const rimg_expect_t expect = { .magic = RIMG_MAGIC_BOOT, .abi_major = 1 };
 loader_result_t r;
 int rc = loader_load_fallback("/ROBCO/MFBOOT.SYS", "/ROBCO/MFBOOT.BAK", &slot, &expect, &r);
 

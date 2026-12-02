@@ -63,7 +63,7 @@ static void fail(const char *code, const char *path, const char *what, int rc)
 static uint32_t load_from_card(void)
 {
     const loader_slot_t slot = { NEXT_ADDR, NEXT_SIZE, NULL };
-    const rimg_expect_t expect = { .magic = RIMG_MAGIC_BOOT, .abi_major = 2 };
+    const rimg_expect_t expect = { .magic = RIMG_MAGIC_BOOT, .abi_major = 1 };
     int rc = sd_init();
 
     if (rc != 0) {
@@ -104,7 +104,7 @@ void robco_main(void)
         .magic = RIMG_MAGIC_BOOT,
         .slot_base = NEXT_ADDR,
         .slot_size = NEXT_SIZE,
-        .abi_major = 2,
+        .abi_major = 1,
     };
 #endif
     const rimg_header_t *h;
