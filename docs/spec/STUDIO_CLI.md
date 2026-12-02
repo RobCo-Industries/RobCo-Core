@@ -1,8 +1,8 @@
 # The robco command
 
-`robco` is the command line of RobCo Studio. It installs SDK packages, writes a project from a template, builds a tape, runs it in QEMU and runs a project's scenarios. This spec fixes what crosses between `robco` and whatever calls it: the command lines, the two output streams, the JSON lines of `--json`, the exit codes, the card image of a run, what ends a run, and the scenario files of `robco test`.
+`robco` is the command line of RobCo Studio. It installs SDK packages, writes a project from a template, builds a tape, runs it in QEMU and runs a project's scenarios. It also judges the card image of a suite release, by its files and by a boot in QEMU. This spec fixes what crosses between `robco` and whatever calls it: the command lines, the two output streams, the JSON lines of `--json`, the exit codes, the card image of a run, what ends a run, and the scenario files of `robco test`.
 
-State today: RobCo-Studio has `robco --version`, `robco sdk list`, `robco sdk install`, `robco new` and `robco build`. `robco update`, `robco run` and `robco test` are not built yet, and that tool answers them with `usage`, as unknown commands. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) fixes the project files and [SDK_PACKAGE.md](./SDK_PACKAGE.md) the packages. This spec is version 1 of every format it defines.
+State today: RobCo-Studio has `robco --version`, `robco sdk list`, `robco sdk install`, `robco new` and `robco build`. `robco update`, `robco run`, `robco test`, `robco card check` and `robco card boot` are not built yet, and that tool answers them with `usage`, as unknown commands. Nor is the option `--kernel-card` of `robco run`. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) fixes the project files and [SDK_PACKAGE.md](./SDK_PACKAGE.md) the packages. This spec is version 1 of every format it defines.
 
 ## Commands
 
@@ -23,7 +23,7 @@ Every command also takes `--json`. [robco --version](#robco---version) prints th
 ### Options
 
 - An option that takes a value is written as two arguments, `--index LOCATION`, or as one, `--index=LOCATION`.
-- Options and the other arguments may come in any order after the command words `sdk list`, `sdk install`, `new`, `update`, `build`, `run` and `test`.
+- Options and the other arguments may come in any order after the command words `sdk list`, `sdk install`, `new`, `update`, `build`, `run`, `test`, `card check` and `card boot`.
 - An unknown command, an unknown option, an option given twice, `--json` included, a missing value, a value outside its limits, a missing argument or an extra argument fails with `usage`. The command does nothing else.
 - An argument that starts with `-` and is longer than one character is an option. One that is no option of the command fails with `usage`. A single `-` is a plain argument.
 - In the two-argument form, the value of an option is the next argument, and an argument that starts with `-` is no value: `--index --json` fails with `usage` for a missing value. The one-argument form takes any value that is not empty: `--index=-odd`.
@@ -33,7 +33,7 @@ Every command also takes `--json`. [robco --version](#robco---version) prints th
 - `robco` with no argument fails with `usage`.
 - The tool writes JSON lines when one of the arguments before the first `--` is exactly `--json`, wherever it stands among them, also after an unknown command. After `--` the text `--json` is a plain argument and switches nothing. One rule decides both what `--json` means to the command and which stream the lines go to, so the two cannot disagree.
 - A command line that fails with `usage` still follows [Output streams](#output-streams), in the mode that the rule above gives.
-- Every command of the table then checks the place of the cache, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder), and fails with `cache: path` before it reads any file. [robco --version](#robco---version) checks no cache.
+- Every command of the table but `card check` then checks the place of the cache, by [The cache folder](./SDK_PACKAGE.md#the-cache-folder), and fails with `cache: path` before it reads any file. [robco --version](#robco---version) and [robco card check](#robco-card-check) check no cache.
 
 ### The project folder
 
@@ -67,14 +67,14 @@ Every command ends with one of these codes. A caller can act on the code alone.
 | Code | Name | Meaning | Commands |
 |---|---|---|---|
 | 0 | `ok` | The command did what it was asked, and every check it made held | All |
-| 1 | `failed` | The command ran to its end, and a check on the running tape did not hold | `run`, `test` |
+| 1 | `failed` | The command ran to its end, and a check did not hold: a check on the running tape, or a check of a card | `run`, `test`, `card check`, `card boot` |
 | 2 | `usage` | The command line is wrong | All |
-| 3 | `project` | The project's files, or a value given for the project, are refused | All but `sdk list` and `sdk install` |
-| 4 | `sdk` | A package, a tool, the index or the cache is refused | All |
+| 3 | `project` | The project's files, or a value given for the project, are refused | All but `sdk list`, `sdk install` and `card check`. `card boot` uses it for `run: board` only. |
+| 4 | `sdk` | A package, a tool, the index or the cache is refused | All but `card check` |
 | 5 | `build` | A compile, the link, `objcopy` or the seal failed | `build`, `run`, `test` |
-| 6 | `timeout` | The time limit of a run passed before the run ended | `run` |
-| 7 | `simulator` | QEMU did not start, died or stopped answering | `run`, `test` |
-| 8 | `guest` | The machine failed outside the tape: a kernel fault, a runner ROM that did not report, or one that could not read its settings | `run` |
+| 6 | `timeout` | The time limit of a run passed before the run ended | `run`, `card boot` |
+| 7 | `simulator` | QEMU did not start, died or stopped answering | `run`, `test`, `card boot` |
+| 8 | `guest` | The machine failed outside the tape: a kernel fault, a runner ROM that did not report, or one that could not read its settings | `run`. `card boot` reports a kernel fault as a failed check, with 1, since the fault is what it looks for. |
 | 9 | `io` | The host refused to read, write, create or rename a file | All |
 | 10 | `internal` | A fault of the tool itself. The message asks for a report. | All |
 
@@ -108,7 +108,7 @@ Every failure has one code. This table maps each code to its exit code, includin
 | `manifest: syntax`, `manifest: format`, `manifest: unknown key`, `manifest: type`, `manifest: missing`, `manifest: name`, `manifest: version`, `manifest: title`, `manifest: kind`, `manifest: subtype`, `manifest: platform`, `manifest: abi`, `manifest: path`, `manifest: icon`, `manifest: sources` | 3 | [Errors](./STUDIO_PROJECT.md#errors) | `robco.toml` is refused |
 | `lock: syntax`, `lock: format`, `lock: unknown key`, `lock: entry`, `lock: stale`, `lock: hash`, `lock: missing`, `lock: tool` | 3 | [Reading the lock](./STUDIO_PROJECT.md#reading-the-lock), [A stale lock](./STUDIO_PROJECT.md#a-stale-lock), [What the lock pins](./STUDIO_PROJECT.md#what-the-lock-pins) | `robco.lock` is refused, or no longer matches what it pins |
 | `new: name`, `new: template`, `new: exists` | 3 | [robco new](#robco-new) | The name, the template or the folder is refused |
-| `run: board` | 3 | [Starting QEMU](#starting-qemu) | The package has no such board. `robco test` uses the same code. |
+| `run: board` | 3 | [Starting QEMU](#starting-qemu) | The package has no such board. `robco test` uses the same code, and `robco card boot` for a board that its `boot.json` does not list. |
 | `run: kernel` | 3 | [The kernel of a released card](#the-kernel-of-a-released-card) | The card of `--kernel-card` has no kernel that the run can use |
 | `test: none`, `test: name`, `test: syntax`, `test: format`, `test: unknown key`, `test: type`, `test: missing`, `test: step`, `test: value`, `test: golden` | 3 | [Scenario files](#scenario-files) | A scenario file or a golden image is refused |
 | `package: archive`, `package: format`, `package: manifest`, `package: hash` | 4 | [The archive](./SDK_PACKAGE.md#the-archive), [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson) | A package is refused: its archive, a format it uses, one of its files `sdk.json`, `flags.json` and `boot.json`, or a hash |
@@ -122,10 +122,12 @@ Every failure has one code. This table maps each code to its exit code, includin
 | `templates: none`, `templates: format`, `templates: manifest`, `templates: token` | 4 | [robco new](#robco-new), [templates.json](./SDK_PACKAGE.md#templatesjson) | No `templates` package is installed, or the installed one is refused |
 | `build: compile`, `build: link`, `build: objcopy`, `build: seal` | 5 | [robco build](#robco-build) | A build step failed |
 | `run: unmatched`, `run: tape` | 1 | [What ends a run](#what-ends-a-run) | The tape ended without the awaited result |
-| `run: timeout` | 6 | [What ends a run](#what-ends-a-run) | The time limit passed |
-| `sim: start`, `sim: died`, `sim: qmp` | 7 | [Starting QEMU](#starting-qemu) | QEMU did not start, died or did not answer |
+| `run: timeout` | 6 | [What ends a run](#what-ends-a-run), [What ends a boot](#what-ends-a-boot) | The time limit passed |
+| `sim: start`, `sim: died`, `sim: qmp` | 7 | [Starting QEMU](#starting-qemu) | QEMU did not start, died or did not answer. `robco card boot` uses the same codes. |
 | `guest: fault`, `guest: runner` | 8 | [What ends a run](#what-ends-a-run) | The machine failed outside the tape |
 | `test: failed` | 1 | [robco test](#robco-test) | At least one run of a scenario failed |
+| `card: failed` | 1 | [robco card check](#robco-card-check) | At least one check of the card failed |
+| `boot: failed` | 1 | [robco card boot](#robco-card-boot) | At least one check of the card or of its boot failed |
 | `io: read`, `io: write` | 9 | This table | The host refused to open, read, write, create or rename a file that exists or should be made. The detail names the path. It covers `robco.toml`, `robco.lock`, the sources, the outputs and the cache. A file of the project that is simply absent has its own code, such as `project: none`. A local index that cannot be read is `index: read`. |
 | `internal` | 10 | This table | A fault of the tool itself |
 
@@ -158,6 +160,8 @@ The code of each step, per file:
 | `flags.json`, `boot.json` | Absent from a `pipos` package: `package: manifest`, at the install | `package: manifest` | `package: format` | Ignored. In `boot.json` this covers the top object and a board entry only: a key of `boards` is a board and a key of `modes` is a mode, and step 5 checks both. | `package: manifest`. For `boot.json` that is every name and every argument outside its closed form. | For `boot.json`, a board it does not list: `run: board` |
 | `templates.json` | `templates: manifest` | `templates: manifest` | `templates: format` | `templates: manifest` | `templates: manifest` | `templates: token` |
 
+`robco card check` and `robco card boot` judge a card image, a suite manifest and a sums file. Those are not among the seven kinds: a fault in them is a failed check, by [robco card check](#robco-card-check), and only a file the host does not let the tool read is `io: read`. The `boot.json` of `--boot` is one of the seven, read as the row above says.
+
 [The steps of update, build, run and test](#the-steps-of-update-build-run-and-test) says when a command reads each file: `robco.toml` first, then the scenario files, then `robco.lock`, the index when it must resolve or download, `sdk.json` at an install and whenever it uses an installed package, `flags.json` when it builds and `boot.json` before it starts QEMU. `robco new` reads `templates.json`. Each spec has the details of one file: [Errors](./STUDIO_PROJECT.md#errors), [Reading the lock](./STUDIO_PROJECT.md#reading-the-lock), [Scenario files](#scenario-files), [Reading the index](./SDK_PACKAGE.md#reading-the-index), [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson), [Reading flags.json](./SDK_PACKAGE.md#reading-flagsjson), [boot.json](./TESTING.md#bootjson) and [templates.json](./SDK_PACKAGE.md#templatesjson).
 
 ## JSON lines
@@ -185,12 +189,13 @@ Rules for a newer version:
 
 | `kind` | Written by | Meaning |
 |---|---|---|
-| `step` | `sdk install`, `update`, `build`, `run`, `test` | A unit of work started, ended or was skipped |
-| `diagnostic` | `build`, `run`, `test` | One line that a program started by the tool printed |
+| `step` | `sdk install`, `update`, `build`, `run`, `test`, `card boot` | A unit of work started, ended or was skipped |
+| `diagnostic` | `build`, `run`, `test`, `card boot` | One line that a program started by the tool printed |
 | `item` | `sdk list` | One package or tool |
-| `serial` | `run`, `test` | One line of the machine's PL011 |
+| `serial` | `run`, `test`, `card boot` | One line of the machine's PL011 |
 | `scenario` | `test` | A scenario started or ended |
 | `check` | `test` | One step of a scenario ended |
+| `verdict` | `card check`, `card boot` | One check of a card, or of its boot, on one subject |
 | `error` | All | The one failure of the run |
 | `result` | All | The end of the run |
 
@@ -214,7 +219,7 @@ A `start` line is followed by a `done` line with the same `step` and `item`, unl
 | `install` | As `download` | Everything after that: the rules of the archive, `sdk.json`, the checks of a `pipos` or `templates` package, extracting, the hash of each file, the record, and moving the folder into the cache. `skip` when the cache already holds it and its record passed the check of [Hashes](./SDK_PACKAGE.md#hashes). |
 | `compile` | `crt0` for the startup code, else the source path | Step 1 or 2 of [Build order](./SDK_PACKAGE.md#build-order) |
 | `link`, `objcopy`, `seal` | Empty | Steps 3, 4 and 5 |
-| `card` | Empty | Writing [the simulator card](#the-simulator-card) |
+| `card` | Empty | Writing [the simulator card](#the-simulator-card). For `card boot`, writing the copy of the card and its first-stage image into the run's folder. |
 | `boot` | The board | From starting QEMU to the `cont` command |
 
 An item that is already in the cache writes one `install` line with `skip` and no `download` or `verify` line.
@@ -241,6 +246,17 @@ Every failure of an install comes inside a step, so a caller always knows which 
 | `t_ms` | integer | Milliseconds on the host's clock since the tool sent `cont` |
 | `text` | string | One line of the PL011, by the rules of [Serial lines](#serial-lines) |
 
+### verdict
+
+| Key | Type | Value |
+|---|---|---|
+| `check` | string | A check name of [Checks of a card](#checks-of-a-card) or [Checks of a boot](#checks-of-a-boot) |
+| `subject` | string | What the check looked at, as the table of the check gives it, such as `/ROBCO/UOS.SYS` or `bootagent`. Empty for a check of the whole card or of the whole boot. |
+| `state` | string | `held`, `failed` or `not run` |
+| `detail` | string | Text for a person, on one line. Empty when the check held and has nothing to name. |
+
+The name keeps it apart from `check`, which is one step of a scenario of `robco test`.
+
 ### error
 
 | Key | Type | Value |
@@ -255,7 +271,7 @@ Every `result` line starts with these keys:
 
 | Key | Type | Value |
 |---|---|---|
-| `command` | string | `sdk list`, `sdk install`, `new`, `update`, `build`, `run` or `test`. The empty string when the command line named none of them, which ends with `usage`. |
+| `command` | string | `sdk list`, `sdk install`, `new`, `update`, `build`, `run`, `test`, `card check` or `card boot`. The empty string when the command line named none of them, which ends with `usage`. |
 | `ok` | boolean | `true` when `exit` is 0 |
 | `exit` | integer | The exit code of the run |
 
@@ -1297,6 +1313,8 @@ The check names are fixed words of this spec. The table is closed, and it adds t
 | `clean` | Empty | No stage prints `error`, `panic`, `exception`, `shell`, `halt` or `rom_kill`. With `--input` the `shell` and `shell_cmd` markers of the BIOS exchange are allowed, and no other. | The boot did not start | [Nightly](./TESTING.md#nightly) |
 | `input` | `bios`, `uos` or `pipos` | With `--input`. One line per exchange of the card's chain: the BIOS exchange and the UOS exchange on a `terminal` card, the Pip-OS exchange on a `pipboy` card. The exchange holds as the section "Console input a tool may rely on" of `BOOT_PROTOCOL.md` says. | The boot did not start, or it ended before the exchange began | That section |
 
+The command writes the `verdict` lines of the boot after the boot ended, in the order of the table.
+
 A marker is found and split by the rules of a kernel marker in [When a run is over](./SDK_PACKAGE.md#when-a-run-is-over).
 
 None of the six events of `clean` comes in a clean boot by design. The Events table gives each of them a cause that is a fault, a halt on purpose or a shell a person asked for, and the nightly boot of each card holds the same six.
@@ -1624,6 +1642,49 @@ timeout_ms = 5000
 
 Its golden images are `tests/golden/moves/title.png` and `tests/golden/moves/moved.png`, one each for every board.
 
+`robco card check cards/robco-terminal.img --manifest releases/suite-2026.12.json --sums cards/SHA256SUMS --json`, on a terminal card whose UOS image seals 0.1.1 where the manifest says 0.1.0:
+
+```json
+{"v":1,"kind":"verdict","check":"layout","subject":"","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"chain","subject":"","state":"held","detail":"terminal"}
+{"v":1,"kind":"verdict","check":"image","subject":"/RETROS.IMG","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"image","subject":"/ROBCO/MFBOOT.SYS","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"image","subject":"/ROBCO/UOS.SYS","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"image","subject":"/UOS/HOLO/STORY.HTP","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"item","subject":"/UOS/HOLO/STORY.HTP","state":"held","detail":"text, title \"Story\", no icon"}
+{"v":1,"kind":"verdict","check":"firmware","subject":"","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"manifest","subject":"releases/suite-2026.12.json","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"version","subject":"/RETROS.IMG","state":"held","detail":"0.1.0"}
+{"v":1,"kind":"verdict","check":"version","subject":"/ROBCO/MFBOOT.SYS","state":"held","detail":"0.1.0"}
+{"v":1,"kind":"verdict","check":"version","subject":"/ROBCO/UOS.SYS","state":"failed","detail":"the image seals 0.1.1, the manifest gives UOS 0.1.0"}
+{"v":1,"kind":"verdict","check":"commits","subject":"/ROBCO/VERSIONS.TXT","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"sums","subject":"robco-terminal.img","state":"held","detail":""}
+{"v":1,"kind":"error","code":"card: failed","detail":"1 check failed, 0 not run","exit":1}
+{"v":1,"kind":"result","command":"card check","ok":false,"exit":1,"chain":"terminal","held":13,"failed":1,"not_run":0}
+```
+
+`robco card boot cards/robco-pipboy.img --boot sdk/boot.json --json`, on a Pip-Boy card that boots to the ROM:
+
+```json
+{"v":1,"kind":"verdict","check":"layout","subject":"","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"chain","subject":"","state":"held","detail":"pipboy"}
+{"v":1,"kind":"verdict","check":"image","subject":"/PIPOS.IMG","state":"held","detail":""}
+{"v":1,"kind":"step","step":"card","item":"","state":"start"}
+{"v":1,"kind":"step","step":"card","item":"","state":"done"}
+{"v":1,"kind":"step","step":"boot","item":"raspi0","state":"start"}
+{"v":1,"kind":"step","step":"boot","item":"raspi0","state":"done"}
+{"v":1,"kind":"serial","t_ms":38,"text":"@RC stage=pipos ev=boot midr=0x410fb767 soc=bcm2835 base=0x20000000 board_rev=0x00900092 mem=0x1c000000 entry_mode=svc"}
+{"v":1,"kind":"serial","t_ms":611,"text":"@RC stage=pipos ev=load path=/PIPBOY/ROM1.ROM size=81920 crc=0x5d0e11a2 addr=0x00400000 name=deitrix"}
+{"v":1,"kind":"serial","t_ms":612,"text":"@RC stage=pipos ev=rom rc=ok name=deitrix version=0.1.0 size=81920 crc=0x5d0e11a2"}
+{"v":1,"kind":"serial","t_ms":612,"text":"@RC stage=pipos ev=jump entry=0x00400000"}
+{"v":1,"kind":"serial","t_ms":2410,"text":"deitrix: ready"}
+{"v":1,"kind":"verdict","check":"stage","subject":"pipos","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"end","subject":"deitrix","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"marker","subject":"","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"clean","subject":"","state":"held","detail":""}
+{"v":1,"kind":"result","command":"card boot","ok":true,"exit":0,"chain":"pipboy","board":"raspi0","held":7,"failed":0,"not_run":0,"ms":2410}
+```
+
 ## Left out of version 1
 
 One line each, so nobody adds them by accident:
@@ -1635,6 +1696,7 @@ One line each, so nobody adds them by accident:
 - Byte counts inside a download, and steps that run at the same time.
 - A JSON line for the script channel, and parsed markers as JSON. A caller parses the `text` of a `serial` line.
 - Sound, the holotape slot, GPIO lines, a second machine.
-- A QEMU option from the command line, from `robco.toml`, from a scenario or from the environment. [Starting QEMU](#starting-qemu) lists every part of the line.
+- A QEMU option from the command line, from `robco.toml`, from a scenario or from the environment. [Starting QEMU](#starting-qemu) lists every part of the line. The `--boot` of `robco card boot` names a `boot.json`, whose strings keep the closed forms.
+- A command that judges a suite manifest alone, and one for the data item vectors.
 - A variable of the person's environment passed on to the compiler or to QEMU, and a key or an option that adds one. [The environment of a program the tool starts](#the-environment-of-a-program-the-tool-starts) has the closed tables.
 - A golden image per board, and a `--board` value that stands for every board.
