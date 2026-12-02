@@ -281,7 +281,7 @@ The accessors return pointers to data the library owns. Callers must not write t
 
 ## Boot info
 
-The boot info block lives at `0x00100000` in the terminal chain. Pip-OS keeps its own copy inside its own range. [State at entry](#state-at-entry) says which kind of entry gives an image a block. The struct is version 2. It replaces `termlink_info_t` from MFBootAgent.
+The boot info block lives at `0x00100000` in the terminal chain. Pip-OS keeps its own copy inside its own range. [State at entry](#state-at-entry) says which kind of entry gives an image a block. The struct is version 1.
 
 All fields are little-endian. The struct is packed with no padding. Strings are ASCII and NUL-terminated within their arrays.
 
@@ -290,7 +290,7 @@ All fields are little-endian. The struct is packed with no padding. Strings are 
 
 #define ROBCO_BOOTINFO_ADDR     0x00100000u
 #define ROBCO_BOOTINFO_MAGIC    0x524F4243u  /* "CBOR" in memory, reads "ROBC" as a word */
-#define ROBCO_BOOTINFO_VERSION  2u
+#define ROBCO_BOOTINFO_VERSION  1u
 #define ROBCO_HANDOFF_FDT_ADDR  0x00101000u
 #define ROBCO_HANDOFF_FDT_MAX   0x0001F000u
 
@@ -340,7 +340,7 @@ _Static_assert(sizeof(robco_bootinfo_t) == 320, "robco_bootinfo_t must be 320 by
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
 | `0x000` | 4 | `magic` | `0x524F4243` |
-| `0x004` | 2 | `version` | `2` |
+| `0x004` | 2 | `version` | `1` |
 | `0x006` | 2 | `size` | `320`, the struct size |
 | `0x008` | 4 | `crc32` | CRC-32/ISO-HDLC over `size` bytes with this field as 0 |
 | `0x00C` | 4 | `stage` | Stage that wrote the block last. See stage ids. |
@@ -419,7 +419,7 @@ A later stage keeps the screen the earlier stage left on. It passes the `fb_*` f
 A stage trusts the boot info only if all of these hold:
 
 1. r3 at entry equals `0x00100000`.
-2. `magic` is `0x524F4243`, `version` is 2 and `size` is 320.
+2. `magic` is `0x524F4243`, `version` is 1 and `size` is 320.
 3. The CRC matches.
 
 `robco_start()` applies the trust rule before `robco_main()`, unless the project's `robco_config.h` sets `ROBCO_FIRST_STAGE` to 1. `bootinfo_inherited()` gives the result and `bootinfo_get()` the trusted block. A cold-booted image gets `NULL` from `bootinfo_get()` until it calls `bootinfo_build()`.
@@ -773,7 +773,7 @@ MFBootAgent passes `/ROBCO/BOOT.CFG` and `/ROBCO/UOS.SYS` to `fs_mount_boot()`. 
 
 ### Loading an entry
 
-MFBootAgent loads the chosen entry into the slot at `0x00400000` and expects magic `BOOT` with ABI major 2. It loads only operating images: subtype 0 UOS, 2 maintenance or 3 diagnostics.
+MFBootAgent loads the chosen entry into the slot at `0x00400000` and expects magic `BOOT` with ABI major 1. It loads only operating images: subtype 0 UOS, 2 maintenance or 3 diagnostics.
 
 MFBootAgent checks the subtype itself. It runs this check at step 4, the bounds step of [IMAGE_FORMAT.md](./IMAGE_FORMAT.md), after the header checks of steps 1 to 3 and before the ABI and CRC steps. It trusts nothing else in the image before this check passes. Any subtype other than 0, 2 or 3 fails with `code=bounds`, a boot agent included. The code is `bounds` because the image is not allowed in this slot. The screen says it is not an operating image.
 

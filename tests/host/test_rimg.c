@@ -35,7 +35,7 @@ static void build(void)
     h->load_addr = 0x8000;
     h->file_size = IMG_SIZE;
     h->mem_size = IMG_SIZE + 0x4000;
-    h->abi_version = (2 << 16) | 3;
+    h->abi_version = (1 << 16) | 3;
     h->subtype = RIMG_BOOT_EXAMPLE;
     memcpy(h->name, "test", 4);
     for (i = 0x60; i < IMG_SIZE; i++) {
@@ -60,7 +60,7 @@ TEST(ok_default_slot)
 
 TEST(ok_explicit_expect_and_crc_matches_zlib_rule)
 {
-    rimg_expect_t e = { RIMG_MAGIC_BOOT, 0x200000, 0x200000, 2, IMG_SIZE };
+    rimg_expect_t e = { RIMG_MAGIC_BOOT, 0x200000, 0x200000, 1, IMG_SIZE };
 
     build();
     hdr()->load_addr = 0x200000;
@@ -204,7 +204,7 @@ TEST(abi)
 
     build();
     CHECK_EQ(check(&e), RIMG_E_ABI);
-    hdr()->abi_version = 1 << 16;
+    hdr()->abi_version = 2 << 16;
     reseal();
     CHECK_EQ(check(NULL), RIMG_E_ABI);
     check_majors(RIMG_MAGIC_ROM1, RIMG_ROM1_SYSTEM, 0x400000);

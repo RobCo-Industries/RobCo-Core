@@ -18,7 +18,7 @@ BRANCH = 0xEA000016  # b 0x60
 
 
 def make_image(magic=b"BOOT\0\0\0\0", load_addr=0x8000, size=0x100, mem_size=None,
-               subtype=7, abi=2 << 16, flags=0, hdr_version=1, hdr_size=64,
+               subtype=7, abi=1 << 16, flags=0, hdr_version=1, hdr_size=64,
                reserved=0, file_size=None, name=b"test"):
     data = bytearray(size)
     struct.pack_into("<I", data, 0, BRANCH)
@@ -164,7 +164,7 @@ def data_corrupt():
 
 
 def data_short():
-    return sealed(magic=b"ROBCO78\0", subtype=3, abi=1 << 16, flags=1, size=0x130,
+    return sealed(magic=b"ROBCO78\0", subtype=3, flags=1, size=0x130,
                   load_addr=0)
 
 
@@ -183,17 +183,17 @@ CASES = [
     ("size_meta", lambda: sealed(magic=b"ROM1\0\0\0\0", flags=1, size=0x100), [],
      rimg.E_SIZE),
     ("version_meta_boot", lambda: sealed(flags=1), [], rimg.E_VERSION),
-    ("version_meta_rom", lambda: sealed(magic=b"ROM1\0\0\0\0", subtype=0, abi=1 << 16,
+    ("version_meta_rom", lambda: sealed(magic=b"ROM1\0\0\0\0", subtype=0,
                                         load_addr=0x400000), [], rimg.E_VERSION),
     ("bounds_subtype", lambda: sealed(subtype=1), [], rimg.E_BOUNDS),
-    ("bounds_data_holo", lambda: sealed(magic=b"ROBCO78\0", subtype=2, abi=1 << 16, flags=1,
+    ("bounds_data_holo", lambda: sealed(magic=b"ROBCO78\0", subtype=2, flags=1,
                                         size=0x200, load_addr=0x800000), [], rimg.E_BOUNDS),
     ("bounds_load_addr", lambda: sealed(load_addr=0x9000), [], rimg.E_BOUNDS),
     ("bounds_mem_small", lambda: sealed(mem_size=0x80), [], rimg.E_BOUNDS),
     ("bounds_slot_end", lambda: sealed(mem_size=0xF8001), [], rimg.E_BOUNDS),
     ("bounds_slot_arg", lambda: sealed(), ["--slot-base", "0x200000",
                                            "--slot-size", "0x200000"], rimg.E_BOUNDS),
-    ("abi", lambda: sealed(abi=1 << 16), [], rimg.E_ABI),
+    ("abi", lambda: sealed(abi=2 << 16), [], rimg.E_ABI),
     ("abi_arg", lambda: sealed(), ["--abi-major", "3"], rimg.E_ABI),
     ("abi_rom_major_2", lambda: rom_major_2(), [], rimg.E_ABI),
     ("abi_rom_major_2_asked", lambda: rom_major_2(), ["--abi-major", "2"], rimg.OK),
@@ -244,7 +244,7 @@ def test_verify_order_bounds_before_abi(tmp_path):
 
 
 def test_verify_order_data_size_before_bounds(tmp_path):
-    data = sealed(magic=b"ROBCO78\0", subtype=3, abi=1 << 16, flags=1, size=0x130,
+    data = sealed(magic=b"ROBCO78\0", subtype=3, flags=1, size=0x130,
                   load_addr=0x800000)
     assert run("verify", write(tmp_path, data)).returncode == rimg.E_SIZE
 
@@ -256,7 +256,7 @@ def test_verify_order_data_bounds_before_abi(tmp_path):
 
 def test_verify_agent_slot(tmp_path):
     data = sealed(load_addr=0x200000, subtype=4)
-    r = run("verify", write(tmp_path, data), "--magic", "BOOT", "--abi-major", "2",
+    r = run("verify", write(tmp_path, data), "--magic", "BOOT", "--abi-major", "1",
             "--slot-base", "0x200000", "--slot-size", "0x200000")
     assert r.returncode == 0, r.stdout
 
@@ -305,7 +305,7 @@ def frame_icon():
 
 def rom_image(flags=1, size=0x200):
     """An unsealed ROM1 image with a zeroed META block, as crt0.S emits it."""
-    data = make_image(magic=b"ROM1\0\0\0\0", load_addr=0x400000, subtype=0, abi=1 << 16,
+    data = make_image(magic=b"ROM1\0\0\0\0", load_addr=0x400000, subtype=0,
                       flags=flags, size=size)
     data[0x60:0x120] = bytes(0xC0)
     return data
@@ -563,11 +563,11 @@ def test_pack_defaults_follow_the_magic(tmp_path):
     assert run("pack", payload, "-o", holo, "--magic", "ROBCO78", "--subtype", "1",
                "--load-addr", "0x800000").returncode == 0
     assert run("pack", payload, "-o", boot, "--magic", "BOOT", "--subtype", "7",
-               "--load-addr", "0x8000", "--abi-version", "2.5", "--entry", "0x0").returncode == 0
+               "--load-addr", "0x8000", "--abi-version", "1.5", "--entry", "0x0").returncode == 0
     lines = run("info", holo).stdout.splitlines()
     assert "flags=0x1" in lines and "title=" in lines and "icon=blank" in lines
     h = rimg.validate(boot.read_bytes())
-    assert (h["flags"], h["abi_version"], h["file_size"]) == (0, (2 << 16) | 5, 0x64)
+    assert (h["flags"], h["abi_version"], h["file_size"]) == (0, (1 << 16) | 5, 0x64)
     assert struct.unpack_from("<I", boot.read_bytes(), 0)[0] == 0xEA000016  # b 0x60
     assert "title=" not in "\n".join(run("info", boot).stdout.splitlines())
 
@@ -853,7 +853,7 @@ def test_seal_takes_a_data_item(tmp_path):
 
 def test_info_kind_lines(tmp_path):
     for subtype, kind in ((0, "game"), (1, "utility"), (9, "unknown")):
-        data = sealed(magic=b"ROBCO78\0", subtype=subtype, abi=1 << 16, flags=1, size=0x200,
+        data = sealed(magic=b"ROBCO78\0", subtype=subtype, flags=1, size=0x200,
                       load_addr=0x800000)
         lines = run("info", write(tmp_path, data)).stdout.splitlines()
         assert f"kind={kind}" in lines

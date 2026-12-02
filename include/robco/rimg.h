@@ -77,9 +77,9 @@
 #ifndef ROBCO_IMG_SUBTYPE
 #define ROBCO_IMG_SUBTYPE RIMG_BOOT_EXAMPLE
 #endif
-/* (major << 16) | minor. BOOT images use major 2, the boot info version. */
+/* (major << 16) | minor. BOOT images use major 1, the boot info version. */
 #ifndef ROBCO_IMG_ABI_VERSION
-#define ROBCO_IMG_ABI_VERSION (2 << 16)
+#define ROBCO_IMG_ABI_VERSION (1 << 16)
 #endif
 #ifndef ROBCO_IMG_VERSION
 #define ROBCO_IMG_VERSION 0
@@ -147,8 +147,7 @@ typedef enum rimg_err {
  *   magic      8 bytes, such as RIMG_MAGIC_BOOT. NULL accepts the three known magics.
  *   slot_base  Slot the image must fit. slot_size 0 uses the slot of the subtype.
  *              A data item has no slot and validates only with slot_size 0.
- *   abi_major  ABI major. 0 uses the major of the magic: 2 for BOOT, 1 for
- *              ROM1 and ROBCO78.
+ *   abi_major  ABI major. 0 uses the major of the magic: 1 for every magic.
  *              For BOOT it is the boot info version, for ROM1 and ROBCO78
  *              the Pip-OS ABI major.
  *   file_size  Size from the FAT directory entry. 0 skips that comparison.

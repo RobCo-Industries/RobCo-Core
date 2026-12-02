@@ -49,7 +49,7 @@ MAGICS = {
 }
 # The first is the boot info version. The two others are the Pip-OS ABI
 # major of PIPOS_ABI.md.
-ABI_MAJOR = {"BOOT": 2, "ROM1": 1, "ROBCO78": 1}
+ABI_MAJOR = {"BOOT": 1, "ROM1": 1, "ROBCO78": 1}
 # Whether images of a magic carry the META block (flags bit 0).
 HAS_META = {"BOOT": False, "ROM1": True, "ROBCO78": True}
 

@@ -15,7 +15,7 @@ static const char *const magics[KIND_COUNT] = {
 };
 /* The first is the boot info version. The two others are the Pip-OS ABI
  * major of PIPOS_ABI.md. */
-static const uint32_t abi_majors[KIND_COUNT] = { 2, 1, 1 };
+static const uint32_t abi_majors[KIND_COUNT] = { 1, 1, 1 };
 /* ROMs and holotapes carry the META block, stages do not. */
 static const uint8_t has_meta[KIND_COUNT] = { 0, 1, 1 };
 

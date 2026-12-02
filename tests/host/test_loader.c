@@ -24,7 +24,7 @@ static uint8_t *const arena = (uint8_t *)arena_words;
 static uint8_t *const slot_mem = (uint8_t *)arena_words + GUARD;
 static uint8_t img[MAX_FILE];
 
-static const rimg_expect_t boot_expect = { RIMG_MAGIC_BOOT, 0, 0, 2, 0 };
+static const rimg_expect_t boot_expect = { RIMG_MAGIC_BOOT, 0, 0, 1, 0 };
 
 static loader_slot_t slot(void)
 {
@@ -70,7 +70,7 @@ static void build(uint32_t size)
     put32(img + 0x30, SLOT_BASE);
     put32(img + 0x34, size);
     put32(img + 0x38, size + 256 <= SLOT_SIZE ? size + 256 : size);
-    put32(img + 0x40, 2u << 16);
+    put32(img + 0x40, 1u << 16);
     put32(img + 0x48, RIMG_BOOT_AGENT);
     memcpy(img + 0x4C, "test", 4);
     for (i = 0x60; i < size; i++) {
@@ -251,7 +251,7 @@ TEST(header_errors_leave_slot_untouched)
     expect_header_err("t:/SUB.SYS", size, RIMG_E_BOUNDS);
 
     build(size);
-    put32(img + 0x40, 1u << 16);
+    put32(img + 0x40, 2u << 16);
     seal(size);
     expect_header_err("t:/ABI.SYS", size, RIMG_E_ABI);
     fs_unmount("t");
@@ -515,7 +515,7 @@ TEST(long_path_is_cut)
 
 TEST(check_header_matches_validate)
 {
-    rimg_expect_t e = { RIMG_MAGIC_BOOT, SLOT_BASE, SLOT_SIZE, 2, 0x1000 };
+    rimg_expect_t e = { RIMG_MAGIC_BOOT, SLOT_BASE, SLOT_SIZE, 1, 0x1000 };
 
     build(0x1000);
     CHECK_EQ(rimg_check_header(img, 0x1000, &e), RIMG_OK);
@@ -538,7 +538,6 @@ static void build_data(uint32_t size, uint32_t subtype)
     put32(img + 0x2C, 1);          /* flags: META */
     put32(img + 0x30, 0);          /* load_addr */
     put32(img + 0x38, size);       /* mem_size */
-    put32(img + 0x40, 1u << 16);   /* abi_version */
     put32(img + 0x48, subtype);
     memset(img + 0x60, 0, 0xE0);   /* META and the data block */
     put32(img + 0x120, 0x140);     /* data_offset */

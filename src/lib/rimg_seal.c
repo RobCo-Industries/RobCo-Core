@@ -367,9 +367,8 @@ int rimg_pack(const void *payload, size_t payload_len, const rimg_pack_opts_t *o
     }
     memset(o, 0, size);
     put32(o, 0xEA000000u | (((target - 8) >> 2) & 0x00FFFFFFu));
-    /* 7. The default major is 2 for BOOT, 1 otherwise. It follows abi_majors in rimg.c. */
-    abi = opts->has_abi_version ? opts->abi_version
-                                : (memcmp(magic, RIMG_MAGIC_BOOT, 8) == 0 ? 2u : 1u) << 16;
+    /* 7. The default major is 1 for every magic. It follows abi_majors in rimg.c. */
+    abi = opts->has_abi_version ? opts->abi_version : 1u << 16;
     memcpy(o + HDR(magic), magic, 8);
     put16(o + HDR(hdr_version), RIMG_HDR_VERSION);
     put16(o + HDR(hdr_size), RIMG_HDR_SIZE);
