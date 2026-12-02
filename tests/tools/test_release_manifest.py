@@ -33,10 +33,10 @@ CODE = {
     "RETROS-BIOS": {"src/robco_config.h": header("RETROS")},
     "MFBootAgent": {"src/robco_config.h": header("MFB")},
     "UOS": {"src/kernel/robco_config.h": header("UOS")},
-    "Pip-OS": {"kernel/robco_config.h": header("PIPOS", "7.1.0")},
+    "Pip-OS": {"kernel/robco_config.h": header("PIPOS", "0.3.1")},
     "Deitrix": {"Makefile": "NAME := deitrix\nVERSION      := 0.1.0\n"},
 }
-VERSION = {n: ("7.1.0" if n == "Pip-OS" else "0.1.0") for n in NAMES}
+VERSION = {n: ("0.3.1" if n == "Pip-OS" else "0.1.0") for n in NAMES}
 PLAN_FILES = {"pytest.ini": "[pytest]\nrobco_boards = raspi0 raspi2b\n",
               ".github/workflows/ci.yml": "name: ci\n"}
 
@@ -130,7 +130,7 @@ def test_new_writes_the_six_commits(work, tmp_path):
     data = json.loads(out.read_text())
     assert data["suite"] == "suite-2026.12"
     assert {n: e["commit"] for n, e in data["repositories"].items()} == shas
-    assert data["repositories"]["Pip-OS"]["version"] == "7.1.0"
+    assert data["repositories"]["Pip-OS"]["version"] == "0.3.1"
     assert data["repositories"]["RobCo-Core"]["version"] == "0.1.0"
     assert check(w, out)[0] == 0
 
@@ -563,7 +563,7 @@ def test_tags_prints_and_runs_nothing(work):
     assert code == 0
     lines = out.splitlines()
     assert lines[0] == f'git -C RobCo-Core tag -a v0.1.0 -m "RobCo-Core v0.1.0" {shas["RobCo-Core"]}'
-    assert f'git -C Pip-OS tag -a v7.1.0 -m "Pip-OS v7.1.0" {shas["Pip-OS"]}' in lines
+    assert f'git -C Pip-OS tag -a v0.3.1 -m "Pip-OS v0.3.1" {shas["Pip-OS"]}' in lines
     assert lines[-2] == 'git -C RobCo-Core tag -a suite-2026.12 -m "suite-2026.12" MANIFEST_COMMIT'
     assert lines[-1] == "git -C RobCo-Core push origin refs/tags/suite-2026.12"
     assert sum(" tag -a " in line for line in lines) == 7

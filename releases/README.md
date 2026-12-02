@@ -14,7 +14,7 @@ A suite release names one commit and one version for each of the six repositorie
     "RETROS-BIOS": {"version": "0.1.0", "commit": "<40 hex digits>"},
     "MFBootAgent": {"version": "0.1.0", "commit": "<40 hex digits>"},
     "UOS": {"version": "0.1.0", "commit": "<40 hex digits>"},
-    "Pip-OS": {"version": "7.1.0", "commit": "<40 hex digits>"},
+    "Pip-OS": {"version": "0.1.0", "commit": "<40 hex digits>"},
     "Deitrix": {"version": "0.1.0", "commit": "<40 hex digits>"}
   }
 }

@@ -116,14 +116,14 @@ Notes on the format.
 
 def test_old_four_part_sections_kept(tmp_path):
     path = write(tmp_path, OLD)
-    r = tool("cut", str(path), "--version", "8.0.0", "--date", "2026-01-02")
+    r = tool("cut", str(path), "--version", "0.1.0", "--date", "2026-01-02")
     assert r.returncode == 0, r.stdout
     text = path.read_text()
     assert text.endswith(OLD[OLD.index("## [7.1.0.8]"):])
-    new = text[text.index("## [8.0.0]"):text.index("## [7.1.0.8]")]
-    assert new == ("## [8.0.0] - 2026-01-02\n\n### Changed\n\n- Changed one.\n"
+    new = text[text.index("## [0.1.0]"):text.index("## [7.1.0.8]")]
+    assert new == ("## [0.1.0] - 2026-01-02\n\n### Changed\n\n- Changed one.\n"
                    "- Changed two.\n\n### Added\n\n- Added one.\n\n")
-    assert tool("section", str(path), "--version", "8.0.0").stdout == new.rstrip() + "\n"
+    assert tool("section", str(path), "--version", "0.1.0").stdout == new.rstrip() + "\n"
 
 
 def test_every_entry_line_kept(tmp_path):
@@ -166,8 +166,8 @@ def test_empty_unreleased_refused(tmp_path):
 
 
 def test_existing_version_refused(tmp_path):
-    path = write(tmp_path, OLD.replace("7.1.0.8", "8.0.0"))
-    r = tool("cut", str(path), "--version", "8.0.0", "--date", "2026-01-02")
+    path = write(tmp_path, OLD.replace("7.1.0.8", "0.1.0"))
+    r = tool("cut", str(path), "--version", "0.1.0", "--date", "2026-01-02")
     assert r.returncode == 1
     assert "already has a section" in r.stdout
 
