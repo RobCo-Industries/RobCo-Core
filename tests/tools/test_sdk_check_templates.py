@@ -1064,7 +1064,7 @@ def test_package_as_reel_writes_it_passes(tmp_path):
     }
     index = {"format": 1, "templates": [{
         "id": "holotape-c", "title": "Holotape in C",
-        "description": "A holotape in C that draws one screen and waits for SELECT.",
+        "description": "A holotape in C that draws one screen and ends when you push the list knob.",
         "kind": "holotape",
         "files": [{"path": p, "substitute": p == "robco.toml"} for p in sorted(tracked)]}]}
     data = {"LICENSES/MIT.txt": b"MIT License\n\nCopyright (c) 2026 RobCo Industries\n",
@@ -1148,5 +1148,8 @@ def test_the_checker_holds_the_template_bytes_of_the_spec():
     part = text.split("### The holotape-c template", 1)[1].split("\n### ", 1)[0]
     toml = [b.encode() for b in re.findall(r"```toml\n(.*?)```", part, re.S)]
     assert toml == [pkg.HOLOTAPE_C_BYTES["robco.toml"], pkg.HOLOTAPE_C_BYTES["tests/start.toml"]]
+    index = re.findall(r"```json\n(.*?)```", part, re.S)
+    assert [json.loads(index[0])["templates"]] == [[pkg.HOLOTAPE_C]]
+    assert b'\ntap = "dial_push"\n' in pkg.HOLOTAPE_C_BYTES["tests/start.toml"]
     assert b'\nabi = "1.0"\n' in pkg.HOLOTAPE_C_BYTES["robco.toml"]
     assert "ABI := 1.0" in text and "ABI := 1.4" not in text

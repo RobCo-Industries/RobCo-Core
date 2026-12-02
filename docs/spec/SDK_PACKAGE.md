@@ -1247,7 +1247,7 @@ The first template is `holotape-c`: a holotape in C that draws one screen, logs 
     {
       "id": "holotape-c",
       "title": "Holotape in C",
-      "description": "A holotape in C that draws one screen and waits for SELECT.",
+      "description": "A holotape in C that draws one screen and ends when you push the list knob.",
       "kind": "holotape",
       "files": [
         {"path": "icon.pbm", "substitute": false},
@@ -1303,7 +1303,7 @@ expect = "tape: ready"
 screen = "ready"
 
 [[step]]
-tap = "select"
+tap = "dial_push"
 
 [[step]]
 exit = 0
@@ -1326,7 +1326,7 @@ State: RobCo-Reel has all four.
 
 1. `templates/holotape-c/` with the five files above.
 2. A build of the template through `pipos-app.mk`, for its own tests: a Makefile outside the template folder with `NAME`, `TITLE`, `VERSION := 0.1.0`, `SUBTYPE := utility`, `ICON`, `ABI := 1.0` and `SRCS := src/main.c`, run in the template folder.
-3. A target test on every board that boots that tape with the `PIPOS.CFG` of [The simulator card](./STUDIO_CLI.md#the-simulator-card), waits for `tape: ready`, compares the screen with `tests/golden/start/ready.png` pixel for pixel, sends SELECT and reads the tape's exit status 0. The ROM that launches the tape is the runner ROM once the Pip-OS pin holds it, and the repository's test launcher until then.
+3. A target test on every board that boots that tape with the `PIPOS.CFG` of [The simulator card](./STUDIO_CLI.md#the-simulator-card), waits for `tape: ready`, compares the screen with `tests/golden/start/ready.png` pixel for pixel, sends a click of the push with `dial_push` and reads the tape's exit status 0. The ROM that launches the tape is the runner ROM once the Pip-OS pin holds it, and the repository's test launcher until then.
 4. `make templates-package`, which writes `templates-<version>.zip` with `sdk.json`, `templates.json`, `holotape-c/` and `LICENSES/`.
 
 ## The index

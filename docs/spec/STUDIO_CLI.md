@@ -949,6 +949,8 @@ Each step holds exactly one action key, and `timeout_ms` where the table allows 
 
 A key name is one of `up`, `down`, `left`, `right`, `select`, `back` and `dial_push`.
 
+`dial_push` is the one name this spec ties to a control of a program: it is the push of the list knob, by [Input](./PIPOS_ABI.md#input). What the other names reach in a program is the kernel's own matter.
+
 An `exit` step may only be the last step. A scenario without one passes when its last step passes, and the tool then stops the machine while the tape still runs.
 
 | Error | When |
