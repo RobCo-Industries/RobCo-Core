@@ -115,18 +115,18 @@ A sentence that starts with "State" in these documents, and a row below that nam
 | Everything | Specified |
 | Hiding calls newer than `PIPOS_ABI_TARGET` in the SDK headers | Specified |
 | The `ABI` variable of `pipos-app.mk` | Specified |
-| ABI 1.6: the four sound kinds, their levels and the calls `sound_kind`, `sound_level` and `sound_store` | Specified |
-| ABI 1.6: `volume` as the master for a ROM and as a trim for a holotape | Specified |
-| ABI 1.6: one gain per play, the square law of the four levels and a level change with no click | Specified |
-| ABI 1.6: the stored levels in `/PIPBOY/PIPOS.SET` and the `ev=levels` marker | Specified |
-| ABI 1.6: the `gain` field of a start line and the `op=gain` line of the audio trace | Implemented |
-| ABI 2.0: the input contract, with `read_mode`, `read_dial` by dial, the long push and the click, `PIP_EV_MODE` and `PIP_EV_SYSTEM` | Specified |
-| ABI 2.0: the system controls, with the volume wheel, the three screen states, the halt by the power button and `PIP_HW_CONTROLS` | Specified |
-| ABI 2.0: a new position of the mode selector ends a holotape, and `holo_launch` returns `-PIP_ECANCELED` | Specified |
-| ABI 2.0: the `[input]` keys of `PIPOS.CFG` and a target of major 2 in the SDK | Specified |
-| ABI 2.0: the item kinds 3 to 5, `holo_open`, `file_seek`, dead handles and `PIP_HOLO_EV_AT_BOOT` | Specified |
+| The four sound kinds, their levels and the calls `sound_kind`, `sound_level` and `sound_store` | Specified |
+| `volume` as the master for a ROM and as a trim for a holotape | Specified |
+| One gain per play, the square law of the four levels and a level change with no click | Specified |
+| The stored levels in `/PIPBOY/PIPOS.SET` and the `ev=levels` marker | Specified |
+| The `gain` field of a start line and the `op=gain` line of the audio trace | Implemented |
+| The input contract, with `read_mode`, `read_dial` by dial, the long push and the click, `PIP_EV_MODE` and `PIP_EV_SYSTEM` | Specified |
+| The system controls, with the volume wheel, the three screen states, the halt by the power button and `PIP_HW_CONTROLS` | Specified |
+| A new position of the mode selector ends a holotape, and `holo_launch` returns `-PIP_ECANCELED` | Specified |
+| The `[input]` keys of `PIPOS.CFG` and a target of major 1 in the SDK | Specified |
+| The item kinds 3 to 5, `holo_open`, `file_seek`, dead handles and `PIP_HOLO_EV_AT_BOOT` | Specified |
 
-Pip-OS, in its own repository, implements ABI 2.0. Its controls have run in QEMU only. A row above says "Specified" because no code of this repository does that part. The image code and `tools/rimg.py` of this repository take ABI major 2 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).
+Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU only. A row above says "Specified" because no code of this repository does that part. The image code and `tools/rimg.py` of this repository take ABI major 1 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).
 
 ### TESTING.md
 

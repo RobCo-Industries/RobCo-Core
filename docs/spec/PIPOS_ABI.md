@@ -1,22 +1,14 @@
 # Pip-OS ABI
 
-This is the contract between Pip-OS and the code it runs: the Deitrix ROM and programs. A program is a holotape item that holds code, see [Holotapes](#holotapes). The ABI version is 2.0, `abi_version = 0x00020000` in the image header.
+This is the contract between Pip-OS and the code it runs: the Deitrix ROM and programs. A program is a holotape item that holds code, see [Holotapes](#holotapes). The ABI version is 1.0, `abi_version = 0x00010000` in the image header.
 
-Pip-OS implements 2.0 and reports ABI 2.0, `0x00020000`. It loads images of major 2 only. It has run the controls of 2.0 in QEMU only, and no real board has shown them.
+Pip-OS implements 1.0 and reports ABI 1.0, `0x00010000`. It loads images of major 1 only. It has run the controls in QEMU only, and no real board has shown them.
 
-Version rule: a new call, a new button number or a new dial number raises the minor version, because an image may rely on it. A change to a stable row raises the major version. The loader checks only the major. So an image runs on every Pip-OS of its own major and on no other. A Pip-OS of major 2 refuses an image built for 1.x, and a Pip-OS of major 1 refuses an image built for 2.x. The refusal is step 5 of the [validation](./IMAGE_FORMAT.md#validation), `RIMG_E_ABI`. See [Major 1 and major 2](#major-1-and-major-2). An image reads the version it runs on in `pipos_startup_t.abi_version`.
-
-Version 2.0 changes the input contract, because the control layout of the device changed. One dial and seven buttons leave. A mode selector with five positions, three endless knobs, a volume wheel, a flashlight button and a power button take their place. `read_buttons`, `read_dial` and the button numbers were stable rows, so the change is a major version. Version 2.0 adds the call `read_mode`, the events `PIP_EV_MODE` and `PIP_EV_SYSTEM`, the flag `PIP_HW_CONTROLS` and the error code `PIP_ECANCELED`. Pip-OS handles the volume wheel, the flashlight button and the power button itself, and a new position of the mode selector ends a program. See [Input](#input) and [System controls](#system-controls). Outside those rows, version 2.0 holds every call, field, flag and event of 1.0 to 1.6 as it was.
-
-The 2.0 draft also holds the data items. A holotape is a tape that holds items, and an item is a program or data. The draft adds the item kinds 3 to 5 in `pip_holo_info_t.subtype`, the calls `holo_open` and `file_seek`, the result `-PIP_ENODEV` for a file handle whose tape left, and the bit `PIP_HOLO_EV_AT_BOOT`. See [Holotapes](#holotapes) and [Files](#files). No release holds ABI 2.0 yet, so these rows join 2.0 and raise no minor version. Pip-OS does not implement them yet: the two calls return `-PIP_ENOSYS` there, and it never sets the bit.
-
-The history of major 1: within it, an image built for 1.6 also runs on a 1.0 to 1.5 Pip-OS. There, a call added in 1.1 returns `-PIP_ENOSYS` on 1.0. Version 1.1 adds `sample_queue`. Version 1.2 adds button 6, Back, which 2.0 removes. Version 1.3 adds `hw_flags` to `sys_info`. A Pip-OS before 1.3 writes 0 there, so an image that reads `hw_flags` first checks that `abi_version` in `sys_info` or in `pipos_startup_t` is at least `0x00010003`. Version 1.4 adds removable holotapes: `PIP_HW_TAPE`, the `flags` field of `pip_holo_info_t`, the `PIP_EV_TAPE` event and the `holo_eject_event` mask. See [Holotapes](#holotapes). Version 1.5 adds `sample_rate` and the `PIP_HW_AUDIO_MID` flag. See [Sample rate](#sample-rate) and [Rest level](#rest-level). Version 1.6 adds the sound kinds and their levels, with the calls `sound_kind`, `sound_level` and `sound_store`. It also changes what `volume` does for a program. The `volume` row is draft, so a minor version may change it. See [Sound kinds and levels](#sound-kinds-and-levels).
-
-This document keeps that history where it says "since ABI 1.x", "from ABI 1.x" or "before 1.x". No Pip-OS of major 2 is older than 2.0. So an image built for 2.0 never meets a Pip-OS without those parts: every call that 1.1 to 1.6 added exists there, and a test such as `abi_version >= 0x00010005` is always true. The two item calls, `holo_open` and `file_seek`, are the exception until Pip-OS implements them.
+Version rule: a new call, a new button number or a new dial number raises the minor version, because an image may rely on it. A change to a stable row raises the major version. The loader checks only the major. So an image runs on every Pip-OS of its own major and on no other. The refusal is step 5 of the [validation](./IMAGE_FORMAT.md#validation), `RIMG_E_ABI`. See [Other versions](#other-versions). An image reads the version it runs on in `pipos_startup_t.abi_version`.
 
 An image ignores an event type and a flag bit it does not know. A field the spec marks as reserved may carry a value in a later minor version.
 
-Rows marked "draft" in a status column may change in a minor version. Rows marked "stable" will not change within major version 2. What 2.0 adds or changes is draft: the rows `0x10`, `0x11` and `0x14`, every rule of [Input](#input) and [System controls](#system-controls), `PIP_HW_CONTROLS` and `PIP_ECANCELED`. Two things prove them. Pip-OS implements 2.0 and its conformance ROM passes its input checks. Then a test on a real board, wired as [Pip-Boy controls](./BOARD_SUPPORT.md#pip-boy-controls) says, shows each control doing what this document says, and [HARDWARE_VALIDATION.md](../HARDWARE_VALIDATION.md) records it. After that the rows become stable. The data item rows are draft too: the rows `0x58` and `0x64`, the `-PIP_ENODEV` of row `0x55`, `PIP_HOLO_EV_AT_BOOT` and the kinds 3 to 5. Nothing proves them yet, because Pip-OS does not implement them.
+Rows marked "draft" in a status column may change in a minor version. Rows marked "stable" will not change within major version 1. Two things prove a draft row. Pip-OS implements it and its conformance ROM passes its checks. Then a test on a real board, wired as [Pip-Boy controls](./BOARD_SUPPORT.md#pip-boy-controls) says where the row needs the controls, shows it doing what this document says, and [HARDWARE_VALIDATION.md](../HARDWARE_VALIDATION.md) records it. After that the row becomes stable.
 
 ## Entry state
 
@@ -101,14 +93,14 @@ Pip-OS writes the struct and the exit trampoline at the bottom of the image's st
 #define PIP_ENOEXEC   40   /* the item failed validation */
 #define PIP_ENODEV    41   /* hardware not present or removed */
 #define PIP_ETIMEDOUT 42   /* wait timed out */
-#define PIP_ECANCELED 43   /* the mode selector ended the program, since ABI 2.0 */
+#define PIP_ECANCELED 43   /* the mode selector ended the program */
 ```
 
-`PIP_ECANCELED` is new in ABI 2.0 and draft. Only `holo_launch` and `holo_last_status` return it. See [The mode selector and holotapes](#the-mode-selector-and-holotapes).
+Only `holo_launch` and `holo_last_status` return `PIP_ECANCELED`. See [The mode selector and holotapes](#the-mode-selector-and-holotapes).
 
 ## Syscall table
 
-Numbers 0x01 to 0x04, 0x10, 0x11, 0x20, 0x21, 0x30, 0x40, 0x41, 0x50 and 0x51 keep the values Pip-OS already uses. Colours are `0x00RRGGBB`. Coordinates are in the logical 320x240 surface.
+Colours are `0x00RRGGBB`. Coordinates are in the logical 320x240 surface.
 
 | Number | Name | Arguments | Return | Status |
 |---|---|---|---|---|
@@ -131,11 +123,11 @@ Numbers 0x01 to 0x04, 0x10, 0x11, 0x20, 0x21, 0x30, 0x40, 0x41, 0x50 and 0x51 ke
 | `0x11` | `read_dial` | `uint32 dial`, a `PIP_DIAL_*` value, 0 to 2 | Position of that dial, 0 to 359, or `-PIP_EINVAL` for a dial above 2 | draft |
 | `0x12` | `poll_event` | `pip_event_t *out` | 1 if an event was read, 0 if none | draft |
 | `0x13` | `wait_event` | `pip_event_t *out, uint32 timeout_ms` | 1, or `-PIP_ETIMEDOUT` | draft |
-| `0x14` | `read_mode` | none | Position of the mode selector, a `PIP_MODE_*` value, 0 to 4, or `-PIP_ENODEV` while Pip-OS knows no position. Since ABI 2.0. | draft |
+| `0x14` | `read_mode` | none | Position of the mode selector, a `PIP_MODE_*` value, 0 to 4, or `-PIP_ENODEV` while Pip-OS knows no position. | draft |
 | `0x20` | `tone` | `uint32 freq_hz, uint32 duration_ms` | 0 | stable |
 | `0x21` | `sample` | `const uint8 *data, uint32 length` | 0. 8-bit unsigned, at the rate set by `sample_rate`, 8000 Hz unless set. | stable |
 | `0x22` | `audio_stop` | none | 0 | draft |
-| `0x23` | `volume` | `uint32 level`, 0 to 100 | Previous level. From ABI 1.6 a ROM sets the master level and a program sets its own trim. See [Volume, master and trim](#volume-master-and-trim). | draft |
+| `0x23` | `volume` | `uint32 level`, 0 to 100 | Previous level. A ROM sets the master level and a program sets its own trim. See [Volume, master and trim](#volume-master-and-trim). | draft |
 | `0x24` | `audio_status` | none | 1 if playing, 0 if idle | draft |
 | `0x25` | `play_seq` | `const pip_note_t *notes, uint32 count` | 0 | draft |
 | `0x26` | `sample_queue` | `const uint8 *data, uint32 length` | 0, or an error | draft |
@@ -161,21 +153,21 @@ Numbers 0x01 to 0x04, 0x10, 0x11, 0x20, 0x21, 0x30, 0x40, 0x41, 0x50 and 0x51 ke
 | `0x52` | `save_info` | `const char *name, uint32 *size` | 0 | draft |
 | `0x53` | `save_delete` | `const char *name` | 0 | draft |
 | `0x54` | `file_open` | `const char *path` | Handle `>= 0`. Read only. | draft |
-| `0x55` | `file_read` | `int32 handle, void *buf, uint32 size` | Bytes read, 0 at end. `-PIP_ENODEV` for a handle whose tape left, since ABI 2.0. | draft |
+| `0x55` | `file_read` | `int32 handle, void *buf, uint32 size` | Bytes read, 0 at end. `-PIP_ENODEV` for a handle whose tape left. | draft |
 | `0x56` | `file_close` | `int32 handle` | 0 | draft |
 | `0x57` | `dir_list` | `const char *path, pip_dirent_t *out, uint32 max, uint32 start` | Entries written | draft |
-| `0x58` | `file_seek` | `int32 handle, uint32 offset` | 0, or `-PIP_EBADF`, `-PIP_EINVAL` or `-PIP_ENODEV`. Sets the position of the next `file_read`. Since ABI 2.0. | draft |
+| `0x58` | `file_seek` | `int32 handle, uint32 offset` | 0, or `-PIP_EBADF`, `-PIP_EINVAL` or `-PIP_ENODEV`. Sets the position of the next `file_read`. | draft |
 | `0x60` | `holo_enumerate` | `pip_holo_info_t *out, uint32 max` | Entries written | draft |
-| `0x61` | `holo_launch` | `const char *name, const char *args` | Program exit status, 0 to 255. `-PIP_ENODEV` when the slot card was pulled while the program ran. From ABI 2.0, `-PIP_ECANCELED` when the mode selector ended the program. ROM only. | draft |
+| `0x61` | `holo_launch` | `const char *name, const char *args` | Program exit status, 0 to 255. `-PIP_ENODEV` when the slot card was pulled while the program ran. `-PIP_ECANCELED` when the mode selector ended the program. ROM only. | draft |
 | `0x62` | `holo_last_status` | none | Result of the last `holo_launch`, or `-PIP_ENOENT` | draft |
-| `0x63` | `holo_eject_event` | none | Mask of `PIP_HOLO_EV_*` bits since the caller's last call, 0 for nothing. Clears the mask. 1 meant insert or remove before 1.4, and Pip-OS always returned 0. From ABI 2.0, bit 3, `PIP_HOLO_EV_AT_BOOT`, comes beside `INSERTED` or `BAD` for a tape that was in when Pip-OS started. | draft |
-| `0x64` | `holo_open` | `const char *name` | A file handle, 0 to 7, read only, at byte 0 of the item's file, or an error. Since ABI 2.0. | draft |
+| `0x63` | `holo_eject_event` | none | Mask of `PIP_HOLO_EV_*` bits since the caller's last call, 0 for nothing. Clears the mask. Bit 3, `PIP_HOLO_EV_AT_BOOT`, comes beside `INSERTED` or `BAD` for a tape that was in when Pip-OS started. | draft |
+| `0x64` | `holo_open` | `const char *name` | A file handle, 0 to 7, read only, at byte 0 of the item's file, or an error. | draft |
 
-The existing Pip-OS calls `read_save` and `write_save` took a byte offset. They now take a save name, so their argument lists are draft.
+The argument lists of `read_save` and `write_save` are draft.
 
-Buttons for `read_buttons`: bit 0 is the list push, `PIP_BTN_PUSH`. ABI 2.0 has no other button. Up to 1.6 the bits were 0 up, 1 down, 2 left, 3 right, 4 select, 5 dial press and 6 back, see [Input up to 1.6](#input-up-to-16). Sensors for `read_sensor`: 0 RTC, 1 battery, 2 geiger, 3 GPS, 4 accelerometer, 5 temperature, 6 heart rate. The sensor values come from Pip-OS and are stable.
+Buttons for `read_buttons`: bit 0 is the list push, `PIP_BTN_PUSH`. There is no other button. Sensors for `read_sensor`: 0 RTC, 1 battery, 2 geiger, 3 GPS, 4 accelerometer, 5 temperature, 6 heart rate. The sensor values come from Pip-OS and are stable.
 
-Programs cannot call `holo_launch`, `power` or `set_time`. They get `-PIP_EPERM`. From ABI 1.6 they get it from `sound_store` too, from a `sound_level` that sets a level, and from `sound_kind` for two of the four kinds. See [The three calls](#the-three-calls). A program may call `holo_open` and `file_seek`, as a ROM does.
+Programs cannot call `holo_launch`, `power` or `set_time`. They get `-PIP_EPERM`. They also get it from `sound_store`, from a `sound_level` that sets a level, and from `sound_kind` for two of the four kinds. See [The three calls](#the-three-calls). A program may call `holo_open` and `file_seek`, as a ROM does.
 
 A call that this version of Pip-OS does not implement returns `-PIP_ENOSYS`, like an unknown number.
 
@@ -265,7 +257,7 @@ A row of `blit_1bpp` is `(w + 7) / 8` bytes. A row of `blit_rgb` is `4 * w` byte
 
 ## Input
 
-ABI 2.0 follows the control layout of the device. It has seven controls. An image handles three of them. Pip-OS handles the four others itself and tells the image what it did.
+The input follows the control layout of the device. It has seven controls. An image handles three of them. Pip-OS handles the four others itself and tells the image what it did.
 
 | Control | Part | Handled by | What an image gets |
 |---|---|---|---|
@@ -305,15 +297,15 @@ Pip-OS implements this section and the next one, and its own documents list its 
 /* Event types */
 #define PIP_EV_BUTTON        1
 #define PIP_EV_DIAL          2
-#define PIP_EV_TAPE          3     /* holotape slot change, since ABI 1.4 */
-#define PIP_EV_MODE          4     /* new position of the mode selector, since ABI 2.0 */
-#define PIP_EV_SYSTEM        5     /* something Pip-OS did for a control, since ABI 2.0 */
+#define PIP_EV_TAPE          3     /* holotape slot change */
+#define PIP_EV_MODE          4     /* new position of the mode selector */
+#define PIP_EV_SYSTEM        5     /* something Pip-OS did for a control */
 
 /* Values of PIP_EV_BUTTON */
 #define PIP_EV_RELEASE       0
 #define PIP_EV_PRESS         1
-#define PIP_EV_LONG          2     /* since ABI 2.0. Up to 1.6 the value 2 was the repeat. */
-#define PIP_EV_CLICK         3     /* since ABI 2.0 */
+#define PIP_EV_LONG          2
+#define PIP_EV_CLICK         3
 
 /* Codes of PIP_EV_SYSTEM */
 #define PIP_SYSEV_SCREEN     0     /* value: the new screen state */
@@ -409,16 +401,14 @@ typedef struct __attribute__((packed)) pip_event {
 } pip_event_t;          /* 16 bytes */
 ```
 
-The struct is the one of 1.6. ABI 2.0 changes what `code` and `value` hold.
-
 | `type` | Name | `code` | `value` |
 |---|---|---|---|
 | 1 | `PIP_EV_BUTTON` | `PIP_BTN_PUSH`, 0. No other button exists. | `PIP_EV_RELEASE` 0, `PIP_EV_PRESS` 1, `PIP_EV_LONG` 2 or `PIP_EV_CLICK` 3. See [The list push](#the-list-push). |
 | 2 | `PIP_EV_DIAL` | The dial: `PIP_DIAL_LIST` 0, `PIP_DIAL_SUB` 1 or `PIP_DIAL_TUNE` 2 | Signed detents, never 0. Positive is clockwise. One event may carry several detents. |
-| 3 | `PIP_EV_TAPE` | 0 | `PIP_HOLO_EV_*` bits for one change of the holotape slot, a read error on a mounted card included. Since ABI 1.4. See [Holotapes](#holotapes). |
-| 4 | `PIP_EV_MODE` | 0 | The new position of the mode selector, 0 to 4. Since ABI 2.0. See [Mode selector](#mode-selector). |
-| 5 | `PIP_EV_SYSTEM` | `PIP_SYSEV_SCREEN`, 0 | The new screen state: `PIP_SCREEN_OFF` 0, `PIP_SCREEN_ON` 1 or `PIP_SCREEN_LIGHT` 2. Since ABI 2.0. See [Screen states](#screen-states). |
-| 5 | `PIP_EV_SYSTEM` | `PIP_SYSEV_MASTER`, 1 | The new master level, 0 to 100. Since ABI 2.0. See [The volume wheel](#the-volume-wheel). |
+| 3 | `PIP_EV_TAPE` | 0 | `PIP_HOLO_EV_*` bits for one change of the holotape slot, a read error on a mounted card included. See [Holotapes](#holotapes). |
+| 4 | `PIP_EV_MODE` | 0 | The new position of the mode selector, 0 to 4. See [Mode selector](#mode-selector). |
+| 5 | `PIP_EV_SYSTEM` | `PIP_SYSEV_SCREEN`, 0 | The new screen state: `PIP_SCREEN_OFF` 0, `PIP_SCREEN_ON` 1 or `PIP_SCREEN_LIGHT` 2. See [Screen states](#screen-states). |
+| 5 | `PIP_EV_SYSTEM` | `PIP_SYSEV_MASTER`, 1 | The new master level, 0 to 100. See [The volume wheel](#the-volume-wheel). |
 
 An image ignores an event whose `type` it does not know. It also ignores a `PIP_EV_SYSTEM` event whose `code` it does not know. A later minor version may add either.
 
@@ -443,7 +433,7 @@ Pip-OS times the push of the list knob. An image keeps no timer for it. Every pr
 | Order of a click | `PIP_EV_PRESS`, `PIP_EV_RELEASE`, `PIP_EV_CLICK` |
 | Order of a long push | `PIP_EV_PRESS`, `PIP_EV_LONG`, `PIP_EV_RELEASE` |
 | A release Pip-OS takes late | When the stamps of the press and the release are the hold time or more apart and no `PIP_EV_LONG` was sent yet, Pip-OS sends `PIP_EV_LONG` first, then `PIP_EV_RELEASE`. So an image that reads its events late still gets what the user did. |
-| No repeat | A held push sends nothing between `PIP_EV_PRESS` and `PIP_EV_LONG`, and nothing between `PIP_EV_LONG` and `PIP_EV_RELEASE`. No button repeats in ABI 2.0. |
+| No repeat | A held push sends nothing between `PIP_EV_PRESS` and `PIP_EV_LONG`, and nothing between `PIP_EV_LONG` and `PIP_EV_RELEASE`. No button repeats. |
 | A push that is down when an image starts or ends | It belongs to no image. Pip-OS sends no further event for it: no `PIP_EV_LONG`, no `PIP_EV_RELEASE` and no `PIP_EV_CLICK`. `read_buttons` still shows bit 0 until the release. The next press starts fresh. |
 | A full queue | The queue drops its oldest event, whichever it is. Each of the four values stands alone, so a dropped one changes the meaning of no other. |
 
@@ -462,26 +452,7 @@ The event queue is emptied when an image starts and when it ends. So no event te
 | A program, at start | `read_mode`, if it uses the position |
 | Any image, on `PIP_EV_MODE` | `read_mode`, if it wants the position the selector rests in now and not each one it passed |
 
-No call reads the screen state, see [What 2.0 leaves open](#what-20-leaves-open).
-
-### Input up to 1.6
-
-A Pip-OS of major 1 implements this input. ABI 2.0 replaces it, and no Pip-OS runs both.
-
-| Item | Up to 1.6 | From 2.0 |
-|---|---|---|
-| `read_buttons` | A mask of bits 0 to 6: 0 up, 1 down, 2 left, 3 right, 4 select, 5 dial press, 6 back. Bit 6 since 1.2. A stable row. | Bit 0, `PIP_BTN_PUSH`, alone. A draft row. |
-| `read_dial` | No argument. The position of the one dial, 0 to 359. A stable row. | `uint32 dial`. Three dials. A draft row. |
-| `PIP_EV_BUTTON`, `code` | The button number, 0 to 6 | `PIP_BTN_PUSH`, 0 |
-| `PIP_EV_BUTTON`, `value` | 1 press, 0 release, 2 repeat. The first repeat came 500 ms after the press, then one every 100 ms, for the last button pressed only. | 0 release, 1 press, 2 long push, 3 click. No repeat. |
-| `PIP_EV_DIAL`, `code` | 0 | The dial, 0 to 2 |
-| Number `0x14` | Returns `-PIP_ENOSYS` | `read_mode` |
-| `PIP_EV_MODE`, `PIP_EV_SYSTEM` | Never sent | Sent |
-| `hw_flags` bit 5 | Reserved, 0 | `PIP_HW_CONTROLS` |
-| The master level | Set by the calls `volume` and `sound_level` only | Also moved by the volume wheel |
-| The screen | Turned off and on by `power` only | Also by the power button and the flashlight button, with a third state, light |
-| `holo_launch` | Never returns `-PIP_ECANCELED` | Returns it when the mode selector ended the program |
-| Names of the SDK | `PIP_BTN_UP`, `PIP_BTN_DOWN`, `PIP_BTN_LEFT`, `PIP_BTN_RIGHT`, `PIP_BTN_SELECT`, `PIP_BTN_DIAL`, `PIP_BTN_BACK`, their `_BIT` forms and `PIP_EV_REPEAT` | None of them. The headers of 2.0 do not define them, so a source that uses one fails to compile. |
+No call reads the screen state, see [What the input leaves open](#what-the-input-leaves-open).
 
 ## System controls
 
@@ -533,12 +504,12 @@ Four things change the state. Each row is the state before, and each cell the st
 - `PIP_SCREEN_LIGHT` has no time limit. It ends by the flashlight button, by a power click or by `power`.
 - Pip-OS sends one `PIP_SYSEV_SCREEN` event for each change that a button makes, with the new state as `value`. A button always changes the state, so each flashlight press and each power click sends one.
 - A `power` call sends no event, whether it changes the state or not. The caller knows what it asked for.
-- A program cannot call `power` and gets `-PIP_EPERM`, as before. It gets the `PIP_SYSEV_SCREEN` events while it runs.
+- A program cannot call `power` and gets `-PIP_EPERM`. It gets the `PIP_SYSEV_SCREEN` events while it runs.
 - There is no brightness. The screen is off, on or white.
 
 ### The mode selector and holotapes
 
-A program holds the whole device while it runs. From ABI 2.0 the mode selector is the way out of it that does not depend on the program's code.
+A program holds the whole device while it runs. The mode selector is the way out of it that does not depend on the program's code.
 
 | Rule | Detail |
 |---|---|
@@ -620,7 +591,7 @@ volume_step = 5
 | Mode selector | The program gets `PIP_EV_MODE`, and `read_mode` returns the position. It has 1000 ms to save and call `exit`. Then Pip-OS ends it. |
 | What it may not do | Turn a system control off, take its event away from Pip-OS, or keep running past the mode selector |
 
-### What 2.0 leaves open
+### What the input leaves open
 
 - A call that reads the screen state. An image that starts takes the screen as on and follows `PIP_SYSEV_SCREEN` from there. A ROM that comes back from `holo_launch` does not learn a change made while the program ran.
 - What an image shows in each position of the mode selector.
@@ -636,21 +607,21 @@ There is one voice. `tone`, `sample` and `play_seq` return at once and the sound
 | `tone` | `freq_hz` 20 to 20000. `duration_ms` 1 to 60000. |
 | `sample` | 8-bit unsigned mono at the rate set by `sample_rate`, 8000 Hz unless set. 128 is silence. A sample that starts and ends at 128 makes no step when the output rests at its midpoint, see [Rest level](#rest-level). 1 to 65536 bytes, so length 0 returns `-PIP_EINVAL`. Pip-OS checks the length before the pointer. It copies the data before it returns. |
 | `play_seq` | `count` is 1 to 256. Pip-OS checks every note before anything plays. One bad note refuses the whole sequence. It copies the notes before it returns. |
-| `volume` | 0 to 100. Returns the previous level. The start value comes from `PIPOS.CFG`, 100 without one. Before ABI 1.6 a new level applies to a playing `sample` at once, and to a tone or sequence from its next note. At 0 sounds still play silently and `audio_status` reports them. From ABI 1.6 the level a ROM sets is the master, a program sets its own trim, the stored levels can replace the start value, and a sound that plays follows a new level as [Level changes](#level-changes) says. See [Volume, master and trim](#volume-master-and-trim). |
+| `volume` | 0 to 100. Returns the previous level. The start value comes from `PIPOS.CFG`, 100 without one. At 0 sounds still play silently and `audio_status` reports them. The level a ROM sets is the master, a program sets its own trim, the stored levels can replace the start value, and a sound that plays follows a new level as [Level changes](#level-changes) says. See [Volume, master and trim](#volume-master-and-trim). |
 | `audio_status` | 1 while a sound the image started plays, or a queued sample waits. The power-on beep does not count. |
-| `sample_queue` | Same format, limits, check order and error codes as `sample` for the length and the pointer. Pip-OS copies the data before it returns. If a `sample` or a queued sample plays, the data plays right after it with no gap, at the rate of that play. One sample can wait: when one already waits, the call returns `-PIP_EBUSY` and changes nothing. If no sample plays, `sample_queue` acts exactly like `sample`: it starts the data now and replaces a tone or a sequence. Added in ABI 1.1. |
+| `sample_queue` | Same format, limits, check order and error codes as `sample` for the length and the pointer. Pip-OS copies the data before it returns. If a `sample` or a queued sample plays, the data plays right after it with no gap, at the rate of that play. One sample can wait: when one already waits, the call returns `-PIP_EBUSY` and changes nothing. If no sample plays, `sample_queue` acts exactly like `sample`: it starts the data now and replaces a tone or a sequence. |
 | `audio_stop` | Stops the sound and drops a waiting sample. Returns 0 also when nothing plays. |
-| `sample_rate` | `hz` is 8000 or 37500. Sets the rate of `sample` and `sample_queue` and returns the rate set before the call. Any other value returns `-PIP_EINVAL` and changes nothing. Added in ABI 1.5. See [Sample rate](#sample-rate). |
-| `sound_kind` | `kind` is 0 to 3, a `PIP_SND_*` value. Sets the kind of the sounds the image starts after the call and returns the kind set before. It starts and stops nothing. A program may set two of the four kinds. Added in ABI 1.6. See [Sound kinds and levels](#sound-kinds-and-levels). |
-| `sound_level` | `which` is a kind, 0 to 3, or `PIP_LEVEL_MASTER`, 4, for the master. `level` is 0 to 100 to set that level, or `PIP_LEVEL_ASK` to read it. Returns the level before the call. A program may only read. Added in ABI 1.6. See [The three calls](#the-three-calls). |
-| `sound_store` | Writes the master and the four levels to the boot card. It starts no sound and cuts none. ROM only. Added in ABI 1.6. See [Stored levels](#stored-levels). |
+| `sample_rate` | `hz` is 8000 or 37500. Sets the rate of `sample` and `sample_queue` and returns the rate set before the call. Any other value returns `-PIP_EINVAL` and changes nothing. See [Sample rate](#sample-rate). |
+| `sound_kind` | `kind` is 0 to 3, a `PIP_SND_*` value. Sets the kind of the sounds the image starts after the call and returns the kind set before. It starts and stops nothing. A program may set two of the four kinds. See [Sound kinds and levels](#sound-kinds-and-levels). |
+| `sound_level` | `which` is a kind, 0 to 3, or `PIP_LEVEL_MASTER`, 4, for the master. `level` is 0 to 100 to set that level, or `PIP_LEVEL_ASK` to read it. Returns the level before the call. A program may only read. See [The three calls](#the-three-calls). |
+| `sound_store` | Writes the master and the four levels to the boot card. It starts no sound and cuts none. ROM only. See [Stored levels](#stored-levels). |
 
 A value outside these limits returns `-PIP_EINVAL`. `tone`, `sample`, `sample_queue` and `play_seq` return `-PIP_EIO` when the audio driver refuses the sound. A call refused for its arguments plays nothing and leaves the current sound playing.
 
 When several errors apply, a call returns the first one in this order:
 
 1. A number out of its limits: `-PIP_EINVAL`. These are the frequency and duration of `tone`, the length of `sample` and `sample_queue`, the count of `play_seq`, the level of `volume`, the rate of `sample_rate`, the kind of `sound_kind` and the `which` and the level of `sound_level`.
-2. A call or a value this caller may not use: `-PIP_EPERM`. Since ABI 1.6. For a program these are `sound_store`, a `sound_level` that sets a level, and `sound_kind` with `PIP_SND_RADIO` or `PIP_SND_SFX`.
+2. A call or a value this caller may not use: `-PIP_EPERM`. For a program these are `sound_store`, a `sound_level` that sets a level, and `sound_kind` with `PIP_SND_RADIO` or `PIP_SND_SFX`.
 3. A bad pointer: `-PIP_EFAULT`.
 4. A bad note in `play_seq`: `-PIP_EINVAL`.
 5. A sample already waiting, for `sample_queue`: `-PIP_EBUSY`.
@@ -661,7 +632,7 @@ So `sample_queue` with a bad length or pointer returns that error even when a sa
 
 A refused call changes nothing. It stops no sound, so the audio trace prints no `op=stop` line for it. `audio_stop` with nothing playing returns 0 and prints no line either. A call that replaces a playing sound prints `op=stop` once, then its start line, as the stop rule in the [audio guide](../guide/api/audio.md) states.
 
-The volume belongs to the device, not to the image. A level set by a ROM or a program stays after it ends, until the next power-on. From ABI 1.6 this holds for a ROM only: a program's `volume` sets a trim of its own, which ends with the program, and `sound_store` keeps the device's levels past a power-off. See [Sound kinds and levels](#sound-kinds-and-levels). Pip-OS stops the sound an image started, and a waiting sample, when the image starts and when it ends.
+The volume belongs to the device, not to the image. A level set by a ROM or a program stays after it ends, until the next power-on. This holds for a ROM only: a program's `volume` sets a trim of its own, which ends with the program, and `sound_store` keeps the device's levels past a power-off. See [Sound kinds and levels](#sound-kinds-and-levels). Pip-OS stops the sound an image started, and a waiting sample, when the image starts and when it ends.
 
 `tone`, `sample`, `play_seq` and `audio_stop` drop the waiting sample as well as the playing one.
 
@@ -676,21 +647,21 @@ typedef struct __attribute__((packed)) pip_note {
 
 ### Rest level
 
-Between two sounds the audio output rests at one level. `PIP_HW_AUDIO_MID` in the `hw_flags` of [`sys_info`](#system-information) tells which one. ABI 1.5 adds the bit.
+Between two sounds the audio output rests at one level. `PIP_HW_AUDIO_MID` in the `hw_flags` of [`sys_info`](#system-information) tells which one.
 
 Pip-OS sets it when it moved the rest level to the midpoint at boot and that move completed. The move is the rest ramp of the [audio guide](../guide/api/audio.md#rest-level). Otherwise the bit is clear and the output rests at its low level.
 
 | | `PIP_HW_AUDIO_MID` set | `PIP_HW_AUDIO_MID` clear |
 |---|---|---|
 | Rest level | The midpoint, the level of the sample value 128 | The low level |
-| `sample` and `sample_queue` | A sample that starts and ends at 128 starts and ends at the rest level, with no step | A sample that starts and ends at 128 begins and ends with a step between the low level and the midpoint. A speaker turns it into a thump, as it always did. The step is the distance between the low level and the sample's first and last values once the volume is applied. A sample makes no step only if those two values land on the low level: 0 at volume 100. |
+| `sample` and `sample_queue` | A sample that starts and ends at 128 starts and ends at the rest level, with no step | A sample that starts and ends at 128 begins and ends with a step between the low level and the midpoint. A speaker turns it into a thump. The step is the distance between the low level and the sample's first and last values once the volume is applied. A sample makes no step only if those two values land on the low level: 0 at volume 100. |
 | `tone` and `play_seq` | A tone is a square centred on the rest level. Its height follows the volume. A pitch above half the rate of the kernel's tone grid plays at that half. Pip-OS builds with a grid of 37500 Hz, so the top is 18750 Hz. A kernel built with a lower grid has a lower top. | A tone is a pulse. Its width follows the volume. Every pitch of the `tone` row plays at its own pitch. |
 
-An image may read the bit to decide whether it plays short sample effects. The bit never changes while an image runs. It means something only with `PIP_HW_AUDIO` set, and it reads 0 with `PIP_HW_AUDIO` clear. A Pip-OS before 1.5 writes 0 there and says nothing by it. An image treats that as clear.
+An image may read the bit to decide whether it plays short sample effects. The bit never changes while an image runs. It means something only with `PIP_HW_AUDIO` set, and it reads 0 with `PIP_HW_AUDIO` clear.
 
 ### Sample rate
 
-`sample_rate` sets the rate at which `sample` and `sample_queue` play their bytes. ABI 1.5 adds it.
+`sample_rate` sets the rate at which `sample` and `sample_queue` play their bytes.
 
 | Rule | Detail |
 |---|---|
@@ -712,33 +683,15 @@ The limits stay in bytes at both rates: 1 to 65536 bytes per call, and one waiti
 | 8000 Hz | 8000 bytes | 8.192 s |
 | 37500 Hz | 37500 bytes | About 1.748 s |
 
-Why two values and not a range: 8000 Hz is the rate every existing image uses. 37500 Hz is one sample per period of the audio output's carrier, the highest rate the output can hold, `AUDIO_PCM_RATE_MAX` in the [audio guide](../guide/api/audio.md). It lets a sound reach above 4 kHz.
+Why two values and not a range: 8000 Hz is the rate of an image that never sets one. 37500 Hz is one sample per period of the audio output's carrier, the highest rate the output can hold, `AUDIO_PCM_RATE_MAX` in the [audio guide](../guide/api/audio.md). It lets a sound reach above 4 kHz.
 
-The `sample` row stays stable. An image that never calls `sample_rate` plays at 8000 Hz on every Pip-OS, as before 1.5.
+The `sample` row stays stable. An image that never calls `sample_rate` plays at 8000 Hz.
 
-An image knows the call exists by the ABI version, as for every addition. On a Pip-OS before 1.5, number `0x27` returns `-PIP_ENOSYS` and every sample plays at 8000 Hz. An image that must run there reads `abi_version` in [`pipos_startup_t`](#entry-state) at start, and calls `sample_rate` only on 1.5 or later:
-
-```c
-static int has_rate;   /* set once in pip_main: startup->abi_version >= 0x00010005 */
-
-void play_fast(const uint8_t *data, uint32_t length)   /* data made for 37500 Hz */
-{
-    int32_t prev;
-
-    if (!has_rate) {
-        return;        /* or play a copy made for 8000 Hz */
-    }
-    prev = pip_sample_rate(37500);
-    pip_sample(data, length);
-    pip_sample_rate((uint32_t)prev);
-}
-```
-
-The play took its rate when it started, so the image can set the old rate back right after `sample`. Without the call, an image plays data made for 8000 Hz or stays silent. Data made for 37500 Hz would last 4.6875 times longer there and sound that much lower. The SDK headers hide `pip_sample_rate` and its number when `PIPOS_ABI_TARGET` is below `0x00010005`, as [Calls newer than the target ABI](#calls-newer-than-the-target-abi) says.
+A play takes its rate when it starts, so an image can set the old rate back right after `sample`. Data made for 37500 Hz played at 8000 Hz lasts 4.6875 times longer and sounds that much lower.
 
 ### Sound kinds and levels
 
-ABI 1.6 gives the device five sound levels. One is the master, the level `volume` sets. The four others each belong to one kind of sound. The image that starts a sound says which kind it is, and Pip-OS turns the levels into one gain for that play. The user sets the levels through the ROM.
+The device has five sound levels. One is the master, the level `volume` sets. The four others each belong to one kind of sound. The image that starts a sound says which kind it is, and Pip-OS turns the levels into one gain for that play. The user sets the levels through the ROM.
 
 ```c
 #define PIP_SND_RADIO       0
@@ -762,13 +715,7 @@ Each level is 0 to 100. The built-in values are 30 for `radio`, 100 for `sfx`, 8
 
 The master is not a kind. No sound has it as its kind, and `sound_kind` takes 0 to 3 only. `PIP_LEVEL_MASTER` is a fifth value for the first argument of `sound_level`, so that call reaches all five levels.
 
-This section is a rule for Pip-OS and for the audio driver of RobCo-Core. Both follow it, apart from [The volume wheel](#the-volume-wheel), which comes with ABI 2.0.
-
-#### Finding the calls
-
-An image knows the three calls exist by the ABI version, as for every addition. ABI 1.6 adds no `hw_flags` bit, because the levels are a state of the device and not hardware. An image reads `abi_version` in [`pipos_startup_t`](#entry-state) at start. It uses the calls only when the value is `0x00010006` or more.
-
-On a Pip-OS before 1.6, numbers `0x28` to `0x2A` return `-PIP_ENOSYS`. `volume` is the only level there, and every sound follows it.
+This section is a rule for Pip-OS and for the audio driver of RobCo-Core. Both follow it. [The volume wheel](#the-volume-wheel) is Pip-OS's part alone.
 
 The three calls answer the same with `PIP_HW_AUDIO` clear, like `sample_rate`. The device keeps its levels even when it cannot play.
 
@@ -791,16 +738,10 @@ There is one voice, so one play has one kind and one gain. Two kinds never sound
 An image sets a kind, starts its sound and sets the old kind back:
 
 ```c
-static int has_levels;   /* set once in pip_main: startup->abi_version >= 0x00010006 */
-
 void play_as(uint32_t kind, const uint8_t *data, uint32_t length)
 {
     int32_t prev;
 
-    if (!has_levels) {
-        pip_sample(data, length);   /* before 1.6 one level covers every sound */
-        return;
-    }
     prev = pip_sound_kind(kind);
     pip_sample(data, length);
     if (prev >= 0) {
@@ -855,11 +796,11 @@ The play took its kind when it started, so the image can set the old kind back r
 
 #### Volume, master and trim
 
-From ABI 1.6 `volume` does one of two things, by its caller. Its number, its argument and its limits stay as they are. A level above 100 returns `-PIP_EINVAL` and changes nothing, for both callers. `volume` never writes the card.
+`volume` does one of two things, by its caller. Its number, its argument and its limits stay as they are. A level above 100 returns `-PIP_EINVAL` and changes nothing, for both callers. `volume` never writes the card.
 
-| Caller | What `volume(level)` does from ABI 1.6 |
+| Caller | What `volume(level)` does |
 |---|---|
-| A ROM | Sets the master of the device, 0 to 100, and returns the master before the call. This is what `volume` did before 1.6. The master stays after the ROM ends, until the next power-on. `sound_store` keeps it longer. `sound_level(PIP_LEVEL_MASTER, level)` does the same, and it can also read the master. |
+| A ROM | Sets the master of the device, 0 to 100, and returns the master before the call. The master stays after the ROM ends, until the next power-on. `sound_store` keeps it longer. `sound_level(PIP_LEVEL_MASTER, level)` does the same, and it can also read the master. |
 | A program | Sets the program's trim, 0 to 100, and returns the trim before the call. It does not change the master, and it changes none of the four levels. A program reads the master with `sound_level(PIP_LEVEL_MASTER, PIP_LEVEL_ASK)`. |
 
 The trim follows these rules:
@@ -869,13 +810,13 @@ The trim follows these rules:
 - The trim scales only the sounds the program starts. A ROM's sounds and the sounds Pip-OS starts itself always use 100.
 - The trim only lowers. At 100 the program's sounds play at the level the user chose. No value plays them louder.
 
-So a program can make itself quieter, and it can never make the device louder than its user set it. Before 1.6 a program's `volume` set the device's level, and that level stayed after the program ended.
+So a program can make itself quieter, and it can never make the device louder than its user set it.
 
-From 1.6, where this document says a sound follows the volume, it follows the gain of its play.
+Where this document says a sound follows the volume, it follows the gain of its play.
 
 #### The volume wheel
 
-From ABI 2.0 the device has a volume wheel, and Pip-OS itself turns it into the master. No image reads the wheel. It is one of the [system controls](#system-controls). Pip-OS follows this part.
+The device has a volume wheel, and Pip-OS itself turns it into the master. No image reads the wheel. It is one of the [system controls](#system-controls). Pip-OS follows this part.
 
 | Rule | Detail |
 |---|---|
@@ -929,7 +870,7 @@ The master and the trim are linear. The four levels follow a square law. Half th
 
 ```mermaid
 flowchart LR
-    wheel["Volume wheel, from ABI 2.0"] -- "detents" --> master["Master"]
+    wheel["Volume wheel"] -- "detents" --> master["Master"]
     rom["ROM"] -- "volume, sound_level" --> master
     rom -- "sound_level" --> levels["Four levels"]
     rom -- "sound_kind" --> kind["Kind of the next play"]
@@ -955,7 +896,7 @@ The gain scales a sound around the midpoint, 128:
 
 A ROM may rely on these rules:
 
-- Full level changes nothing. With the level of a play's kind at 100 and a trim of 100, the gain is `master * 100`. Every output value is then the one the volume rule before 1.6 gives at `volume = master`. Only a `volume` call while a sound plays differs from 1.5, as [Level changes](#level-changes) says.
+- Full level scales by the master alone. With the level of a play's kind at 100 and a trim of 100, the gain is `master * 100`.
 - Nothing clips. The gain is never above 10000, so a scaled sound stays inside 0 to 255.
 - A gain of 0 is silence, not a stop. The sound still plays and `audio_status` reports it. With `PIP_HW_AUDIO_MID` set the output stays at the rest level, so a muted sound makes no step.
 - With `PIP_HW_AUDIO_MID` clear, a sample still makes the step of [Rest level](#rest-level) at its start and its end. No level removes that step.
@@ -963,7 +904,7 @@ A ROM may rely on these rules:
 
 #### Level changes
 
-Three calls can change the gain of a sound that plays. `sound_level` does it when it sets the level of that play's kind, or the master. `volume` from a ROM does it through the master. `volume` from a program does it through the trim, for the program's own play. `sound_kind` never does, because a play keeps its kind. From ABI 2.0 the volume wheel changes it too, through the master, by the same rules. See [The volume wheel](#the-volume-wheel).
+Three calls can change the gain of a sound that plays. `sound_level` does it when it sets the level of that play's kind, or the master. `volume` from a ROM does it through the master. `volume` from a program does it through the trim, for the program's own play. `sound_kind` never does, because a play keeps its kind. The volume wheel changes it too, through the master, by the same rules. See [The volume wheel](#the-volume-wheel).
 
 | Rule | Detail |
 |---|---|
@@ -971,7 +912,7 @@ Three calls can change the gain of a sound that plays. `sound_level` does it whe
 | A sample plays, or a tone with `PIP_HW_AUDIO_MID` set | The gain moves from its old value to the new one in equal steps, one per sample of the play. It reaches the new value within 20 ms and never passes it. |
 | No click | Between two samples, the change of the gain alone moves the output by at most one step of the 0 to 255 scale. Before the output is rounded to a whole step it is less than one. A level change makes no jump, at 8000 Hz and at 37500 Hz. |
 | A second change before the first is done | The gain moves on from where it is toward the newest value |
-| A tone plays with `PIP_HW_AUDIO_MID` clear | The pulse takes its new width at its next note, as before 1.6 |
+| A tone plays with `PIP_HW_AUDIO_MID` clear | The pulse takes its new width at its next note |
 | The order inside Pip-OS | Pip-OS sets a play's gain after it stops the sound that played and before the new play's first sample. So no play sounds at the gain of another kind. |
 
 #### Stored levels
@@ -1012,16 +953,6 @@ games = 55
 
 A level that no `sound_store` saved is lost at power-off. So a ROM that lets its user change a level calls `sound_store`, for example when it saves its own state.
 
-#### Old and new versions
-
-| Pair | What happens |
-|---|---|
-| A ROM built for 1.5 or older on a 1.6 Pip-OS | It never sets a kind, so every sound it starts is `sfx`. Its `volume` sets the master, as before. With the `sfx` level at 100, every output value and every line of the audio trace is the same as on 1.5, as long as the ROM calls `volume` only while nothing plays. A `volume` call while a sound plays changes it within 20 ms with no jump and prints one `op=gain` line. |
-| A program built for 1.5 or older on a 1.6 Pip-OS | Its sounds are `games` and follow that level. Its `volume` sets its trim. It can lower its own sounds, it cannot raise the device's level, and its setting ends with it. |
-| A ROM built for 1.6 on a Pip-OS before 1.6 | The three calls return `-PIP_ENOSYS`. `volume` is the only level and nothing stores it. The ROM reads `abi_version` once at start, hides the four levels from its user and keeps the master in a save of its own. |
-| A program built for 1.6 on a Pip-OS before 1.6 | The three calls return `-PIP_ENOSYS`. Its `volume` sets the device's level there, and that level stays after the program ends. |
-| The SDK | The headers hide `pip_sound_kind`, `pip_sound_level`, `pip_sound_store` and their numbers when `PIPOS_ABI_TARGET` is below `0x00010006`, as [Calls newer than the target ABI](#calls-newer-than-the-target-abi) says. `PIP_SND_*`, `PIP_LEVEL_MASTER` and `PIP_LEVEL_ASK` stay visible. |
-
 #### Trace lines
 
 A test may rely on these lines of the audio trace. The other fields of each line are those of the [audio guide](../guide/api/audio.md).
@@ -1034,19 +965,18 @@ A test may rely on these lines of the audio trace. The other fields of each line
 
 | Line or field | Rule |
 |---|---|
-| `vol=` of a start line | A start line is the `op=tone`, `op=pcm` or `op=voice` line of a play. It keeps its `vol` field. From 1.6 the value is `gain / 100`, rounded down. |
-| `gain=` of a start line | When the gain is not a multiple of 100, the start line ends with `gain=<n>`, 0 to 10000, as its last field. When it is a multiple of 100 the line has no `gain` field, and it is the line of 1.5. |
+| `vol=` of a start line | A start line is the `op=tone`, `op=pcm` or `op=voice` line of a play. Its `vol` field is `gain / 100`, rounded down. |
+| `gain=` of a start line | When the gain is not a multiple of 100, the start line ends with `gain=<n>`, 0 to 10000, as its last field. When it is a multiple of 100 the line has no `gain` field. |
 | `op=gain` | The trace prints one line for each call that changes the gain of the sound that plays. `gain` is the new value, 0 to 10000. |
 | No line | A change while nothing plays prints nothing. The next start line carries the new gain. A call that leaves the gain of the playing sound as it is prints nothing either, such as a `sound_level` for another kind. |
 | Sounds Pip-OS starts itself | Their start lines carry the gain of `sfx` with a trim of 100, also while a ROM or a program runs |
 | A program at trim 100 | Its start lines carry the gain of its kind. A `volume(100)` from a program leaves that gain as it is. |
-| Full level | With the four levels at 100 and no trim under 100, the `ev=audio` lines are those of 1.5 at the same master. The one new line is `op=gain`, for a `volume` call while a sound plays. |
 | `ev=levels` | At boot, when `PIPOS.SET` is not valid, Pip-OS prints one line: `@RC stage=pipos ev=levels result=bad reason=<read\|size\|syntax\|key\|value>`. A missing file and a valid file print no `ev=levels` line. |
 | `reason=` of `ev=levels` | `read` for a card error while reading the file. `size` for a file larger than 512 bytes. `syntax` for a syntax error. `key` for another section, another key or a key twice. `value` for a value that is not a whole number 0 to 100. When several apply, the line names the first one in the order `read`, `size`, `syntax`, `key`, `value`. |
 
 A sound at master 80 and level 40 starts with `vol=12` and ends its line with `gain=1280`. A sound at master 80 and level 50 starts with `vol=20` and has no `gain` field.
 
-#### What 1.6 leaves open
+#### What the levels leave open
 
 - Which kind a ROM gives each of its sounds. The ROM picks.
 - A check of a program's kind. A program says by itself whether it is `games` or `recordings`, and Pip-OS takes its word.
@@ -1069,9 +999,9 @@ The clock counts on the 1 MHz system timer, so periods with interrupts off do no
 
 Any other `op` returns `-PIP_EINVAL`.
 
-From ABI 2.0 the screen has one state, which `power` shares with the power button and the flashlight button. See [Screen states](#screen-states).
+The screen has one state, which `power` shares with the power button and the flashlight button. See [Screen states](#screen-states).
 
-| `power` `op` | From ABI 2.0 |
+| `power` `op` | With the screen state |
 |---|---|
 | 1 | The power button does the same when it stays down for the power hold time. See [System controls](#system-controls). |
 | 2 | Sets the screen state to `PIP_SCREEN_OFF`, from `PIP_SCREEN_ON` and from `PIP_SCREEN_LIGHT`. So it also ends the flashlight. In `PIP_SCREEN_OFF` it changes nothing and returns 0. |
@@ -1089,15 +1019,15 @@ typedef struct __attribute__((packed)) pip_sys_info {
     uint32_t board_rev;      /* firmware board revision code */
     uint32_t soc;            /* value from BOARD_SUPPORT.md */
     uint32_t mem_size;       /* RAM in bytes */
-    uint32_t hw_flags;       /* PIP_HW_*, since ABI 1.3. 0 before. */
+    uint32_t hw_flags;       /* PIP_HW_* */
     uint32_t reserved;       /* 0 */
 } pip_sys_info_t;            /* 32 bytes */
 
 #define PIP_HW_RTC        (1u << 0)  /* a clock chip answered at boot */
 #define PIP_HW_AUDIO      (1u << 2)  /* the audio driver started */
-#define PIP_HW_TAPE       (1u << 3)  /* a holotape slot exists, since ABI 1.4 */
-#define PIP_HW_AUDIO_MID  (1u << 4)  /* the audio output rests at its midpoint, since ABI 1.5 */
-#define PIP_HW_CONTROLS   (1u << 5)  /* the control expander answered at boot, since ABI 2.0 */
+#define PIP_HW_TAPE       (1u << 3)  /* a holotape slot exists */
+#define PIP_HW_AUDIO_MID  (1u << 4)  /* the audio output rests at its midpoint */
+#define PIP_HW_CONTROLS   (1u << 5)  /* the control expander answered at boot */
 
 typedef struct __attribute__((packed)) pip_mem_info {
     uint32_t heap_base;
@@ -1115,7 +1045,7 @@ typedef struct __attribute__((packed)) pip_mem_info {
 | `0x0C` | 4 | `board_rev` | Firmware board revision code |
 | `0x10` | 4 | `soc` | SoC value from [BOARD_SUPPORT.md](./BOARD_SUPPORT.md) |
 | `0x14` | 4 | `mem_size` | RAM in bytes |
-| `0x18` | 4 | `hw_flags` | Hardware flags, added in ABI 1.3. See below. |
+| `0x18` | 4 | `hw_flags` | Hardware flags. See below. |
 | `0x1C` | 4 | `reserved` | 0 |
 | | 32 | | Total |
 
@@ -1124,14 +1054,14 @@ typedef struct __attribute__((packed)) pip_mem_info {
 | 0 | `PIP_HW_RTC` | A real-time clock chip answered at boot. It says nothing about a later write. See below. |
 | 1 | | Reserved, 0. `gfx_info` already reports the display backend. |
 | 2 | `PIP_HW_AUDIO` | The audio driver started at boot, so the sound calls can play |
-| 3 | `PIP_HW_TAPE` | `PIPOS.CFG` sets `[holotape] slot = on` and the slot driver started at boot. It says a slot exists, not that a card is in. Since ABI 1.4. |
-| 4 | `PIP_HW_AUDIO_MID` | The audio output rests at its midpoint: `PIPOS.CFG` sets `[audio] system_sound = yes` and the rest ramp reached its end at boot. 0 when `PIP_HW_AUDIO` is clear. Since ABI 1.5. See [Rest level](#rest-level). |
-| 5 | `PIP_HW_CONTROLS` | The control expander answered at boot. Pip-OS then reads the mode selector, the flashlight button and the power button. The bit says nothing about the four encoders and the list push, which Pip-OS cannot detect. It never changes while Pip-OS runs. Since ABI 2.0, draft. See [The control expander](#the-control-expander). |
+| 3 | `PIP_HW_TAPE` | `PIPOS.CFG` sets `[holotape] slot = on` and the slot driver started at boot. It says a slot exists, not that a card is in. |
+| 4 | `PIP_HW_AUDIO_MID` | The audio output rests at its midpoint: `PIPOS.CFG` sets `[audio] system_sound = yes` and the rest ramp reached its end at boot. 0 when `PIP_HW_AUDIO` is clear. See [Rest level](#rest-level). |
+| 5 | `PIP_HW_CONTROLS` | The control expander answered at boot. Pip-OS then reads the mode selector, the flashlight button and the power button. The bit says nothing about the four encoders and the list push, which Pip-OS cannot detect. It never changes while Pip-OS runs. Draft. See [The control expander](#the-control-expander). |
 | 6 to 31 | | Reserved, 0 |
 
 What a ROM can tell its user: a set time lasts past power-off only when `PIP_HW_RTC` is set, the time lies in 946684800 to 4102444799, and `set_time` returns 0. With the bit set and a time outside that range, the time lasts until power-off. With `-PIP_EIO` the chip write failed and the time lasts until power-off. With the bit clear the time is always lost at power-off.
 
-The struct keeps its size of 32 bytes. `hw_flags` takes the place of the first reserved word, which every Pip-OS before 1.3 writes as 0. So a ROM cannot tell "no clock chip" from "an older Pip-OS" by `hw_flags` alone: it checks `abi_version` first. A ROM built for 1.3 that runs on an older Pip-OS treats the flags as unknown. A ROM ignores a `hw_flags` bit it does not know.
+The struct is 32 bytes. A ROM ignores a `hw_flags` bit it does not know.
 
 `log` takes at most 255 bytes of text. With no NUL in the first 256 bytes it returns `-PIP_EINVAL`. Bytes other than printable ASCII, newline and tab print as `?`.
 
@@ -1161,7 +1091,7 @@ File calls are read only. `file_open` and `dir_list` reach the boot card only, n
 - A path in `/PIPBOY/SAVE` returns `-PIP_EPERM`, in any case and also through an 8.3 alias of `PIPBOY` or `SAVE`.
 - An image can hold 8 open files. Handles are 0 to 7. `file_open` takes the lowest free handle and returns `-PIP_ENOMEM` when all are in use. A directory returns `-PIP_EINVAL`. Pip-OS closes an image's files when it ends. `holo_open` takes its handle from the same 8.
 - `file_read` checks the whole buffer first. It returns the bytes read, and 0 at the end of the file. `size` 0 returns 0. A refused read does not move the file position.
-- `file_seek` sets the position of the next `file_read` on any open handle, to `offset` bytes from the start of the file. `offset` is 0 to the size of the file. At the size, the next `file_read` returns 0. A larger offset returns `-PIP_EINVAL`. A handle that is not open returns `-PIP_EBADF`. A refused call does not move the position. Since ABI 2.0, draft.
+- `file_seek` sets the position of the next `file_read` on any open handle, to `offset` bytes from the start of the file. `offset` is 0 to the size of the file. At the size, the next `file_read` returns 0. A larger offset returns `-PIP_EINVAL`. A handle that is not open returns `-PIP_EBADF`. A refused call does not move the position. Draft.
 - A handle from `holo_open` can go dead. `file_read` and `file_seek` then return `-PIP_ENODEV`. See [Dead handles](#dead-handles).
 - `dir_list` checks the whole `out` range for `max` entries first. It writes at most `max` entries in directory order, starting at entry number `start`, and returns how many it wrote. It returns 0 past the end. `max` is 1 to 64. A file path returns `-PIP_EINVAL`.
 - `dir_list` gives the 8.3 name, never the long name. An entry whose long name does not fit 8.3 shows its alias, such as `LONGFO~1`, and the file calls accept that name. Work files and hidden entries are listed too.
@@ -1182,7 +1112,7 @@ typedef struct __attribute__((packed)) pip_dirent {
 A holotape is a tape: the card a person puts in the holotape slot. This document also calls it the slot card. A tape holds items. An item is one file in the `ROBCO78` image format. A program is an item that holds code, and Pip-OS runs it. An item lives in one of two places:
 
 - On the boot card, as `/PIPBOY/HOLO/<NAME>.HTP`.
-- On the tape, as `<NAME>.HTP` in its root folder. Since ABI 1.4.
+- On the tape, as `<NAME>.HTP` in its root folder.
 
 | Word | Meaning |
 |---|---|
@@ -1199,9 +1129,9 @@ The kind of an item is the `subtype` field of its image header. `holo_enumerate`
 
 ```c
 /* Kinds in pip_holo_info_t.subtype, beside 0 game, 1 utility and 2 program data */
-#define PIP_HOLO_AUDIO  3   /* an audio item, since ABI 2.0 */
-#define PIP_HOLO_TEXT   4   /* a text item, since ABI 2.0 */
-#define PIP_HOLO_LABEL  5   /* the label of a tape, since ABI 2.0 */
+#define PIP_HOLO_AUDIO  3   /* an audio item */
+#define PIP_HOLO_TEXT   4   /* a text item */
+#define PIP_HOLO_LABEL  5   /* the label of a tape */
 ```
 
 | `subtype` | Name | Kind | `holo_launch` | `holo_open` | Who uses it |
@@ -1240,7 +1170,7 @@ These three ways are the whole set. A later kind picks one of them. The mode sel
 
 ### The holotape slot
 
-The Pip-Boy board has one holotape slot: an SD card in SPI mode, driven by RobCo-Core's [`holo.h`](../guide/api/holo.md). `PIPOS.CFG` turns it on with `[holotape] slot = on`. The default is `off`. With `off`, Pip-OS never touches the slot pins and behaves as ABI 1.3 in every call. `PIP_HW_TAPE` in `hw_flags` is set when the setting is `on` and the slot driver started at boot.
+The Pip-Boy board has one holotape slot: an SD card in SPI mode, driven by RobCo-Core's [`holo.h`](../guide/api/holo.md). `PIPOS.CFG` turns it on with `[holotape] slot = on`. The default is `off`. With `off`, Pip-OS never touches the slot pins, `PIP_HW_TAPE` is clear, every item comes from the boot card and `holo_eject_event` returns 0. `PIP_HW_TAPE` in `hw_flags` is set when the setting is `on` and the slot driver started at boot.
 
 The slot card is a FAT volume that the library can mount. Pip-OS mounts it as the library volume `tape` with `FS_MOUNT_RDONLY`, and ignores the lock tab. The driver's device is read-only too. The boot card stays the only writable volume. Pip-OS reads only the `NAME.HTP` files in the root folder of the slot card, under the name rule below. It skips dot names, hidden entries and system entries, as the library listing does.
 
@@ -1258,7 +1188,7 @@ The slot never makes `holo_enumerate` fail. A slot that is empty, still settling
 | `-PIP_EFAULT` | A NULL or bad pointer, or the program faulted |
 | `-PIP_EIO` | A boot card read error in `holo_enumerate`, or a read error in `holo_launch`. The entries in `out` are then undefined. |
 | `-PIP_ENODEV` | `holo_launch` only: the slot card was pulled while its program ran |
-| `-PIP_ECANCELED` | `holo_launch` only: the mode selector ended the program. Since ABI 2.0. |
+| `-PIP_ECANCELED` | `holo_launch` only: the mode selector ended the program. |
 | `-PIP_EPERM` | A program calls `holo_launch` |
 
 A name is a plain 8.3 `NAME.HTP`: 1 to 8 characters from the file path set in [Files](#files), then `.HTP`. It is case-insensitive. A folder, `.`, `..`, a wildcard, a space or a longer name is a bad name. Names that start with `#` or `~` are ordinary items.
@@ -1267,7 +1197,7 @@ A name is a plain 8.3 `NAME.HTP`: 1 to 8 characters from the file path set in [F
 typedef struct __attribute__((packed)) pip_holo_info {
     char     file[13];        /* 8.3 file name, for holo_launch */
     uint8_t  subtype;         /* the kind: 0 game, 1 utility, 2 program data, 3 to 5 PIP_HOLO_* */
-    uint16_t flags;           /* PIP_HOLO_*, since ABI 1.4. 0 before. */
+    uint16_t flags;           /* PIP_HOLO_* */
     uint32_t size;            /* file size in bytes */
     uint32_t image_version;
     char     name[16];        /* from the image header */
@@ -1278,26 +1208,26 @@ typedef struct __attribute__((packed)) pip_holo_info {
 #define PIP_HOLO_SLOT  (1u << 0)  /* the item is on the tape */
 ```
 
-`flags` was `reserved` before ABI 1.4 and was always 0. The struct size and every offset stay the same. Bits 1 to 15 are 0.
+Bits 1 to 15 of `flags` are 0.
 
 ### Launching
 
 `holo_launch` takes a file name from `holo_enumerate`, without a folder, and an argument string of at most 99 bytes. It looks for the name on the slot card first, then on the boot card. It runs these steps:
 
 1. Load and validate the file, with every step from [IMAGE_FORMAT.md](./IMAGE_FORMAT.md). A failure returns `-PIP_ENOENT` for a missing file, `-PIP_EIO` for a card error and `-PIP_ENOEXEC` for any other failed step. A name that the card resolves to a folder, or to a file listed under another name, counts as missing. An item of any kind but 0 and 1 fails validation: the loader validates for the program slot, and only a program has one. So `holo_launch` returns `-PIP_ENOEXEC` for a data item and for an item of a kind Pip-OS does not know. A slot card pulled before or during the load gives `-PIP_ENOENT` when the file can no longer be found and `-PIP_EIO` when a read failed midway. The call then does not try a boot card item of the same name. A read error on a slot card that stays in also returns `-PIP_EIO` and makes the card bad. A pull sets `REMOVED`, not `BAD`. While no slot volume is mounted, because the slot is empty, settling or holds a bad card, the name is looked up on the boot card only.
-2. Stop the sound, empty the event queue, clear the back buffer, and give the program a fresh drawing state and a sample rate of 8000 Hz. From ABI 1.6, also give it the sound kind `PIP_SND_GAMES` and a trim of 100.
+2. Stop the sound, empty the event queue, clear the back buffer, and give the program a fresh drawing state and a sample rate of 8000 Hz. Also give it the sound kind `PIP_SND_GAMES` and a trim of 100.
 3. Run the program. The ROM waits inside `holo_launch`.
-4. When the program ends, close its files, stop the sound, empty the event queue and restore the ROM's drawing state and its sample rate. From ABI 1.6, also restore the ROM's sound kind and drop the program's trim.
+4. When the program ends, close its files, stop the sound, empty the event queue and restore the ROM's drawing state and its sample rate. Also restore the ROM's sound kind and drop the program's trim.
 
 The image is loaded whole before it runs. Still, when the slot card is pulled while its program runs, Pip-OS ends the program no later than the program's next syscall of any kind after Pip-OS saw the card leave. A program that makes no syscall runs on. When Pip-OS ends the program, it prints `ev=holo_kill reason=eject pc=<pc>`, where `pc` is the program counter at the syscall where Pip-OS ended it, in the same format as for a fault. Then `holo_launch` returns `-PIP_ENODEV`. Step 4 runs as for any ended program. The slot does not affect a program launched from the boot card. A read error on the slot card does not end a running program from the tape either, since its image is in memory. Only a removal ends it.
 
-From ABI 2.0 a new position of the mode selector ends a program too. Pip-OS ends a program that still runs 1000 ms after the new position, at the program's next syscall. It prints `ev=holo_kill reason=mode pc=<pc>`, and `holo_launch` returns `-PIP_ECANCELED`. Step 4 runs as for any ended program. This holds for a program from the boot card and for one from the tape alike. [The mode selector and holotapes](#the-mode-selector-and-holotapes) has every rule.
+A new position of the mode selector ends a program too. Pip-OS ends a program that still runs 1000 ms after the new position, at the program's next syscall. It prints `ev=holo_kill reason=mode pc=<pc>`, and `holo_launch` returns `-PIP_ECANCELED`. Step 4 runs as for any ended program. This holds for a program from the boot card and for one from the tape alike. [The mode selector and holotapes](#the-mode-selector-and-holotapes) has every rule.
 
-`holo_launch` returns the program's exit status, 0 to 255, `-PIP_EFAULT` when Pip-OS killed it after a fault, or `-PIP_ENODEV` as above. From ABI 2.0 it returns `-PIP_ECANCELED` when the mode selector ended the program. The back buffer holds whatever the program drew, so the ROM redraws its screen.
+`holo_launch` returns the program's exit status, 0 to 255, `-PIP_EFAULT` when Pip-OS killed it after a fault, or `-PIP_ENODEV` as above. It returns `-PIP_ECANCELED` when the mode selector ended the program. The back buffer holds whatever the program drew, so the ROM redraws its screen.
 
-Pip-OS checks for the pulled slot card and for the mode selector's time at the start of each syscall of the program, the card first. So when both are due at one syscall, `holo_launch` returns `-PIP_ENODEV`. The check comes before the call runs. A program whose time has passed and that then calls `exit` still gives `-PIP_ECANCELED`, whatever status it passed. A program that faults or ends by itself before such a syscall gives `-PIP_EFAULT` or its exit status, as before.
+Pip-OS checks for the pulled slot card and for the mode selector's time at the start of each syscall of the program, the card first. So when both are due at one syscall, `holo_launch` returns `-PIP_ENODEV`. The check comes before the call runs. A program whose time has passed and that then calls `exit` still gives `-PIP_ECANCELED`, whatever status it passed. A program that faults or ends by itself before such a syscall gives `-PIP_EFAULT` or its exit status.
 
-The ROM's event queue is empty after step 4, and the events of the program's time went to the program. From ABI 2.0 those include `PIP_EV_MODE` and `PIP_EV_SYSTEM`. So after each `holo_launch` the ROM reads the state it needs, as [What an image reads at start](#what-an-image-reads-at-start) says.
+The ROM's event queue is empty after step 4, and the events of the program's time went to the program, `PIP_EV_MODE` and `PIP_EV_SYSTEM` included. So after each `holo_launch` the ROM reads the state it needs, as [What an image reads at start](#what-an-image-reads-at-start) says.
 
 While a program runs, every call sees it as the caller: its kind, its memory for pointer checks and its heap in `mem_info`. It has its own 8 file handles. The ROM's handles stay open but do not work for the program.
 
@@ -1305,7 +1235,7 @@ While a program runs, every call sees it as the caller: its kind, its memory for
 
 ### Opening an item
 
-`holo_open` opens an item for reading and returns a file handle. A ROM and a program may call it. Since ABI 2.0, draft.
+`holo_open` opens an item for reading and returns a file handle. A ROM and a program may call it. Draft.
 
 | Item | Rule |
 |---|---|
@@ -1349,7 +1279,7 @@ A handle that `holo_open` returned for an item of the tape belongs to that tape.
 #define PIP_HOLO_EV_INSERTED  (1u << 0)  /* a card came in and its volume is mounted */
 #define PIP_HOLO_EV_REMOVED   (1u << 1)  /* the card left */
 #define PIP_HOLO_EV_BAD       (1u << 2)  /* the card in the slot cannot be used */
-#define PIP_HOLO_EV_AT_BOOT   (1u << 3)  /* beside INSERTED or BAD: the card was in at boot, since ABI 2.0 */
+#define PIP_HOLO_EV_AT_BOOT   (1u << 3)  /* beside INSERTED or BAD: the card was in at boot */
 ```
 
 | Bit | Name | Meaning |
@@ -1357,7 +1287,7 @@ A handle that `holo_open` returned for an item of the tape belongs to that tape.
 | 0 | `PIP_HOLO_EV_INSERTED` | A card was inserted and its volume is mounted. A `holo_enumerate` made after this bit lists its items. |
 | 1 | `PIP_HOLO_EV_REMOVED` | A card reported by `INSERTED` or `BAD` left |
 | 2 | `PIP_HOLO_EV_BAD` | The card in the slot cannot be used. At insertion, `holo_attach()` returned an `SD_ERR_*` code other than `SD_ERR_AGAIN`, or the mount found no FAT volume. Later, a read error hit the mounted card while it stayed in. None of its items is listed, and Pip-OS does not try the card again until it leaves. |
-| 3 | `PIP_HOLO_EV_AT_BOOT` | Set beside `INSERTED` or `BAD` in the one report of a card that was in the slot when Pip-OS started. Never set for a card that came in later. Since ABI 2.0, draft. |
+| 3 | `PIP_HOLO_EV_AT_BOOT` | Set beside `INSERTED` or `BAD` in the one report of a card that was in the slot when Pip-OS started. Never set for a card that came in later. Draft. |
 | 4 to 31 | | 0 |
 
 - A card that is in at boot reports `INSERTED` or `BAD` once, after boot, with `PIP_HOLO_EV_AT_BOOT` beside it. The `PIP_EV_TAPE` event of that report carries the bit too. A ROM uses the bit to tell a tape that was in at power-on from one a person just put in.
@@ -1394,12 +1324,6 @@ stateDiagram-v2
 4. When it returns a non-zero mask, call `holo_enumerate` again. A ROM may show a message on `BAD` and drop it on `REMOVED`.
 
 The loop also covers a read error. A `holo_launch` that returns `-PIP_EIO` for a program from the tape is followed by `holo_eject_event`, which returns `BAD`, and the ROM enumerates again without the items of the tape.
-
-### Compatibility
-
-- A ROM built for 1.3 runs unchanged on 1.4. It sees a non-zero value only in the old `reserved` field of `pip_holo_info_t`, and an event type it does not know. It ignores both.
-- A ROM built for 1.4 on a 1.3 Pip-OS sees `PIP_HW_TAPE` clear, `flags` 0 in every entry, no `PIP_EV_TAPE`, and `holo_eject_event` returning 0. Every item is on the boot card.
-- A ROM built before the item rows sees bit 3 of the mask and ignores it. It sees the `subtype` values 3 to 5 as kinds it does not know.
 
 ### Not specified
 
@@ -1461,21 +1385,18 @@ include $(PIPOS_SDK)/pipos-app.mk
 
 A project states the lowest ABI it needs. The SDK headers hide every call newer than that ABI, so a project that uses one fails to compile. This is a rule for the headers in Pip-OS.
 
-From ABI 2.0 the target has major 2. The headers of 2.0 describe the input of 2.0 only, and an image built for 1.x does not load on a Pip-OS of major 2. So they refuse a target of major 1. Nothing is newer than 2.0 yet, so they hide nothing: `sample_queue`, `sample_rate` and the three sound calls of 1.6 are always visible.
-
-Pip-OS's headers are those of ABI 2.0, and they follow the table below. Its headers of ABI 1.6 followed the rule within major 1: they took a target of 1.0 to 1.6 and hid `sample_queue` below 1.1, `sample_rate` below 1.5 and the three sound calls below 1.6.
+The target has major 1. The headers of 1.0 refuse a target of another major. Nothing is newer than 1.0, so they hide nothing.
 
 The target promises one thing: the code calls nothing newer than the target. On a kernel whose ABI minor is at or above the target, no call the headers expose returns `-PIP_ENOSYS` for being unknown. The loader still accepts the image on an older kernel of the same major, as the [version rule](#pip-os-abi) says. There, a call added after that kernel's minor returns `-PIP_ENOSYS`. A program that must run on such a kernel reads `abi_version` in [`pipos_startup_t`](#entry-state) at start and handles `-PIP_ENOSYS`.
 
 | Rule | Detail |
 |---|---|
-| The macro | `PIPOS_ABI_TARGET`. The build defines it to `(MAJOR << 16) \| MINOR` of the project's ABI, such as `0x00020000` for 2.0. Studio passes it with the `abi_define` field of `flags.json`, as [SDK_PACKAGE.md](./SDK_PACKAGE.md#flagsjson) says. |
-| Not defined | The headers define it to the ABI they implement. A build that does not set it sees every call, as today. A Makefile build sets it with the `ABI` variable of [pipos-app.mk](#the-target-abi-in-pipos-appmk). |
+| The macro | `PIPOS_ABI_TARGET`. The build defines it to `(MAJOR << 16) \| MINOR` of the project's ABI, such as `0x00010000` for 1.0. Studio passes it with the `abi_define` field of `flags.json`, as [SDK_PACKAGE.md](./SDK_PACKAGE.md#flagsjson) says. |
+| Not defined | The headers define it to the ABI they implement. A build that does not set it sees every call. A Makefile build sets it with the `ABI` variable of [pipos-app.mk](#the-target-abi-in-pipos-appmk). |
 | Larger than the headers' ABI | A compile error that names both versions |
-| Another major than the headers' ABI | A compile error that names both versions. With the headers of 2.0, every target below `0x00020000` is one, such as `0x00010006` for 1.6. |
-| What is hidden | The `pip_*` wrapper of each call added after the target, and its syscall number. With the headers of 2.0 the one target is 2.0, and nothing is hidden. A call that a version 2.1 adds will be visible when `PIPOS_ABI_TARGET >= 0x00020001`. |
-| What stays visible | Struct layouts, every field included, since a struct is the same size on every kernel of the major. Error codes. Constants that come with a newer call, because an image ignores bits and events it does not know. In major 1 these were `PIP_HW_TAPE`, `PIP_EV_TAPE` and the `PIP_HOLO_EV_*` bits of 1.4, among others. |
-| Names that 2.0 drops | The headers of 2.0 define none of the names of the seven buttons of 1.x and no `PIP_EV_REPEAT`, see [Input up to 1.6](#input-up-to-16). `pip_read_dial` takes the dial, `uint32_t dial`, and `pip_read_mode` takes nothing. So a source written for 1.x fails to compile until it is moved to 2.0. No target hides or brings back a name. |
+| Another major than the headers' ABI | A compile error that names both versions |
+| What is hidden | The `pip_*` wrapper of each call added after the target, and its syscall number. With the headers of 1.0 the one target is 1.0, and nothing is hidden. A call that a later minor adds is visible only to a target of that minor or above. |
+| What stays visible | Struct layouts, every field included, since a struct is the same size on every kernel of the major. Error codes. Constants that come with a newer call, because an image ignores bits and events it does not know. |
 | A use of a hidden call | Fails at compile time, with an error that names the call and the ABI that added it |
 | The image header | The startup code, compiled with the same define, writes the same value into `abi_version`. See [Startup code](./SDK_PACKAGE.md#startup-code). The loader checks only its major. |
 
@@ -1485,45 +1406,31 @@ The target promises one thing: the code calls nothing newer than the target. On 
 
 | Rule | Detail |
 |---|---|
-| The variable | `ABI := MAJOR.MINOR`, decimal, with the limits of `target.abi` in [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#target), such as `ABI := 2.0`. No part has a leading zero, so the Makefile and the manifest spell one ABI the same way. |
-| What it does | `pipos-app.mk` passes `-DPIPOS_ABI_TARGET=<abi>` to the compile of `crt0.S` and to the compile of every file of `SRCS`. `<abi>` is `0x` and 8 lower case hex digits, `(MAJOR << 16) \| MINOR`, such as `0x00020000`. |
+| The variable | `ABI := MAJOR.MINOR`, decimal, with the limits of `target.abi` in [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#target), such as `ABI := 1.0`. No part has a leading zero, so the Makefile and the manifest spell one ABI the same way. |
+| What it does | `pipos-app.mk` passes `-DPIPOS_ABI_TARGET=<abi>` to the compile of `crt0.S` and to the compile of every file of `SRCS`. `<abi>` is `0x` and 8 lower case hex digits, `(MAJOR << 16) \| MINOR`, such as `0x00010000`. |
 | The library | `libpip.a` is never compiled with the define. It holds the wrapper of every call of the headers' ABI, and it is the same archive for every project and every target. |
-| Not set | No define is passed. The headers use their own ABI, and the program has the same bytes as before this variable existed. |
-| A bad value | Make stops before it compiles anything, with a message that names `ABI`: a value that is not `MAJOR.MINOR`, a part with a leading zero, a part above 65535, or a major other than 2. `pipos-app.mk` in Pip-OS takes major 2 alone. Up to ABI 1.6 the one major it took was 1. |
+| Not set | No define is passed. The headers use their own ABI. |
+| A bad value | Make stops before it compiles anything, with a message that names `ABI`: a value that is not `MAJOR.MINOR`, a part with a leading zero, a part above 65535, or a major other than 1. |
 | Larger than the headers' ABI | The compile error of the table above |
 | A change of the value | Rebuilds the startup code and every source, as a change of `NAME` or of a flag does |
 
 A project that also has a `robco.toml` sets `ABI` to the value of `target.abi`, so that both builds write the same `abi_version`. See [A project that also builds with a Makefile](./STUDIO_PROJECT.md#a-project-that-also-builds-with-a-makefile).
 
-## Major 1 and major 2
-
-ABI 2.0 is a clean break. No image and no source works with both majors.
+## Other versions
 
 | Pair | What happens |
 |---|---|
-| A ROM built for 1.x on a Pip-OS of major 2 | The loader refuses it at step 5 of the [validation](./IMAGE_FORMAT.md#validation), `RIMG_E_ABI`, with the name `abi`. Pip-OS runs no ROM, as for any ROM that fails validation. |
-| A program built for 1.x on a Pip-OS of major 2 | `holo_launch` returns `-PIP_ENOEXEC`, as for any item that fails validation. `holo_enumerate` still lists the item: its checks are the magic, the version and the size, as [Listing](#listing) says, and not the ABI. |
-| A ROM or a program built for 2.x on a Pip-OS of major 1 | The same two results |
-| An image built for 2.0 on a later 2.x Pip-OS | It runs. It ignores an event type, a `PIP_EV_SYSTEM` code and a flag bit it does not know. |
-| An image built for a later 2.x on a 2.0 Pip-OS | It loads. A call added after 2.0 returns `-PIP_ENOSYS`. |
-| A source written for 1.x, built with the headers of 2.0 | It fails to compile where it uses a button of 1.x, `PIP_EV_REPEAT` or `pip_read_dial` without an argument. See [Input up to 1.6](#input-up-to-16). |
-| A project with a target of major 1 and the headers of 2.0 | A compile error, as [Calls newer than the target ABI](#calls-newer-than-the-target-abi) says |
-| The pairs of two 1.x versions | [Old and new versions](#old-and-new-versions) and [Compatibility](#compatibility) describe them. They are the history of major 1. An image built for 2.0 meets none of them. |
+| A ROM of another major | The loader refuses it at step 5 of the [validation](./IMAGE_FORMAT.md#validation), `RIMG_E_ABI`, with the name `abi`. Pip-OS runs no ROM, as for any ROM that fails validation. |
+| A program of another major | `holo_launch` returns `-PIP_ENOEXEC`, as for any item that fails validation. `holo_enumerate` still lists the item: its checks are the magic, the version and the size, as [Listing](#listing) says, and not the ABI. |
+| An image built for 1.0 on a later 1.x Pip-OS | It runs. It ignores an event type, a `PIP_EV_SYSTEM` code and a flag bit it does not know. |
+| An image built for a later 1.x on a 1.0 Pip-OS | It loads. A call that a later minor adds returns `-PIP_ENOSYS`. |
 
-Why no image runs on both: on a Pip-OS of major 2, an image built for 1.x would wait for buttons that no longer exist, with keys that do nothing. A refusal at load is plain.
-
-The image tools of this library hold major 2 for `ROM1` and `ROBCO78`. See [Magics](./IMAGE_FORMAT.md#magics).
+The image tools of this library hold major 1 for `ROM1` and `ROBCO78`. See [Magics](./IMAGE_FORMAT.md#magics).
 
 ## Changes
 
 | Version | Change |
 |---|---|
-| 1.1 | `sample_queue` |
-| 1.2 | Button 6, Back |
-| 1.3 | `hw_flags` in `sys_info` |
-| 1.4 | Removable holotapes: `[holotape] slot` in `PIPOS.CFG`, `PIP_HW_TAPE`, `flags` in `pip_holo_info_t`, `PIP_EV_TAPE`, the `holo_eject_event` mask, `-PIP_ENODEV` from `holo_launch` |
-| 1.5 | `sample_rate`: `sample` and `sample_queue` play at 8000 or 37500 Hz. `PIP_HW_AUDIO_MID` in `hw_flags`: the audio output rests at its midpoint. |
-| 1.6 | Sound kinds and levels: `sound_kind`, `sound_level` and `sound_store`, numbers `0x28` to `0x2A`. Four levels beside the master, `PIP_LEVEL_MASTER` to read the master, one gain per play, and a level change with no click. The levels are stored in `/PIPBOY/PIPOS.SET`, and `PIPOS.CFG` takes the keys `radio`, `sfx`, `recordings` and `games` under `[audio]`. `volume` from a program sets a trim that ends with the program. No new `hw_flags` bit. |
-| 2.0 | The input contract follows the device's control layout: a major version. `read_buttons` has one button, `PIP_BTN_PUSH`. `read_dial` takes a dial: `PIP_DIAL_LIST`, `PIP_DIAL_SUB` or `PIP_DIAL_TUNE`. New call `read_mode`, number `0x14`. `PIP_EV_BUTTON` gains `PIP_EV_LONG` and `PIP_EV_CLICK`, timed by Pip-OS, and loses the repeat. `PIP_EV_DIAL` carries the dial in `code`. New events `PIP_EV_MODE` and `PIP_EV_SYSTEM`. Pip-OS itself handles the volume wheel, the flashlight button and the power button: the wheel moves the master by 5 for each detent, the screen has the states off, on and light, and a hold of the power button for 3000 ms halts. A new position of the mode selector ends a program that still runs 1000 ms later, and `holo_launch` then returns the new `-PIP_ECANCELED`, 43. `PIP_HW_CONTROLS`, bit 5 of `hw_flags`. `PIPOS.CFG` takes `long_push_ms`, `power_hold_ms` and `volume_step` under `[input]`. The SDK takes a target of major 2 only and drops the names of the seven buttons. Pip-OS implements it in its own repository. It reports ABI 2.0 and loads images of major 2 only. Added to the 2.0 draft after that: the item kinds `PIP_HOLO_AUDIO` 3, `PIP_HOLO_TEXT` 4 and `PIP_HOLO_LABEL` 5, the calls `holo_open`, number `0x64`, and `file_seek`, number `0x58`, `-PIP_ENODEV` from `file_read` and `file_seek` for a handle whose tape left, and `PIP_HOLO_EV_AT_BOOT`, bit 3 of the `holo_eject_event` mask. Pip-OS does not implement these yet. |
+| 1.0 | The first version. |
 
-Pip-OS implements 2.0 and reports ABI 2.0. It no longer loads an image of major 1. It does not implement the item rows of the 2.0 draft yet.
+Pip-OS implements 1.0.

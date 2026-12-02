@@ -182,7 +182,7 @@ The terminal has two knobs beside its screen: one sets the volume and one sets t
 
 ### Pip-Boy controls
 
-The Pip-Boy board has seven controls: a mode selector with five positions, a list knob with a push, a submenu wheel, a radio tuner, a volume wheel, a flashlight button and a power button. [PIPOS_ABI.md](./PIPOS_ABI.md#input) says what each one does, from ABI 2.0. This table is their wiring. It is the wiring of that board, not a library default.
+The Pip-Boy board has seven controls: a mode selector with five positions, a list knob with a push, a submenu wheel, a radio tuner, a volume wheel, a flashlight button and a power button. [PIPOS_ABI.md](./PIPOS_ABI.md#input) says what each one does. This table is their wiring. It is the wiring of that board, not a library default.
 
 `examples/controls` reads every control of this table in QEMU: the four encoders and the list push on these GPIO, and the mode selector and the two buttons on the expander. Pip-OS reads every control of this table too, on the same pins and bits, in QEMU. Nothing here is validated on hardware.
 

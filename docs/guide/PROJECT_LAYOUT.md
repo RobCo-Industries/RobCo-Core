@@ -120,6 +120,7 @@ Create `tests/host/test_<name>.c`. It is linked with every `src/lib/*.c` and bui
 | File | Tests |
 |---|---|
 | `test_rimg_tool.py` | `tools/rimg.py` on images built in memory, one case per error code, `pack`, `data` and the data items, the META options and the layout against `rimg.h`. `tests/host/test_rimg_pack.c` reads the images `mk/host.mk` packs, so C and Python agree on META images. |
+| `test_abi_spec_text.py` | `PIPOS_ABI.md` states the ABI major of `tools/rimg.py`, keeps one row in its changes table and tells no history of other versions |
 | `test_sfx_table.py` | `tools/sfx_table.py` on small made-up models: its arithmetic, the synthesis, every refusal, `--check`, and the generated C built with the host compiler |
 | `test_audio_preview.py` | `tools/audio_preview.py` on hand-written serial logs, and its square against `src/lib/audio_square.c` built with the host compiler |
 | `test_audio_engines.py` | `tools/voice_engine.py` and `tools/tone_square.py`: their constants and sine table against the C headers and sources |
