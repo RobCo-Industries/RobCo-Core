@@ -363,7 +363,7 @@ A terminal shows a list of tapes, and each tape opens to a list of texts. Its ow
 
 The content of a tape folder, copied to the root of a card, is a tape that a Pip-Boy lists. `/PIPBOY/HOLO` stays flat: a Pip-Boy reads no folder inside it.
 
-State: UOS and RobCo-Studio do not read tape folders yet.
+State: UOS reads tape folders, and `robco card check` of RobCo-Studio judges them.
 
 ## Unknown kinds
 

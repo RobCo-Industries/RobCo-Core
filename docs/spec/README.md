@@ -21,7 +21,7 @@ Spots marked "pending hardware validation" may change after tests on real boards
 
 Each table lists the parts of one document. "Implemented" means the code in this repo does it today. "Specified" means the document defines it and no code of this repo does it. Where another repository of the suite does it, the row says so.
 
-A sentence that starts with "State" in these documents, and a row below that names another repository, says what the default branch of that repository does. They were read at RobCo-Studio `a4d4ac7`, Pip-OS `da00306` and RobCo-Reel `14734d3`. The marker tables of `BOOT_PROTOCOL.md` were compared with RETROS-BIOS `889dcfa`, MFBootAgent `12b67bf`, UOS `a27b016`, Pip-OS `aea67c6` and Deitrix `c7b987d`.
+A sentence that starts with "State" in these documents, and a row below that names another repository, says what the default branch of that repository does. They were read at RobCo-Studio `a4d4ac7`, Pip-OS `da00306` and RobCo-Reel `14734d3`. The states of the two card commands and of the stored tapes of a terminal were read later, at RobCo-Studio `1ea0411` and UOS `b45f0e5`. The marker tables of `BOOT_PROTOCOL.md` were compared with RETROS-BIOS `889dcfa`, MFBootAgent `12b67bf`, UOS `a27b016`, Pip-OS `aea67c6` and Deitrix `c7b987d`.
 
 ### BOARD_SUPPORT.md
 
@@ -87,7 +87,7 @@ A sentence that starts with "State" in these documents, and a row below that nam
 | Item kinds 2 to 5, the data item layout and the data block, `rimg_data_t` | Implemented |
 | Validation steps 3 and 4 for a data item | Implemented |
 | The label of a tape and the rule for unknown kinds | Implemented |
-| Stored tapes of a terminal, folders inside `/UOS/HOLO` | Specified. UOS and RobCo-Studio do not read tape folders yet. |
+| Stored tapes of a terminal, folders inside `/UOS/HOLO` | Specified. UOS implements them, and `robco card check` of RobCo-Studio judges them. |
 | `tools/rimg.py data`, the kind lines of `info`, and `rimg_data()` in C | Implemented |
 | Data item test vectors in `tests/vectors/rimg/`, checked against `tools/rimg.py` and by `tests/host/test_rimg_seal.c` | Implemented |
 
@@ -180,7 +180,7 @@ Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU
 | `robco --version`, `robco sdk list`, `robco sdk install`, `robco new` and `robco build` | Specified. RobCo-Studio implements them. |
 | `robco update`, `robco run` and `robco test` | Specified |
 | `robco card check` and `robco card boot` | Specified. RobCo-Studio implements them. |
-| The tape folders of a terminal card in `robco card check` | Specified. RobCo-Studio does not read tape folders yet. |
+| The tape folders of a terminal card in `robco card check` | Specified. RobCo-Studio implements it. |
 | `--kernel-card` of `robco run` | Specified |
 | The code `project: path`, and the cache checks in every command | Specified. RobCo-Studio checks that the cache path is absolute in every command. It has no `project: path`. |
 | What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio makes seven checks. It lacks checks 1 and 8, the reading of `robco.toml` and the icon, and the case check of `NAME`. It reads no scenario file of a template, since it has no `robco test` yet. |
