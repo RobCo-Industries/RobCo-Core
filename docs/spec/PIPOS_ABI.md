@@ -324,7 +324,7 @@ Pip-OS implements this section and the next one, and its own documents list its 
 #define PIP_EVENT_QUEUE      32    /* events the queue holds */
 ```
 
-Pip-OS also takes every control from its serial console and its script channel, for development and tests. Which key or command stands for which control is Pip-OS's own matter and not part of this contract, with one exception: the characters `1` to `5` on the serial console, which [Console input a tool may rely on](./BOOT_PROTOCOL.md#console-input-a-tool-may-rely-on) fixes as the positions 0 to 4 of the mode selector. Such an input acts as the control it stands for, by every rule of this document.
+Pip-OS also takes every control from its serial console and its script channel, for development and tests. Which key or command stands for which control is Pip-OS's own matter and not part of this contract, with two exceptions. The characters `1` to `5` on the serial console, which [Console input a tool may rely on](./BOOT_PROTOCOL.md#console-input-a-tool-may-rely-on) fixes as the positions 0 to 4 of the mode selector. The script key `dial_push`, which stands for the push of the list knob: `key dial_push 1` is its press and `key dial_push 0` its release, timed as sent. Every other script key stays Pip-OS's own matter. Such an input acts as the control it stands for, by every rule of this document.
 
 ### Buttons
 

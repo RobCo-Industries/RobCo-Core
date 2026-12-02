@@ -1022,7 +1022,7 @@ TOKEN_RE = re.compile(rb"@[A-Z_]+@")
 HOLOTAPE_C = {
     "id": "holotape-c",
     "title": "Holotape in C",
-    "description": "A holotape in C that draws one screen and waits for SELECT.",
+    "description": "A holotape in C that draws one screen and ends when you push the list knob.",
     "kind": "holotape",
     "files": [
         {"path": "icon.pbm", "substitute": False},
@@ -1035,10 +1035,10 @@ HOLOTAPE_C = {
 HOLOTAPE_C_BYTES = {
     "robco.toml": b'format = 1\n\n[project]\nname = "@NAME@"\ntitle = "@NAME@"\n'
                   b'version = "0.1.0"\nkind = "holotape"\nsubtype = "utility"\n'
-                  b'icon = "icon.pbm"\n\n[target]\nplatform = "pipos"\nabi = "1.4"\n\n'
+                  b'icon = "icon.pbm"\n\n[target]\nplatform = "pipos"\nabi = "1.0"\n\n'
                   b'[build]\nbackend = "robco"\nsources = ["src/*.c"]\n',
     "tests/start.toml": b'format = 1\n\n[[step]]\nexpect = "tape: ready"\n\n[[step]]\n'
-                        b'screen = "ready"\n\n[[step]]\ntap = "select"\n\n[[step]]\nexit = 0\n',
+                        b'screen = "ready"\n\n[[step]]\ntap = "dial_push"\n\n[[step]]\nexit = 0\n',
 }
 
 

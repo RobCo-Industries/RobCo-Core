@@ -1247,7 +1247,7 @@ The first template is `holotape-c`: a holotape in C that draws one screen, logs 
     {
       "id": "holotape-c",
       "title": "Holotape in C",
-      "description": "A holotape in C that draws one screen and waits for SELECT.",
+      "description": "A holotape in C that draws one screen and ends when you push the list knob.",
       "kind": "holotape",
       "files": [
         {"path": "icon.pbm", "substitute": false},
@@ -1284,7 +1284,7 @@ icon = "icon.pbm"
 
 [target]
 platform = "pipos"
-abi = "1.4"
+abi = "1.0"
 
 [build]
 backend = "robco"
@@ -1303,7 +1303,7 @@ expect = "tape: ready"
 screen = "ready"
 
 [[step]]
-tap = "select"
+tap = "dial_push"
 
 [[step]]
 exit = 0
@@ -1311,10 +1311,10 @@ exit = 0
 
 The tape, `src/main.c`:
 
-1. Its first line is `/* SPDX-License-Identifier: MIT */`. It includes `<pipos/pip.h>` and no other header, and it calls nothing newer than ABI 1.4. `pip.h` is `include/pipos/pip.h` of the package, as [Layout of pipos](#layout-of-pipos) says. It is the header that Pip-OS's `sdk/examples/tape/main.c` and RobCo-Reel's `samples/hello/main.c` include.
+1. Its first line is `/* SPDX-License-Identifier: MIT */`. It includes `<pipos/pip.h>` and no other header, and it calls only what ABI 1.0 has. `pip.h` is `include/pipos/pip.h` of the package, as [Layout of pipos](#layout-of-pipos) says. It is the header that Pip-OS's `sdk/examples/tape/main.c` and RobCo-Reel's `samples/hello/main.c` include.
 2. It draws one screen and calls `present` once. The screen depends only on the code and on the default colours of `gfx_info`. It shows no clock, no random value, no project name and no animation.
 3. After `present` returns, it logs the line `tape: ready` once, with one `pip_printf("tape: ready\n")`.
-4. It then waits for events. On a press of SELECT it returns 0 from `pip_main()`. It ignores every other event and draws nothing more.
+4. It then waits for events. On a `PIP_EV_BUTTON` event for the button `PIP_BTN_PUSH` with the value `PIP_EV_CLICK` or `PIP_EV_LONG`, a click or a long push of the list knob, it returns 0 from `pip_main()`. It ignores every other event and draws nothing more. Every push gives exactly one of the two, so a push ends the tape however long it lasts, also when a slow host holds a scripted push past the long push time.
 
 Rule 2 makes one golden image right for every project name and every board. Rule 3 gives `robco run --headless --expect "tape: ready"` its line, after the frame is on the screen. Rule 4 lets the scenario send a key and read an exit status.
 
@@ -1325,8 +1325,8 @@ The golden image is right only on the card of [The simulator card](./STUDIO_CLI.
 State: RobCo-Reel has all four.
 
 1. `templates/holotape-c/` with the five files above.
-2. A build of the template through `pipos-app.mk`, for its own tests: a Makefile outside the template folder with `NAME`, `TITLE`, `VERSION := 0.1.0`, `SUBTYPE := utility`, `ICON`, `ABI := 1.4` and `SRCS := src/main.c`, run in the template folder.
-3. A target test on every board that boots that tape with the `PIPOS.CFG` of [The simulator card](./STUDIO_CLI.md#the-simulator-card), waits for `tape: ready`, compares the screen with `tests/golden/start/ready.png` pixel for pixel, sends SELECT and reads the tape's exit status 0. The ROM that launches the tape is the runner ROM once the Pip-OS pin holds it, and the repository's test launcher until then.
+2. A build of the template through `pipos-app.mk`, for its own tests: a Makefile outside the template folder with `NAME`, `TITLE`, `VERSION := 0.1.0`, `SUBTYPE := utility`, `ICON`, `ABI := 1.0` and `SRCS := src/main.c`, run in the template folder.
+3. A target test on every board that boots that tape with the `PIPOS.CFG` of [The simulator card](./STUDIO_CLI.md#the-simulator-card), waits for `tape: ready`, compares the screen with `tests/golden/start/ready.png` pixel for pixel, sends a push with `dial_push` and reads the tape's exit status 0. The ROM that launches the tape is the runner ROM once the Pip-OS pin holds it, and the repository's test launcher until then.
 4. `make templates-package`, which writes `templates-<version>.zip` with `sdk.json`, `templates.json`, `holotape-c/` and `LICENSES/`.
 
 ## The index
@@ -1738,7 +1738,7 @@ State: Pip-OS writes one `MIT` entry and no `LicenseRef-` text today. The older 
 
 `sdk.json` of a `pipos` package. The commits and hashes are placeholders: no package is published yet. The firmware pins are those of `tools/fetch_firmware.sh` today.
 
-The examples of this section show `pipos` at version 1.3.0, for ABI 1.3. The version is a value like any other, and no rule depends on it. The package that Pip-OS builds today is 1.4.0, for ABI 1.4, and so are the fixtures of the tools. One thing follows for a reader of the index example below: the `holotape-c` template targets ABI 1.4, so a project made from it does not resolve on that index and fails with `sdk: no package`. The index that serves it lists `pipos` 1.4.0.
+The examples of this section show `pipos` at version 1.3.0, for ABI 1.3, and some show 1.4.0, for ABI 1.4. The version is a value like any other, and the rules they show hold for every later minor. No package of ABI 1.3 or 1.4 exists yet, and the fixtures of the tools use these numbers as examples too. Pip-OS ABI is 1.0, so the first `pipos` package has ABI 1.0 and version 1.0.0: its `abi` is the first two parts of its version. The `holotape-c` template targets ABI 1.0, so a project made from it fits every `pipos` 1.x of the examples below, by rule 3 of [Version and ABI rules](#version-and-abi-rules).
 
 ```json
 {
