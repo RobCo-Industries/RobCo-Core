@@ -1277,8 +1277,8 @@ The command starts QEMU as [Starting QEMU](#starting-qemu) says for `robco run`,
 
 | `robco run` takes | `robco card boot` takes |
 |---|---|
-| `PKG/boot.json` | `FILE` of `--boot`. It is read by step 1 of [Starting QEMU](#starting-qemu), with the same codes: `package: manifest` and `package: format`, and `run: board` for a board the file does not list. A `FILE` that the host does not let the tool read is `io: read`. |
-| `PKG/boot/fwstub.bin` for `{stub}` | `boot/fwstub.bin` in the folder that holds `FILE`, the place it has in an installed `pipos` package. So `--boot` can name the `boot.json` of a package in the cache. The file is checked as step 2 checks the stub. |
+| `PKG/boot.json` | `FILE` of `--boot`. It is read by step 1 of [Starting QEMU](#starting-qemu), with the same codes: `package: manifest` and `package: format`, and `run: board` for a board the file does not list. Without `--board`, the board is known only after the tool read `CARD`, so that `run: board` comes at step 4 of the list below. A `FILE` that the host does not let the tool read is `io: read`. |
+| `PKG/boot/fwstub.bin` for `{stub}` | `boot/fwstub.bin` in the folder that holds `FILE`, the place it has in an installed `pipos` package. So `--boot` can name the `boot.json` of a package in the cache. The file is checked as step 2 checks the stub, at step 5 of the list below. |
 | `PKG/boot/PIPOS.IMG` for `{image}` | The first-stage image of the card, `/RETROS.IMG` or `/PIPOS.IMG`, which the tool reads out of `CARD` and writes into the run's folder |
 | The simulator card for `{sd}` | A copy of the bytes of `CARD`, as `sd.img` in the run's folder |
 | The `qemu` tool that the lock names | The one `qemu` tool that the cache holds for the running host. None, or more than one, fails with `sdk: no tool`, and the detail names the versions the cache holds. |
@@ -1289,10 +1289,11 @@ Nothing else of `CARD` reaches the command line of QEMU: the card is a file, and
 The command works in this order:
 
 1. It checks the command line, by [Options](#options), and the place of the cache.
-2. It reads `FILE` and finds the QEMU program and the stub. A `--board` that `FILE` does not list fails here with `run: board`.
+2. It reads `FILE`, as step 1 of [Starting QEMU](#starting-qemu) reads `boot.json`. A `--board` that `FILE` does not list fails here with `run: board`, before the tool reads `CARD`.
 3. It reads `CARD`, and runs the checks `layout`, `chain` and `image` of [robco card check](#robco-card-check), the last for the first-stage image alone. When one of them fails, no machine starts and every check of the boot is `not run`.
-4. Without `--board`, it takes the board of the card's chain. A board that `FILE` does not list fails with `run: board`.
-5. It makes the run's folder and writes the copy of the card and the first-stage image there, in a `card` step. It starts QEMU, in a `boot` step, sends `cont` and reads the PL011 by [Serial lines](#serial-lines). With `--json` each line is a `serial` line.
+4. It chooses the board. Without `--board`, it takes the board of the card's chain. A board that `FILE` does not list fails with `run: board`.
+5. It finds the `qemu` tool, the QEMU program of the chosen board and the stub, as step 2 of [Starting QEMU](#starting-qemu) does, with `sdk: no tool`, `tool: program` and `package: manifest`.
+6. It makes the run's folder and writes the copy of the card and the first-stage image there, in a `card` step. It starts QEMU, in a `boot` step, sends `cont` and reads the PL011 by [Serial lines](#serial-lines). With `--json` each line is a `serial` line.
 
 ### The chains
 
