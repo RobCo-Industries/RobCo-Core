@@ -627,7 +627,7 @@ A ROM and a holotape run in USR mode and print through the `log` syscall. They p
 
 The text of a marker does not prove who printed it. On Pip-OS every ROM and every holotape prints through `log` on the same PL011 as the kernel, and `log` passes a line feed and `@`. So a holotape can print a line in the form of any marker, with any stage name. A reader that draws a conclusion a holotape must not be able to fake needs more than the text. [Who may print a line](./SDK_PACKAGE.md#who-may-print-a-line) lists what a tool may conclude from each line, and [The key of a run](./SDK_PACKAGE.md#the-key-of-a-run) is how the runner ROM marks its own.
 
-The keys of the rows from `init` to `fault_hook` are a draft. So are the rows that `uos` alone prints, as [Third-stage markers](#third-stage-markers) says. [Console input a tool may rely on](#console-input-a-tool-may-rely-on) fixes a few of them: `source` of `shell_request`, `key` of `key_window_end`, `name` and `rc` of `shell_cmd`, and `user` and `result=bad` of `login`.
+The keys of the rows from `init` to `fault_hook` are a draft. So are the rows that `uos` alone prints, as [Third-stage markers](#third-stage-markers) says. [Console input a tool may rely on](#console-input-a-tool-may-rely-on) fixes a few of them: `ms` of `key_window`, `source` of `shell_request`, `key` of `key_window_end`, `reason` of `shell`, `name` and `rc` of `shell_cmd`, and of `login` the keys `state` and `rc` with `state=user` and `state=pass`, and `user` with `result=bad`.
 
 `key_window` is always followed by `key_window_end`, also with `delay_ms = 0`. `shell_request` comes between them when a key came. `post` comes once per probe, in probe order, on every path, and `post_done` follows the last one.
 
@@ -1023,7 +1023,7 @@ Version 1 does not edit a config file, format the card, repair a file system, ch
 
 ## Third-stage markers
 
-UOS prints its markers as `stage=uos`. Its events in this document are the rows of [Events](#events) with `uos` in `Printed by`. It prints them today: its code prints 66 event names, and 42 of them are outside the table, by the first sentence after the heading of [Events](#events). The keys of the rows that `uos` alone prints, and of its `config`, are a draft until a release freezes them. The one exception is `user` and `result=bad` of `login`, which [Console input a tool may rely on](#console-input-a-tool-may-rely-on) fixes. Its `handoff` adds `prev flags` to the key of its row. Its `boot`, `mount`, `panic` and `halt` differ from the other stages, as their rows say.
+UOS prints its markers as `stage=uos`. Its events in this document are the rows of [Events](#events) with `uos` in `Printed by`. It prints them today: its code prints 66 event names, and 42 of them are outside the table, by the first sentence after the heading of [Events](#events). The keys of the rows that `uos` alone prints, and of its `config`, are a draft until a release freezes them. The one exception is what [Console input a tool may rely on](#console-input-a-tool-may-rely-on) fixes of `login`: `state` and `rc` with `state=user` and `state=pass`, and `user` with `result=bad`. Its `handoff` adds `prev flags` to the key of its row. Its `boot`, `mount`, `panic` and `halt` differ from the other stages, as their rows say.
 
 ## Console input a tool may rely on
 
@@ -1047,7 +1047,7 @@ State: RETROS-BIOS, UOS, and Pip-OS with Deitrix do these three exchanges today.
 - With `ms=0` no key on the console counts. `key_window_end key=0` follows at once, unless the maintenance port asked for the shell first: that request prints `shell_request source=maint` and `key_window_end key=1`, as [When it opens](#when-it-opens) says. This section speaks of a run with no such request.
 - A byte that comes too late opens no shell. The stage prints `key_window_end key=0`, no `shell_request` and no `shell`, and goes on with the boot. That line tells a late byte from a fault.
 - The tool sends `CONTINUE` after it reads `shell`. The shell prints its prompt before it reads a line.
-- The fixed keys are `source` of `shell_request`, `key` of `key_window_end`, `reason` of `shell`, and `name` and `rc` of `shell_cmd`.
+- The fixed keys are `ms` of `key_window`, `source` of `shell_request`, `key` of `key_window_end`, `reason` of `shell`, and `name` and `rc` of `shell_cmd`.
 - Free: other keys on these markers, such as `available` of `shell`. The text lines of the shell, its prompt and its echo. Other lines between the markers. The time between them.
 
 ### A refused login of UOS
@@ -1063,9 +1063,9 @@ State: RETROS-BIOS, UOS, and Pip-OS with Deitrix do these three exchanges today.
 - The name is 1 to 16 characters, each an upper-case letter `A` to `Z` or a digit. `user=` then gives the name as sent. UOS writes a typed name in upper case and every other character as `?`, and the login screen takes no 17th character.
 - The password is 1 to 32 printable ASCII bytes, `0x20` to `0x7E`.
 - An unknown user and a wrong password give the same `login` line.
-- The tool sends one attempt. The `[login]` section of `UOS.CFG` sets `retries`, 3 on the card that UOS ships, and a failure count starts at 0 at each boot. So one attempt locks nothing unless `retries` is 1. With `retries = 1` the same `login` line comes, then `lockout state=start`.
+- The tool sends one attempt. The `[login]` section of `UOS.CFG` sets `retries`, 3 on the card that UOS ships, and a failure count starts at 0 at each boot. So one attempt locks nothing unless `retries` is 1. With `retries = 1` the same `login` line comes, then `lockout state=start` when `lockout_s` of that section is above 0.
 - The login screen opens only after `ready screen=login`. With `screen=first`, no login line follows and this exchange does not apply.
-- The fixed keys of the `login` line are `user` and `result`, and the value `bad`. Every other key of that line stays a draft, as [Third-stage markers](#third-stage-markers) says.
+- The fixed keys are `state` and `rc` of the two `login` lines the tool waits for, with the values `user`, `pass` and `rc=0`, and `user` and `result` of the line it reads, with the value `bad`. Every other key and value of a `login` line stays a draft, as [Third-stage markers](#third-stage-markers) says.
 - Free: `login state=check` before the line and `login state=user` after it. The text lines `USERNAME:` and `PASSWORD:`, the masked echo and the message. The time the check takes.
 
 ### The mode selector of Pip-OS with Deitrix
