@@ -347,9 +347,10 @@ A terminal shows a list of tapes, and each tape opens to a list of texts. Its ow
 
 | Thing | Rule |
 |---|---|
-| A tape folder | A folder right inside `/UOS/HOLO`. Its name is 1 to 8 characters from `A-Z`, `0-9`, `_` and `-`, with no dot and no type. That is the set that both the item names of a label and the file names of a card allow. Names compare without case. |
+| A tape folder | A folder right inside `/UOS/HOLO`. Its name is 1 to 8 characters from `A-Z`, `0-9`, `_` and `-`, with no dot and no type, and it starts with a letter or a digit. That is the set that both the item names of a label and the file names of a card allow. Names compare without case. |
 | A folder of another name | No tape folder. A terminal does not list it, and a tool does not judge its files. |
-| An item of a stored tape | A `NAME.HTP` file right inside a tape folder |
+| An item of a stored tape | A `NAME.HTP` file right inside a tape folder. A terminal lists an item whose `NAME` is 1 to 8 characters from `A-Z`, `0-9`, `_` and `-`. A tool that builds a tape for a terminal keeps to that set. |
+| The size of an item file | A terminal reads an item file of at most 65536 bytes. A larger one is a damaged item to it. |
 | The label of a stored tape | `TAPE.HTP` right inside a tape folder, kind 5, with the payload rules of [The label of a tape](#the-label-of-a-tape). The terminal takes the title, the icon and the order of `[items]` from it. It ignores `start`: nothing starts by itself on a terminal. |
 | A `TAPE.HTP` right inside `/UOS/HOLO` | Ignored |
 | No label | Fine. The title of the tape is the name of its folder. |
