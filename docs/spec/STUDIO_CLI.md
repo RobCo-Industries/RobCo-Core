@@ -13,7 +13,7 @@ State today: RobCo-Studio has `robco --version`, `robco sdk list`, `robco sdk in
 | `robco new TEMPLATE NAME` | Writes a new project folder from a template | No |
 | `robco update --index LOCATION` | Resolves again and writes `robco.lock`. [STUDIO_PROJECT.md](./STUDIO_PROJECT.md#robco-update) defines it. | Yes |
 | `robco build [--index LOCATION]` | Builds `build/NAME.HTP` | Yes |
-| `robco run --headless [--expect TEXT] [--timeout SECONDS] [--board BOARD] [--index LOCATION]` | Builds, then boots the tape in QEMU and prints its serial lines | Yes |
+| `robco run --headless [--expect TEXT] [--timeout SECONDS] [--board BOARD] [--kernel-card CARD] [--index LOCATION]` | Builds, then boots the tape in QEMU and prints its serial lines | Yes |
 | `robco test [SCENARIO...] [--update-golden] [--board BOARD[,BOARD...]] [--index LOCATION]` | Builds, then runs the project's scenarios in QEMU, on one board or on several | Yes |
 | `robco card check CARD [--manifest FILE] [--sums FILE]` | Judges the image file of a released card, and starts no machine | No |
 | `robco card boot CARD --boot FILE [--board BOARD] [--timeout SECONDS] [--input]` | Boots a released card in QEMU and judges the lines of its serial port | No |
@@ -109,6 +109,7 @@ Every failure has one code. This table maps each code to its exit code, includin
 | `lock: syntax`, `lock: format`, `lock: unknown key`, `lock: entry`, `lock: stale`, `lock: hash`, `lock: missing`, `lock: tool` | 3 | [Reading the lock](./STUDIO_PROJECT.md#reading-the-lock), [A stale lock](./STUDIO_PROJECT.md#a-stale-lock), [What the lock pins](./STUDIO_PROJECT.md#what-the-lock-pins) | `robco.lock` is refused, or no longer matches what it pins |
 | `new: name`, `new: template`, `new: exists` | 3 | [robco new](#robco-new) | The name, the template or the folder is refused |
 | `run: board` | 3 | [Starting QEMU](#starting-qemu) | The package has no such board. `robco test` uses the same code. |
+| `run: kernel` | 3 | [The kernel of a released card](#the-kernel-of-a-released-card) | The card of `--kernel-card` has no kernel that the run can use |
 | `test: none`, `test: name`, `test: syntax`, `test: format`, `test: unknown key`, `test: type`, `test: missing`, `test: step`, `test: value`, `test: golden` | 3 | [Scenario files](#scenario-files) | A scenario file or a golden image is refused |
 | `package: archive`, `package: format`, `package: manifest`, `package: hash` | 4 | [The archive](./SDK_PACKAGE.md#the-archive), [Reading sdk.json](./SDK_PACKAGE.md#reading-sdkjson) | A package is refused: its archive, a format it uses, one of its files `sdk.json`, `flags.json` and `boot.json`, or a hash |
 | `index: location`, `index: read`, `index: syntax`, `index: format`, `index: entry`, `index: duplicate`, `index: host` | 4 | [Reading the index](./SDK_PACKAGE.md#reading-the-index) | The index has no location, could not be fetched or opened, is not valid, or has no archive for this host |
@@ -473,7 +474,7 @@ State: RobCo-Studio makes the checks of the fourth column for the name, for step
 | 10 | Write `robco.lock`, when step 6 resolved, by [How the tool writes the lock](./STUDIO_PROJECT.md#how-the-tool-writes-the-lock) | Yes | Without a lock | Without a lock | Without a lock | `io: write`, 9 |
 | 11 | Build the tape, by [robco build](#robco-build) | No | Yes | Yes | Yes | `package: manifest`, `package: format`, `tool: program`, 4. A `build:` code, 5. `io: write`, 9. |
 | 12 | Read `boot.json`, check the boards and find the QEMU program, steps 1 and 2 of [Starting QEMU](#starting-qemu) | No | No | Yes | Yes | `package: manifest`, `package: format`, 4. `run: board`, 3. `tool: program`, 4. |
-| 13 | Write [the simulator card](#the-simulator-card) | No | No | Yes | Yes | `io: write`, 9 |
+| 13 | With `--kernel-card`, read the kernel of that card, by [The kernel of a released card](#the-kernel-of-a-released-card). Then write [the simulator card](#the-simulator-card). | No | No | Yes | Yes | `io: read`, 9. `run: kernel`, 3. `io: write`, 9. |
 | 14 | Start QEMU and read the machine: once for `run`, by [What ends a run](#what-ends-a-run), and once per scenario and board for `test`, by [robco test](#robco-test) | No | No | Yes | Yes | For `run`: `sim: start`, `sim: died`, `sim: qmp`, 7. `run: unmatched`, `run: tape`, 1. `run: timeout`, 6. `guest: fault`, `guest: runner`, 8. For `test`: `test: failed`, 1 or 7. |
 
 The number after each code is the exit code of the command, as [Error codes](#error-codes) maps it. Any step that reads or writes a file may also fail with `io: read` or `io: write`, 9, when the host refuses. Any step may fail with `internal`, 10.
@@ -683,7 +684,7 @@ The files, in the order the tool creates them:
 
 | Order | Path on the card | Bytes from | Read by |
 |---|---|---|---|
-| 1 | `/PIPOS.IMG` | The package, `boot/PIPOS.IMG` | Nothing in QEMU. A real device's firmware loads it. |
+| 1 | `/PIPOS.IMG` | The package, `boot/PIPOS.IMG`. With `--kernel-card`, `/PIPOS.IMG` of that card. | Nothing in QEMU. A real device's firmware loads it. |
 | 2 | `/config.txt` | The package, `boot/config.txt` | Nothing in QEMU |
 | 3 | `/PIPBOY/` | A folder | |
 | 4 | `/PIPBOY/PIPOS.CFG` | The tool: the text below | The kernel |
@@ -725,9 +726,23 @@ The same package and the same tape give the same card image, byte for byte, on e
 
 Left out on purpose: FAT32, a card for a real device, a card with Deitrix, and a card that keeps its saves between runs.
 
+### The kernel of a released card
+
+`robco run --headless --kernel-card CARD` runs the tape on the kernel of a released card, in place of the package's kernel image. The run still takes the runner ROM, `config.txt`, `boot.json`, the firmware stub and everything else from the package. `robco test` has no such option.
+
+| Rule | Detail |
+|---|---|
+| When | The tool reads `CARD` at step 13 of [the steps](#the-steps-of-update-build-run-and-test), before it writes the simulator card |
+| What it reads | `/PIPOS.IMG` of the card, by the layout of [The layout of a released card](#the-layout-of-a-released-card). It reads no other file of the card. |
+| What it checks | The file passes steps 1 to 6 of [Validation](./IMAGE_FORMAT.md#validation) as `BOOT` 6 in its slot |
+| Where the bytes go | `/PIPOS.IMG` of the simulator card, and the file of `{image}`, which the tool writes into the run's folder. Step 2 of [Starting QEMU](#starting-qemu) then checks no `PKG/boot/PIPOS.IMG`. |
+| A file the host does not let the tool read | `io: read`, with the path |
+| A card with another layout, with no `/PIPOS.IMG`, or whose `/PIPOS.IMG` fails a step | `run: kernel`, with the reason. The run uses the card as configuration, so a fault in it is a refused input and not a failed check, unlike in [robco card check](#robco-card-check). |
+| The card itself | Opened for reading only, and never changed |
+
 ## robco run
 
-`robco run --headless [--expect TEXT] [--timeout SECONDS] [--board BOARD] [--index LOCATION] [--json]` builds the tape, boots it in QEMU on the runner ROM and reads the machine's serial lines until the run ends.
+`robco run --headless [--expect TEXT] [--timeout SECONDS] [--board BOARD] [--kernel-card CARD] [--index LOCATION] [--json]` builds the tape, boots it in QEMU on the runner ROM and reads the machine's serial lines until the run ends.
 
 | Option | Value | Default | Meaning |
 |---|---|---|---|
@@ -735,6 +750,7 @@ Left out on purpose: FAT32, a card for a real device, a card with Deitrix, and a
 | `--expect` | `TEXT`, 1 to 200 bytes, with no line feed | None | The text to wait for. See [What --expect matches](#what---expect-matches). |
 | `--timeout` | Whole seconds, 1 to 3600 | 60 | The time limit of the run |
 | `--board` | One board name | `raspi0` | The QEMU machine. Only `robco test` takes a list. The name is checked against `boot.json` at step 12 of [the steps](#the-steps-of-update-build-run-and-test), so a value with a comma fails there with `run: board`. |
+| `--kernel-card` | The path of a card image file | None | The run takes the kernel from that card. See [The kernel of a released card](#the-kernel-of-a-released-card). |
 
 The command takes every step of [The steps of update, build, run and test](#the-steps-of-update-build-run-and-test), in that order. It installs the `qemu` tool at step 9, once the lock or the resolution has named its version. A failure before step 14 ends the command with that failure's code, and no QEMU starts.
 
@@ -743,9 +759,9 @@ The command takes every step of [The steps of update, build, run and test](#the-
 The tool boots the machine from the `pipos` package that the lock names, `PKG`, and the `qemu` tool that the lock names.
 
 1. It reads `PKG/boot.json`, by the rules of [boot.json](./TESTING.md#bootjson). A file that is not JSON, or that breaks a reader rule of that section, fails with `package: manifest` and names the file. The closed forms of [What a tool accepts in boot.json](./TESTING.md#what-a-tool-accepts-in-bootjson) are reader rules: a board, a program, a mode or an argument outside them fails the same way. The install made this check, and the tool makes it again here, since the cache is a folder that a person can change. A `format` other than `1` fails with `package: format`. A `--board` that the file does not list fails with `run: board`, and the detail lists the boards. `robco test` checks every board of its `--board` list here, in the order given, and fails at the first that the file does not list, before any machine starts. The mode is the board's `default_mode`. The file's own rules make sure the board lists that mode. A mode that a board does not list is `run: board` too.
-2. The program is the board's `qemu` value in `bin/` of the `qemu` tool folder, with `.exe` on Windows. Step 1 held the value to one of two bare names, so it names a file of that folder and nothing else. The tool never looks a program up on the search path of the host. A missing program fails with `tool: program`. `robco test` finds the program of every board of its list here. The tool also checks the two files of the package that QEMU will read, `PKG/boot/fwstub.bin` and `PKG/boot/PIPOS.IMG`: each is a regular file, reached through no link below `PKG`. One that is missing, or is anything else, fails with `package: manifest` and names the path.
+2. The program is the board's `qemu` value in `bin/` of the `qemu` tool folder, with `.exe` on Windows. Step 1 held the value to one of two bare names, so it names a file of that folder and nothing else. The tool never looks a program up on the search path of the host. A missing program fails with `tool: program`. `robco test` finds the program of every board of its list here. The tool also checks the two files of the package that QEMU will read, `PKG/boot/fwstub.bin` and, without `--kernel-card`, `PKG/boot/PIPOS.IMG`: each is a regular file, reached through no link below `PKG`. One that is missing, or is anything else, fails with `package: manifest` and names the path.
 3. It makes a new, empty folder for the run in the system's temporary folder, and writes [the simulator card](#the-simulator-card) there as `sd.img`. The tool creates the folder itself in this command and never takes one that was there. It makes the path of the folder absolute. A temporary folder whose path is not valid Unicode text fails with `io: write`: QEMU takes the path of the card as text. `robco test` writes the card once, into a folder of its own, and gives the folder of each run a copy of those bytes as `sd.img`.
-4. It builds the command line in the order of [boot.json](./TESTING.md#bootjson): `{stub}` is `PKG/boot/fwstub.bin`, `{image}` is `PKG/boot/PIPOS.IMG` and `{sd}` is the card. Each is an absolute path, with every comma doubled as that section says. It attaches QMP once, no qtest, both serial ports and the card, and no other device. It adds no `-seed` option: [the key of a run](./SDK_PACKAGE.md#the-key-of-a-run) must come from random numbers that nobody fixed. The tool fills every placeholder itself, so a placeholder it cannot fill at this point, such as `{sd}` with no card, is a fault of the tool: `internal`.
+4. It builds the command line in the order of [boot.json](./TESTING.md#bootjson): `{stub}` is `PKG/boot/fwstub.bin`, `{image}` is `PKG/boot/PIPOS.IMG`, or with `--kernel-card` the kernel of that card in the run's folder, and `{sd}` is the card. Each is an absolute path, with every comma doubled as that section says. It attaches QMP once, no qtest, both serial ports and the card, and no other device. It adds no `-seed` option: [the key of a run](./SDK_PACKAGE.md#the-key-of-a-run) must come from random numbers that nobody fixed. The tool fills every placeholder itself, so a placeholder it cannot fill at this point, such as `{sd}` with no card, is a fault of the tool: `internal`.
 5. QMP and both serial ports use TCP on `127.0.0.1`, on every system.
 6. It starts QEMU with the environment of [The environment of a program the tool starts](#the-environment-of-a-program-the-tool-starts), and so that QEMU dies when the tool dies. It connects to QMP and to both serial ports, and only then sends QMP `cont`. The time limit of the run starts at `cont`.
 7. While the machine runs, it sends QMP `query-status` every 20 ms. [QEMU keep-alive](./TESTING.md#qemu-keep-alive) says why: without it QEMU 10.1 at times leaves a `raspi0` or `raspi1ap` machine halted until the next QMP command, which a quiet tool never sends.
@@ -757,7 +773,7 @@ The command line of QEMU is closed. A package, a project and a scenario all come
 | The program | `bin/` of the locked `qemu` tool folder, and the board's `qemu`: one of two names |
 | `-M` and its value | The tool's own `-M`, and the board's `machine`: the key of the entry, one of four names |
 | `common`, the arguments of the mode, and `sd` | The strings of `boot.json`, each held to its closed form at step 1 |
-| The path in `{stub}` and in `{image}` | Two files of the installed package, checked at step 2 |
+| The path in `{stub}` and in `{image}` | Two files of the installed package, checked at step 2. With `--kernel-card`, `{image}` is the kernel of that card, which the tool wrote into the run's folder. |
 | The path in `{sd}` | `sd.img` in the run's folder, which the tool created and wrote |
 | QMP, the two serial ports and `-S` | The tool's own text, with the ports it took on `127.0.0.1` |
 
