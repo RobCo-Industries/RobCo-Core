@@ -658,6 +658,7 @@ A sibling that lists neither `raspi0` nor `raspi2b` fails the `plan` job when `c
 | `agent-chain` | `pytest tests -k whole_chain` in MFBootAgent with `--retros-img`, once per board |
 | `uos-chain` | The same in UOS with `--retros-img` and `--mfboot-sys`, and the card in `ROBCO_CHAIN_CARD`, once per board |
 | `pipboy` | `pytest tests -k "whole_chain or first_screen or navigation or setting_survives_a_reboot"` in Deitrix on the uploaded card and kernel, once per board |
+| `studio` | Builds `robco` from RobCo-Studio and runs `tools/nightly/studio_cards.py`: `robco card check` and `robco card boot` on the two cards of a pairing, once per pairing |
 
 Every job runs in the `robco-ci` image of the tree it builds or tests. A nightly test is a function whose name starts with `test_whole_chain` in the repository of the last stage it reaches. A new one needs no change here.
 
@@ -669,6 +670,15 @@ When the test step fails, the step "Rerun failed tests" runs `pytest --lf` once 
 
 Nothing is kept that was not booted. `tools/nightly/boot_card.py` checks the packed card against `SHA256SUMS`, copies it and boots the first-stage image with the copy as the SD card, `snapshot=on`, through the harness in `tests/harness`. It passes when the markers show every step in order and no stage prints `error`, `panic`, `exception`, `shell`, `halt` or `rom_kill`. The terminal steps are the BIOS `boot`, `load` of `/ROBCO/MFBOOT.SYS` and `jump`, the agent's `boot`, `handoff trusted=1`, `load` and `jump`, and UOS's `boot`, `handoff trusted=1` and `ready screen=login`. The Pip-Boy steps are Pip-OS's `boot`, `load` and `jump`, then the ROM's `deitrix: ready` line. BOOT_PROTOCOL.md names that line as the ROM's ready signal. The check also takes a `ready` marker of the stage `deitrix`, which no ROM prints today. Last, it checks that neither the card nor the copy changed. The `uos-chain` tests boot the packed card from `ROBCO_CHAIN_CARD`. The `pins` cards are kept 14 days, the `core-head` cards 3 days, the stage images 3 days, the failure folders 7 days. A failure folder holds the JUnit file and the temp folders of the failed tests.
 
+The `studio` job runs a second, independent reader of a card, RobCo-Studio's `robco`. It runs in the `robco-ci` image of the planned RobCo-Core commit, installs Rust with `tools/nightly/install_rust.sh`, which checks `rustup-init` against a pinned SHA-256, and builds `robco` with `cargo build --release --locked -p robco`. `tools/nightly/studio_cards.py` checks each card against `SHA256SUMS`, writes the boot file with `make boot-json` and the stub at `boot/fwstub.bin` beside it, and lays out a tool cache whose one QEMU tool links to the QEMU programs of the image. Then it runs six commands: `robco card check --sums` on each card, and `robco card boot` on each card, without and with `--input`. Each runs with `ROBCO_CACHE` and a closed environment. All six run even when one fails. The job is red when a command ends with a code other than 0, when a check failed, when a result line is missing, when a line of the output is no JSON object, or when a card changed. A check `not run` alone keeps it green, and the summary lists it. The run summary shows one block per command and the RobCo-Studio commit. A failure uploads the outputs as `failure-studio-<pairing>`. The job leaves three things out. It passes no `--manifest`, since a night has no suite manifest, so the checks `manifest`, `version` and `commits` do not run. The release workflow can pass one later. It builds `robco` at RobCo-Studio's own library pin in both pairings: the pairing changes the cards, not the reader. And `VERSIONS.txt` does not name the RobCo-Studio commit, since it lists what a card holds.
+
+A green night proves:
+
+- The five siblings build at their heads, in both pairings that ran.
+- Each card boots its whole chain in QEMU, by the suite's Python tools.
+- The whole-chain tests of MFBootAgent, UOS and Deitrix pass on their boards.
+- RobCo-Studio's `robco` agrees on each card: the files, the sum and the boot, with and without the console inputs.
+
 A red night is a failed run. GitHub emails the person who last changed the `cron` line, and the badge in the README turns red. The red job names the repository to look at:
 
 | Red job | First look |
@@ -678,10 +688,11 @@ A red night is a failed run. GitHub emails the person who last changed the `cron
 | `agent-chain` | The last `stage=` marker in the log: `bios` is RETROS-BIOS, `bootagent` or `diag` is MFBootAgent |
 | `uos-chain` | The same rule: `bios`, `bootagent`, `maint`, then `uos` |
 | `pipboy` | `stage=pipos` lines are Pip-OS, `deitrix:` lines are Deitrix |
+| `studio` | RobCo-Studio or the card. When the card job of the same card is green, its Python boot passed, so look at RobCo-Studio first. |
 
-To start a run by hand, open Actions, pick `nightly` and use "Run workflow". The inputs `core_ref`, `retros_ref`, `mfboot_ref`, `uos_ref`, `pipos_ref` and `deitrix_ref` take a branch, a tag or a commit. Empty means the default branch. Set one to prove a branch before its merge. `pairing` takes `both`, `pins` or `core-head`. `both`, the default and the schedule's value, plans `pins` then `core-head`. The summary heading names the pairings planned.
+To start a run by hand, open Actions, pick `nightly` and use "Run workflow". The inputs `core_ref`, `retros_ref`, `mfboot_ref`, `uos_ref`, `pipos_ref`, `deitrix_ref` and `studio_ref` take a branch, a tag or a commit. Empty means the default branch. `studio_ref` names the RobCo-Studio commit the `studio` job builds. Set one to prove a branch before its merge. `pairing` takes `both`, `pins` or `core-head`. `both`, the default and the schedule's value, plans `pins` then `core-head`. The summary heading names the pairings planned.
 
-Another workflow of RobCo-Core can call the nightly with `uses: ./.github/workflows/nightly.yml` and the same seven inputs. There `pairing` is a string with the default `both`, and `plan.py` refuses any other value. A called run has its own concurrency group, named after its caller and the caller's ref, so it neither waits behind nor replaces a scheduled night or a call from another ref. Both card builds get `CARD_NOTE`, the absolute path of the downloaded `VERSIONS.txt`. UOS puts it on the terminal card as `/ROBCO/VERSIONS.TXT` and Deitrix on the Pip-Boy card as `/PIPBOY/VERSIONS.TXT`.
+Another workflow of RobCo-Core can call the nightly with `uses: ./.github/workflows/nightly.yml` and the same eight inputs. There `pairing` is a string with the default `both`, and `plan.py` refuses any other value. A called run has its own concurrency group, named after its caller and the caller's ref, so it neither waits behind nor replaces a scheduled night or a call from another ref. Both card builds get `CARD_NOTE`, the absolute path of the downloaded `VERSIONS.txt`. UOS puts it on the terminal card as `/ROBCO/VERSIONS.TXT` and Deitrix on the Pip-Boy card as `/PIPBOY/VERSIONS.TXT`.
 
 GitHub switches a schedule off after 60 days with no activity in RobCo-Core. Before a release, check that the last scheduled run is under two days old.
 

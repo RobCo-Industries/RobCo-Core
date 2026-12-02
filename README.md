@@ -9,7 +9,7 @@ Five sibling repositories use it, in two boot chains. Four mount it as the submo
 - Terminal: [RETROS-BIOS](https://github.com/RobCo-Industries/RETROS-BIOS) → [MFBootAgent](https://github.com/RobCo-Industries/MFBootAgent) → [UOS](https://github.com/RobCo-Industries/UOS)
 - Pip-Boy: [Pip-OS](https://github.com/RobCo-Industries/Pip-OS) → [Deitrix](https://github.com/RobCo-Industries/Deitrix)
 
-A nightly run builds the five siblings and boots both chains in QEMU. [Nightly](./docs/spec/TESTING.md#nightly) says what it builds and runs.
+A nightly run builds the five siblings, boots both chains in QEMU and checks both cards with RobCo-Studio's `robco`. [Nightly](./docs/spec/TESTING.md#nightly) says what it builds and runs.
 
 ## Start here
 
