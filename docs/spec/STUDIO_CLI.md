@@ -1269,7 +1269,7 @@ The `result` line adds:
 | `--boot` | A path | None. Without it the command fails with `usage`. | A `boot.json`, by [boot.json](./TESTING.md#bootjson) |
 | `--board` | One board name | `raspi2b` for a `terminal` card, `raspi0` for a `pipboy` card | The QEMU machine. The nightly run boots each card on that board. |
 | `--timeout` | Whole seconds, 1 to 3600 | 120, the limit of the nightly boot | The time limit of the boot |
-| `--input` | None | | Also runs the exchanges of the section "Console input a tool may rely on" of `BOOT_PROTOCOL.md` |
+| `--input` | None | | Also runs the exchanges of [Console input a tool may rely on](./BOOT_PROTOCOL.md#console-input-a-tool-may-rely-on) |
 
 ### Starting the machine of a card
 
@@ -1312,7 +1312,7 @@ The check names are fixed words of this spec. The table is closed, and it adds t
 | `end` | `uos` or `deitrix` | The last line of the chain came | The boot did not start, or it ended before that line | [Events](./BOOT_PROTOCOL.md#events) |
 | `marker` | Empty | Every marker of the boot whose event is a row of the Events table comes from a stage that the row names in `Printed by`. A marker of an event outside the table is ignored. The detail of a failure gives the first such line. | The boot did not start | [Events](./BOOT_PROTOCOL.md#events) |
 | `clean` | Empty | No stage prints `error`, `panic`, `exception`, `shell`, `halt` or `rom_kill`. With `--input` the `shell` and `shell_cmd` markers of the BIOS exchange are allowed, and no other. | The boot did not start | [Nightly](./TESTING.md#nightly) |
-| `input` | `bios`, `uos` or `pipos` | With `--input`. One line per exchange of the card's chain: the BIOS exchange and the UOS exchange on a `terminal` card, the Pip-OS exchange on a `pipboy` card. The exchange holds as the section "Console input a tool may rely on" of `BOOT_PROTOCOL.md` says. | The boot did not start, or it ended before the exchange began | That section |
+| `input` | `bios`, `uos` or `pipos` | With `--input`. One line per exchange of the card's chain: the BIOS exchange and the UOS exchange on a `terminal` card, the Pip-OS exchange on a `pipboy` card. The exchange holds as [Console input a tool may rely on](./BOOT_PROTOCOL.md#console-input-a-tool-may-rely-on) says. | The boot did not start, or it ended before the exchange began | That section |
 
 The command writes the `verdict` lines of the boot after the boot ended, in the order of the table.
 

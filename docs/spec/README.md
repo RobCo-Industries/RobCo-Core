@@ -106,6 +106,7 @@ A sentence that starts with "State" in these documents, and a row below that nam
 | Emergency shell, a job of the stage that has one | Specified. RETROS-BIOS has one. |
 | Other `@RC` events | Specified. Who prints each listed event was compared with the code of RETROS-BIOS, MFBootAgent, UOS, Pip-OS and Deitrix. The keys were compared for the rows that the "Must emit" table and the nightly run name. The stages print more events than the table lists. |
 | The lines around a firmware entry, a handoff and a launch, in "Whose line a marker is" | Specified. Read from the same code. The `exception` line of a stage after its `jump` comes from `robco_handoff()` and `start.S` alone: no test produces it. |
+| The three exchanges of "Console input a tool may rely on" | Specified. Read from RETROS-BIOS `889dcfa`, UOS `a27b016`, Pip-OS `7b34d77` and Deitrix `5210844`. No test sends the UOS login or the character `2` to Deitrix on the PL011. |
 
 ### PIPOS_ABI.md
 
