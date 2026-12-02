@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `SDK_PACKAGE.md`, "Examples": the first `pipos` package has ABI 1.0 and version 1.0.0. The examples keep showing 1.3 and 1.4 packages, and a sentence says no package of those minors exists yet. `STUDIO_PROJECT.md`: Culvert in Deitrix targets ABI 1.0, in its Makefile and its `robco.toml`.
 - `SDK_PACKAGE.md`, "The holotape-c template": the template targets ABI 1.0. Its `robco.toml` says `abi = "1.0"`, and the build rule of RobCo-Reel says `ABI := 1.0`. Rule 4 of the tape says it returns 0 on a click of the list knob's push, a `PIP_EV_BUTTON` event for `PIP_BTN_PUSH` with the value `PIP_EV_CLICK`. `tools/sdk_check.py` holds the new bytes, and a test ties them to the spec.
 - The manifest example in `releases/README.md` shows 0.1.0 for Pip-OS.
 - `PIPOS_ABI.md` describes one ABI, version 1.0, `0x00010000`. It counted its versions up to 2.0 before. The calls, their numbers, the structs and every constant are the ones the document held under 2.0. The parts that told what each earlier version added are gone: "Input up to 1.6", "Old and new versions", "Compatibility" and "Major 1 and major 2", and every "since ABI" note. The table "Changes" starts again at 1.0. A new part, "Other versions", says what happens to an image of another major or minor. An image built for the numbers 1.1 to 2.0 must be built again. Earlier entries of this changelog name those numbers. No release holds them.

@@ -1738,7 +1738,7 @@ State: Pip-OS writes one `MIT` entry and no `LicenseRef-` text today. The older 
 
 `sdk.json` of a `pipos` package. The commits and hashes are placeholders: no package is published yet. The firmware pins are those of `tools/fetch_firmware.sh` today.
 
-The examples of this section show `pipos` at version 1.3.0, for ABI 1.3. The version is a value like any other, and no rule depends on it. The package that Pip-OS builds today is 1.4.0, for ABI 1.4, and so are the fixtures of the tools. One thing follows for a reader of the index example below: the `holotape-c` template targets ABI 1.4, so a project made from it does not resolve on that index and fails with `sdk: no package`. The index that serves it lists `pipos` 1.4.0.
+The examples of this section show `pipos` at version 1.3.0, for ABI 1.3, and some show 1.4.0, for ABI 1.4. The version is a value like any other, and the rules they show hold for every later minor. No package of ABI 1.3 or 1.4 exists yet, and the fixtures of the tools use these numbers as examples too. Pip-OS ABI is 1.0, so the first `pipos` package has ABI 1.0 and version 1.0.0: its `abi` is the first two parts of its version. The `holotape-c` template targets ABI 1.0, so a project made from it fits every `pipos` 1.x of the examples below, by rule 3 of [Version and ABI rules](#version-and-abi-rules).
 
 ```json
 {

@@ -514,7 +514,7 @@ backend = "robco"
 sources = ["src/*.c"]
 ```
 
-Culvert, a project that also builds with a Makefile. Its folder, `holotapes/culvert` in Deitrix, holds `Makefile`, `robco.toml`, `icon.pbm`, four `.c` files and their headers. The Makefile says `SRCS := main.c game.c logic.c draw.c` and `ABI := 1.4`, the ABI its tape carries. By [A project that also builds with a Makefile](#a-project-that-also-builds-with-a-makefile), the manifest holds:
+Culvert, a project that also builds with a Makefile. Its folder, `holotapes/culvert` in Deitrix, holds `Makefile`, `robco.toml`, `icon.pbm`, four `.c` files and their headers. The Makefile says `SRCS := main.c game.c logic.c draw.c` and `ABI := 1.0`, the ABI its tape carries. By [A project that also builds with a Makefile](#a-project-that-also-builds-with-a-makefile), the manifest holds:
 
 ```toml
 format = 1
@@ -529,14 +529,14 @@ icon = "icon.pbm"
 
 [target]
 platform = "pipos"
-abi = "1.4"
+abi = "1.0"
 
 [build]
 backend = "robco"
 sources = ["main.c", "game.c", "logic.c", "draw.c"]
 ```
 
-Deitrix adds two things for this: the line `ABI := 1.4` in `holotapes/culvert/Makefile`, and `holotapes/culvert/robco.toml` with the content above. It changes no source file and no order. A later change of the ABI changes both files in one commit.
+Deitrix adds two things for this: the line `ABI := 1.0` in `holotapes/culvert/Makefile`, and `holotapes/culvert/robco.toml` with the content above. It changes no source file and no order. A later change of the ABI changes both files in one commit.
 
 The lock file that a build of the first example writes. The hashes are placeholders: no package is built yet.
 
