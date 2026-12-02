@@ -49,7 +49,10 @@ argv = sys.argv[1:]
 card = os.path.basename(argv[2])
 label = argv[1] + "-" + card.split("-")[1].split(".")[0] + ("-input" if "--input" in argv else "")
 with open(os.path.join(here, "calls.jsonl"), "a") as f:
-    f.write(json.dumps({{"argv": argv, "env": dict(os.environ), "label": label}}) + "\\n")
+    # Python's locale coercion adds LC_CTYPE and macOS adds its text encoding.
+    env = {{k: v for k, v in os.environ.items()
+           if k not in ("LC_CTYPE", "__CF_USER_TEXT_ENCODING")}}
+    f.write(json.dumps({{"argv": argv, "env": env, "label": label}}) + "\\n")
 with open(os.path.join(here, "behave.json")) as f:
     behave = json.load(f).get(label, {{}})
 if "touch" in behave:
