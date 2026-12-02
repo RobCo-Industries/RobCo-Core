@@ -16,6 +16,7 @@ State today: RobCo-Studio has `robco --version`, `robco sdk list`, `robco sdk in
 | `robco run --headless [--expect TEXT] [--timeout SECONDS] [--board BOARD] [--index LOCATION]` | Builds, then boots the tape in QEMU and prints its serial lines | Yes |
 | `robco test [SCENARIO...] [--update-golden] [--board BOARD[,BOARD...]] [--index LOCATION]` | Builds, then runs the project's scenarios in QEMU, on one board or on several | Yes |
 | `robco card check CARD [--manifest FILE] [--sums FILE]` | Judges the image file of a released card, and starts no machine | No |
+| `robco card boot CARD --boot FILE [--board BOARD] [--timeout SECONDS] [--input]` | Boots a released card in QEMU and judges the lines of its serial port | No |
 
 Every command also takes `--json`. [robco --version](#robco---version) prints the version of the tool. It is not in the table: it takes `--json` too, and it checks no cache and writes no `result` line, as its section says.
 
@@ -1225,6 +1226,90 @@ The `result` line adds:
 | `held` | integer | Always | How many `verdict` lines say `held` |
 | `failed` | integer | Always | How many say `failed` |
 | `not_run` | integer | Always | How many say `not run` |
+
+## robco card boot
+
+`robco card boot CARD --boot FILE [--board BOARD] [--timeout SECONDS] [--input] [--json]` boots the image file of a released card in QEMU and judges the lines of its PL011. It needs no project. It boots a copy of `CARD` and never writes to `CARD` itself.
+
+| Argument or option | Value | Default | Meaning |
+|---|---|---|---|
+| `CARD` | A path | | The card image file |
+| `--boot` | A path | None. Without it the command fails with `usage`. | A `boot.json`, by [boot.json](./TESTING.md#bootjson) |
+| `--board` | One board name | `raspi2b` for a `terminal` card, `raspi0` for a `pipboy` card | The QEMU machine. The nightly run boots each card on that board. |
+| `--timeout` | Whole seconds, 1 to 3600 | 120, the limit of the nightly boot | The time limit of the boot |
+| `--input` | None | | Also runs the exchanges of the section "Console input a tool may rely on" of `BOOT_PROTOCOL.md` |
+
+### Starting the machine of a card
+
+The command starts QEMU as [Starting QEMU](#starting-qemu) says for `robco run`, step for step, with the same closed command line, the same environment and the same failures. It takes these things in place of what `robco run` takes from a `pipos` package and from a project:
+
+| `robco run` takes | `robco card boot` takes |
+|---|---|
+| `PKG/boot.json` | `FILE` of `--boot`. It is read by step 1 of [Starting QEMU](#starting-qemu), with the same codes: `package: manifest` and `package: format`, and `run: board` for a board the file does not list. A `FILE` that the host does not let the tool read is `io: read`. |
+| `PKG/boot/fwstub.bin` for `{stub}` | `boot/fwstub.bin` in the folder that holds `FILE`, the place it has in an installed `pipos` package. So `--boot` can name the `boot.json` of a package in the cache. The file is checked as step 2 checks the stub. |
+| `PKG/boot/PIPOS.IMG` for `{image}` | The first-stage image of the card, `/RETROS.IMG` or `/PIPOS.IMG`, which the tool reads out of `CARD` and writes into the run's folder |
+| The simulator card for `{sd}` | A copy of the bytes of `CARD`, as `sd.img` in the run's folder |
+| The `qemu` tool that the lock names | The one `qemu` tool that the cache holds for the running host. None, or more than one, fails with `sdk: no tool`, and the detail names the versions the cache holds. |
+| The board's `default_mode` | The same |
+
+Nothing else of `CARD` reaches the command line of QEMU: the card is a file, and only its path, in `{sd}`, is an argument. A string of `FILE` keeps the closed forms of [What a tool accepts in boot.json](./TESTING.md#what-a-tool-accepts-in-bootjson), as a string of a package does.
+
+The command works in this order:
+
+1. It checks the command line, by [Options](#options), and the place of the cache.
+2. It reads `FILE` and finds the QEMU program and the stub. A `--board` that `FILE` does not list fails here with `run: board`.
+3. It reads `CARD`, and runs the checks `layout`, `chain` and `image` of [robco card check](#robco-card-check), the last for the first-stage image alone. When one of them fails, no machine starts and every check of the boot is `not run`.
+4. Without `--board`, it takes the board of the card's chain. A board that `FILE` does not list fails with `run: board`.
+5. It makes the run's folder and writes the copy of the card and the first-stage image there, in a `card` step. It starts QEMU, in a `boot` step, sends `cont` and reads the PL011 by [Serial lines](#serial-lines). With `--json` each line is a `serial` line.
+
+### The chains
+
+| Chain | Stages, in order | The last line |
+|---|---|---|
+| `terminal` | `bios`, `bootagent`, `uos` | The marker `@RC stage=uos ev=ready` with `screen=login` |
+| `pipboy` | `pipos` | The line `deitrix: ready`, by the rule of [Events](./BOOT_PROTOCOL.md#events) for a reader that waits for the ROM |
+
+### Checks of a boot
+
+The check names are fixed words of this spec. The table is closed, and it adds to the table of [Checks of a card](#checks-of-a-card), whose `layout`, `chain` and `image` lines come first.
+
+| Check | Subject | Holds when | Not run when | Contract |
+|---|---|---|---|---|
+| `stage` | The `@RC` name of the stage | One line per stage of the chain. The first marker of the stage is `boot`, and it comes after the last line of the stage before it. `bootagent` and `uos` then print `handoff trusted=1`, as the nightly run asks. | The boot did not start, or it ended before the stage printed a marker | [Events](./BOOT_PROTOCOL.md#events) |
+| `end` | `uos` or `deitrix` | The last line of the chain came | The boot did not start, or it ended before that line | [Events](./BOOT_PROTOCOL.md#events) |
+| `marker` | Empty | Every marker of the boot whose event is a row of the Events table comes from a stage that the row names in `Printed by`. A marker of an event outside the table is ignored. The detail of a failure gives the first such line. | The boot did not start | [Events](./BOOT_PROTOCOL.md#events) |
+| `clean` | Empty | No stage prints `error`, `panic`, `exception`, `shell`, `halt` or `rom_kill`. With `--input` the `shell` and `shell_cmd` markers of the BIOS exchange are allowed, and no other. | The boot did not start | [Nightly](./TESTING.md#nightly) |
+| `input` | `bios`, `uos` or `pipos` | With `--input`. One line per exchange of the card's chain: the BIOS exchange and the UOS exchange on a `terminal` card, the Pip-OS exchange on a `pipboy` card. The exchange holds as the section "Console input a tool may rely on" of `BOOT_PROTOCOL.md` says. | The boot did not start, or it ended before the exchange began | That section |
+
+A marker is found and split by the rules of a kernel marker in [When a run is over](./SDK_PACKAGE.md#when-a-run-is-over).
+
+None of the six events of `clean` comes in a clean boot by design. The Events table gives each of them a cause that is a fault, a halt on purpose or a shell a person asked for, and the nightly boot of each card holds the same six.
+
+### What ends a boot
+
+The boot ends at the first of these events. The tool then stops QEMU and removes the run's folder, as [Starting QEMU](#starting-qemu) says.
+
+| Event | Exit | Error |
+|---|---|---|
+| The last line of the chain came, with `--input` the last exchange ended, and every check held | 0 | None |
+| A check failed. A `marker` or a `clean` that fails ends the boot at that line. | 1 | `boot: failed` |
+| The time limit passed, and no check failed | 6 | `run: timeout` |
+| QEMU did not start, died or did not answer | 7 | A `sim:` code |
+
+A boot that ends in a kernel fault is a failed `clean` check, with exit code 1 and not 8: the fault is what the command looks for. The command never ends with 8.
+
+After the end, the checks that the boot did not reach are `not run`. The detail of `boot: failed` counts the checks that failed and those not run.
+
+The `result` line adds:
+
+| Key | Type | Present | Value |
+|---|---|---|---|
+| `chain` | string | Always | `terminal` or `pipboy`. Empty when `chain` did not hold, and after `usage`. |
+| `board` | string | Always | The board of the boot. Empty when no board was chosen. |
+| `held` | integer | Always | How many `verdict` lines say `held` |
+| `failed` | integer | Always | How many say `failed` |
+| `not_run` | integer | Always | How many say `not run` |
+| `ms` | integer | Always | Milliseconds from `cont` to the end of the boot. 0 when the boot did not start. |
 
 ## Examples
 
