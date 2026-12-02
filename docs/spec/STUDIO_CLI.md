@@ -828,7 +828,7 @@ The tool reads the PL011, the first serial port, as lines.
 | A line | The bytes up to a line feed, without the line feed and without one carriage return before it |
 | A long line | Cut at 4096 bytes. The rest starts a new line. |
 | An unfinished line | It is not a line until its line feed comes. When the run ends, the bytes still waiting are written as one last line and are never matched. |
-| As text | UTF-8, with U+FFFD in place of each byte that is not valid |
+| As text | UTF-8. Each byte that is not part of a valid UTF-8 sequence becomes one U+FFFD. So a broken sequence of three bytes gives three U+FFFD, and never one for the whole sequence. |
 
 Without `--json` the command writes each line on standard output as it comes, ended by one line feed. With `--json` it writes one `serial` line per line. The mini UART carries the script channel and is never printed.
 
@@ -853,7 +853,7 @@ The tool handles each whole line in this order, and the first rule that holds en
 | 7 | The same, without `--expect`, and the result is not `exit` | `ended` | 1 | `run: tape`, with the result |
 | 8 | The line holds the kernel marker `stage=pipos ev=ready`, and the runner's `done` line did not come before | `guest` | 8 | `guest: runner`, with the line |
 
-"The runner's `done` line" and "a kernel marker" have the exact meaning of [When a run is over](./SDK_PACKAGE.md#when-a-run-is-over). The runner's `done` line is the one line that carries the key of the run, or the `result=config` line that comes before any `run` line. A line that only looks like it is text, and rules 4 to 7 pass over it.
+"The runner's `done` line" and "a kernel marker" have the exact meaning of [When a run is over](./SDK_PACKAGE.md#when-a-run-is-over). A runner's `done` line whose `result` is a word that the tool does not know ends the run like any result but `exit`: rule 5 with `--expect`, else rule 7 with `run: tape`, and `tape_result` holds the word. So a tool built before a new result is added still ends the run when the line comes. The runner's `done` line is the one line that carries the key of the run, or the `result=config` line that comes before any `run` line. A line that only looks like it is text, and rules 4 to 7 pass over it.
 
 A tape can print any line, so [Who may print a line](./SDK_PACKAGE.md#who-may-print-a-line) sorts the rules by what a tape can do:
 
