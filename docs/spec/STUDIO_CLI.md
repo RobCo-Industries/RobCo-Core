@@ -1235,7 +1235,7 @@ An image is validated by steps 1 to 6 of [Validation](./IMAGE_FORMAT.md#validati
 
 On a terminal card the command reads `/UOS/HOLO/*.HTP` and `/UOS/HOLO/*/*.HTP`, one folder level and no deeper. It does not read a folder inside a tape folder, nor a folder whose name breaks the rule of a tape folder. It does not judge the payload of a label: a label that names a file the folder lacks still holds, since a device skips such a name.
 
-State: RobCo-Studio does not read tape folders yet.
+State: RobCo-Studio reads tape folders.
 
 ### Checks of a card
 
