@@ -43,6 +43,7 @@ LINE_KEYS = {
     "scenario": ["name", "state", "board", "outcome", "failed_step", "updated", "ms"],
     "check": ["scenario", "index", "action", "ok", "reason", "detail", "ms"],
     "error": ["code", "detail", "exit"],
+    "verdict": ["check", "subject", "state", "detail"],
 }
 PIXEL_KEYS = ["x", "y", "want", "got", "count"]
 # The keys a result line adds after "command", "ok" and "exit".
@@ -57,6 +58,8 @@ RESULT_OK_KEYS = {
 RESULT_ALWAYS_KEYS = {
     "run": ["outcome", "board", "line", "tape_result", "tape_rc", "ms"],
     "test": ["scenarios", "passed", "failed", "updated"],
+    "card check": ["chain", "held", "failed", "not_run"],
+    "card boot": ["chain", "board", "held", "failed", "not_run", "ms"],
 }
 STEPS = {"resolve", "download", "verify", "install", "compile", "link", "objcopy", "seal",
          "card", "boot"}
@@ -66,7 +69,7 @@ KEY_NAMES = {"up", "down", "left", "right", "select", "back", "dial_push"}
 NAME_RE = re.compile(r"[a-z0-9_-]{1,32}")
 CODE_PREFIXES = ("usage", "project", "manifest", "lock", "new", "run", "test", "package",
                  "index", "sdk", "tool", "firmware", "cache", "templates", "build", "sim",
-                 "guest", "io", "internal")
+                 "guest", "io", "internal", "card", "boot")
 
 
 def blocks(text, lang):
@@ -1181,7 +1184,8 @@ def test_steps_table_gives_every_failure_its_exit_code():
     # Every code a project command can end with has its step. The others belong to
     # commands outside the table, or to no step.
     outside = {"new: name", "new: template", "new: exists", "templates: none", "templates: format",
-               "templates: manifest", "templates: token", "firmware: hash", "internal"}
+               "templates: manifest", "templates: token", "firmware: hash", "internal",
+               "card: failed", "boot: failed"}
     assert set(codes) - named == outside, sorted(set(codes) - named - outside)
     # No tool is installed before the lock is read or resolved: finding 1.
     step = {work.split(":")[0].split(",")[0].split(" ")[0]: n for n, work, _, _ in rows}
@@ -1255,7 +1259,8 @@ def test_every_kind_and_value_of_an_example_is_defined():
     assert kinds == set(LINE_KEYS) | {"result"}
     # Each kind has a table of its keys, in the order the test holds.
     for kind, heading in (("step", "step"), ("diagnostic", "diagnostic"), ("serial", "serial"),
-                          ("error", "error"), ("item", "robco sdk list")):
+                          ("error", "error"), ("verdict", "verdict"),
+                          ("item", "robco sdk list")):
         text = section(CLI, heading, "###" if kind != "item" else "##")
         keys = re.findall(r"^\| `([a-z_]+)` \| (?:string|integer|boolean) \|", text, re.M)
         assert keys[:len(LINE_KEYS[kind])] == LINE_KEYS[kind], kind
@@ -1272,7 +1277,10 @@ def test_every_kind_and_value_of_an_example_is_defined():
     reasons = table_values(lines, "reason") - {"ok"}
     scenario_outcomes = table_values(lines, "outcome") - {"start", "done"}
     programs = table_values(section(CLI, "diagnostic"), "program")
-    commands = {"sdk list", "sdk install", "new", "update", "build", "run", "test", ""}
+    commands = {"sdk list", "sdk install", "new", "update", "build", "run", "test", "card check",
+                "card boot", ""}
+    verdict_states = {"held", "failed", "not run"}
+    assert "`held`, `failed` or `not run`" in section(CLI, "verdict")
     exits = {"matched": {0}, "ended": {0, 1}, "timeout": {6}, "simulator": {7}, "guest": {8}}
     used = {"kind": set(), "outcome": set(), "command": set()}
     for run in json_line_runs():
@@ -1283,6 +1291,8 @@ def test_every_kind_and_value_of_an_example_is_defined():
                 assert o["step"] in step_names, raw
             elif o["kind"] == "diagnostic":
                 assert o["program"] in programs, raw
+            elif o["kind"] == "verdict":
+                assert o["state"] in verdict_states, raw
             elif o["kind"] == "check":
                 assert o["reason"] in reasons | {""} and (o["reason"] == "") == o["ok"], raw
                 assert o["action"] in ACTIONS, raw
