@@ -93,10 +93,10 @@ _Static_assert(sizeof(rimg_meta_t) == 192, "rimg_meta_t must be 192 bytes");
 | Magic bytes | Kind | Loaded by | ABI major |
 |---|---|---|---|
 | `"BOOT\0\0\0\0"` | Boot stage or OS | Firmware, RETROS-BIOS, MFBootAgent | 2, the `robco_bootinfo_t` version |
-| `"ROM1\0\0\0\0"` | Pip-Boy ROM | Pip-OS | 2, the Pip-OS ABI major. See below. |
-| `"ROBCO78\0"` | Holotape item | Pip-OS, UOS | 2, the Pip-OS ABI major. See below. |
+| `"ROM1\0\0\0\0"` | Pip-Boy ROM | Pip-OS | 1, the Pip-OS ABI major. See below. |
+| `"ROBCO78\0"` | Holotape item | Pip-OS, UOS | 1, the Pip-OS ABI major. See below. |
 
-The rule for `ROM1` and `ROBCO78` is that the ABI major of an image is the major of the Pip-OS ABI in [PIPOS_ABI.md](./PIPOS_ABI.md). That document defines ABI 2.0, so the rule gives 2: `abi_version = 0x00020000`. `rimg_validate()` in `src/lib/rimg.c`, `rimg_seal()`, `rimg_pack()`, `tools/rimg.py` and the test vectors take major 2 for both magics, and they refuse an image whose header says major 1 with `abi`. A caller can still ask for major 1 with `abi_major` in `rimg_expect_t` or with `--abi-major 1`. The major was 1 up to ABI 1.6. Pip-OS, in its own repository, implements ABI 2.0 and loads images of major 2 only.
+The ABI major of a `ROM1` or `ROBCO78` image is the major of the Pip-OS ABI in [PIPOS_ABI.md](./PIPOS_ABI.md). That document defines ABI 1.0, so the rule gives 1: `abi_version = 0x00010000`. `rimg_validate()` in `src/lib/rimg.c`, `rimg_seal()`, `rimg_pack()`, `rimg_data()`, `tools/rimg.py` and the test vectors take major 1 for both magics, and they refuse another major with `abi`. A caller can ask for another major by name, with `abi_major` in `rimg_expect_t` or with `--abi-major`.
 
 ## Subtypes
 

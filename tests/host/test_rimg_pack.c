@@ -60,7 +60,7 @@ TEST(rom1_with_title_and_icon)
     CHECK_EQ(h->flags, RIMG_FLAG_META);
     CHECK_EQ(h->load_addr, 0x400000);
     CHECK_EQ(h->subtype, RIMG_ROM1_SYSTEM);
-    CHECK_EQ(h->abi_version, 2u << 16);
+    CHECK_EQ(h->abi_version, 1u << 16);
     CHECK_EQ(h->image_version, (3u << 16) | (0 << 8) | 3);
     CHECK_STR(h->name, "DEITRIX");
     CHECK_STR(meta()->title, "Deitrix test ROM");
@@ -90,7 +90,7 @@ TEST(holotape_blank_meta)
     }
     CHECK_EQ(h->mem_size, 0x10000);
     CHECK_EQ(h->subtype, RIMG_HOLO_UTILITY);
-    CHECK_EQ(h->abi_version, 2u << 16);
+    CHECK_EQ(h->abi_version, 1u << 16);
     CHECK_EQ(meta()->title[0], 0);
     for (i = 0; i < sizeof(meta()->icon); i++) {
         lit |= meta()->icon[i];

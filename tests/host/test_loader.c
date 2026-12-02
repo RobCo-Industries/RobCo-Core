@@ -538,6 +538,7 @@ static void build_data(uint32_t size, uint32_t subtype)
     put32(img + 0x2C, 1);          /* flags: META */
     put32(img + 0x30, 0);          /* load_addr */
     put32(img + 0x38, size);       /* mem_size */
+    put32(img + 0x40, 1u << 16);   /* abi_version */
     put32(img + 0x48, subtype);
     memset(img + 0x60, 0, 0xE0);   /* META and the data block */
     put32(img + 0x120, 0x140);     /* data_offset */

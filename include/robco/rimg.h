@@ -147,7 +147,8 @@ typedef enum rimg_err {
  *   magic      8 bytes, such as RIMG_MAGIC_BOOT. NULL accepts the three known magics.
  *   slot_base  Slot the image must fit. slot_size 0 uses the slot of the subtype.
  *              A data item has no slot and validates only with slot_size 0.
- *   abi_major  ABI major. 0 uses the major of the magic: 2 for every magic.
+ *   abi_major  ABI major. 0 uses the major of the magic: 2 for BOOT, 1 for
+ *              ROM1 and ROBCO78.
  *              For BOOT it is the boot info version, for ROM1 and ROBCO78
  *              the Pip-OS ABI major.
  *   file_size  Size from the FAT directory entry. 0 skips that comparison.
