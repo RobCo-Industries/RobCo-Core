@@ -178,7 +178,8 @@ Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU
 |---|---|
 | `robco --version`, `robco sdk list`, `robco sdk install`, `robco new` and `robco build` | Specified. RobCo-Studio implements them. |
 | `robco update`, `robco run` and `robco test` | Specified |
-| `robco card check`, `robco card boot` and `--kernel-card` of `robco run` | Specified |
+| `robco card check` and `robco card boot` | Specified. RobCo-Studio implements them. |
+| `--kernel-card` of `robco run` | Specified |
 | The code `project: path`, and the cache checks in every command | Specified. RobCo-Studio checks that the cache path is absolute in every command. It has no `project: path`. |
 | What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio makes seven checks. It lacks checks 1 and 8, the reading of `robco.toml` and the icon, and the case check of `NAME`. It reads no scenario file of a template, since it has no `robco test` yet. |
 | The environment of a program the tool starts: one closed table per system, for `gcc`, `objcopy` and QEMU | Specified. RobCo-Studio passes the environment of the person on to `gcc` and `objcopy` today. The rows for QEMU are not verified on a real start. |
