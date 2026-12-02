@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `STUDIO_CLI.md`: two commands judge the card image of a suite release, outside the suite's Python tools. `robco card check` reads the card and starts no machine: the layout, the chain, each image of the card, each holotape item, no firmware file, and with `--manifest` and `--sums` the versions, the commits of `VERSIONS.TXT` and the sum. `robco card boot` boots the card in QEMU, as `robco run` starts it, and checks that each stage prints `boot`, that the chain reaches its last line, that each marker comes from a stage that its row names, and that no stage prints `error`, `panic`, `exception`, `shell`, `halt` or `rom_kill`. Neither is built yet.
+- `STUDIO_CLI.md`: a new JSON kind, `verdict`, one per check and subject, with the state `held`, `failed` or `not run`. New codes `card: failed` and `boot: failed`, with exit code 1, which now covers a failed check of a card too. A bad card, manifest or sums file is a failed check, not a refused input.
+- `STUDIO_CLI.md`: `robco run --kernel-card CARD` runs the tape on the kernel of a released card, with the code `run: kernel` for a card it cannot use. Not built yet.
+- `STUDIO_CLI.md`, "Serial lines": each byte that is not part of a valid UTF-8 sequence becomes one U+FFFD. "What ends a run": a runner's `done` line with a result the tool does not know ends the run with `run: tape`, so an older tool does not wait for its time limit.
+- `SDK_PACKAGE.md`, "When a run is over": a `done` line may carry a result word the tool does not know, and a line whose marker names `stage=runner` is never a kernel marker. The two rows said opposite things of `@RC stage=runner ev=panic`.
 - `tools/release/manifest.py` refuses a version above `65535.255.255`, the largest an image header holds.
 - `tools/release/manifest.py` refuses a manifest in which an object gives a key twice. It kept the last value before.
 - `tools/release/manifest.py` and `tools/release/assemble.py` take only the ASCII digits `0` to `9` in a suite name and a version. They took every Unicode decimal digit before.
