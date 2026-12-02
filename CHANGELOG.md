@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `BOOT_PROTOCOL.md`, "Console input a tool may rely on": three exchanges on the PL011 become contract, and the rest of the input side stays free. A byte in the key window of RETROS-BIOS, then `CONTINUE`, gives `shell reason=key` and `shell_cmd name=continue rc=0`, and the boot goes on. An unknown user name at the UOS login gives one `login` line with `user` and `result=bad`. The character `2` to Pip-OS with Deitrix gives `deitrix: tab=INV` when the tab changes. The emergency shell, "Third-stage markers", the draft note of the Events table and the controls paragraph of `PIPOS_ABI.md` name the exception.
 - `tools/release/manifest.py` refuses a version above `65535.255.255`, the largest an image header holds.
 - `tools/release/manifest.py` refuses a manifest in which an object gives a key twice. It kept the last value before.
 - `tools/release/manifest.py` and `tools/release/assemble.py` take only the ASCII digits `0` to `9` in a suite name and a version. They took every Unicode decimal digit before.
