@@ -347,7 +347,8 @@ A terminal shows a list of tapes, and each tape opens to a list of texts. Its ow
 
 | Thing | Rule |
 |---|---|
-| A tape folder | A folder right inside `/UOS/HOLO`. Its name is 1 to 8 characters from the set of an item's name in [The label of a tape](#the-label-of-a-tape), with no dot and no type. Names compare without case. |
+| A tape folder | A folder right inside `/UOS/HOLO`. Its name is 1 to 8 characters from `A-Z`, `0-9`, `_` and `-`, with no dot and no type. That is the set that both the item names of a label and the file names of a card allow. Names compare without case. |
+| A folder of another name | No tape folder. A terminal does not list it, and a tool does not judge its files. |
 | An item of a stored tape | A `NAME.HTP` file right inside a tape folder |
 | The label of a stored tape | `TAPE.HTP` right inside a tape folder, kind 5, with the payload rules of [The label of a tape](#the-label-of-a-tape). The terminal takes the title, the icon and the order of `[items]` from it. It ignores `start`: nothing starts by itself on a terminal. |
 | A `TAPE.HTP` right inside `/UOS/HOLO` | Ignored |
@@ -356,7 +357,8 @@ A terminal shows a list of tapes, and each tape opens to a list of texts. Its ow
 | A loose item | A kind 4 file right inside `/UOS/HOLO`. A terminal lists it as a tape of one item. |
 | A folder inside a tape folder | A terminal does not read it, and a tool does not judge it |
 | Kinds | A terminal reads kind 4. It hides kinds 2 and 5, as every device does. It lists an item of another kind in a tape folder, and cannot open it. |
-| Limits | A terminal lists at most 32 tapes, loose items counted, and at most 32 items of one tape |
+| The order of the tapes | The order of the byte values of their names in upper case. The name of a tape folder counts as it is, and the name of a loose item without `.HTP`. A tape folder and a loose item of one name come in that order. |
+| Limits | A terminal lists at most 32 tapes, loose items counted: the first 32 of the order of the tapes. It lists at most 32 items of one tape: the first 32 of the order of that tape. A hidden item does not count. |
 
 The content of a tape folder, copied to the root of a card, is a tape that a Pip-Boy lists. `/PIPBOY/HOLO` stays flat: a Pip-Boy reads no folder inside it.
 

@@ -1233,7 +1233,7 @@ So MFBootAgent builds three kinds of image: the boot agent, the maintenance imag
 
 An image is validated by steps 1 to 6 of [Validation](./IMAGE_FORMAT.md#validation), with the size of its FAT directory entry. A program is validated in its slot, and a data item with no slot. A `.HTP` file of a kind from 6 to 255 takes steps 1 to 3 alone, as a listing does by [Unknown kinds](./IMAGE_FORMAT.md#unknown-kinds), and passes. A kind that its folder does not allow fails at step 4: kind 5 in `/PIPBOY/HOLO`, and any known kind but 4 right inside `/UOS/HOLO`. So a `TAPE.HTP` of kind 5 right inside `/UOS/HOLO` fails at step 4, though a terminal ignores it. In a tape folder, a folder right inside `/UOS/HOLO` by [Stored tapes of a terminal](./IMAGE_FORMAT.md#stored-tapes-of-a-terminal), kind 4 holds, and kind 5 holds only in the file `TAPE.HTP`. Any other known kind fails at step 4 there, and so does a kind 5 file of another name.
 
-On a terminal card the command reads `/UOS/HOLO/*.HTP` and `/UOS/HOLO/*/*.HTP`, one folder level and no deeper. It does not read a folder inside a tape folder. It does not judge the payload of a label: a label that names a file the folder lacks still holds, since a device skips such a name.
+On a terminal card the command reads `/UOS/HOLO/*.HTP` and `/UOS/HOLO/*/*.HTP`, one folder level and no deeper. It does not read a folder inside a tape folder, nor a folder whose name breaks the rule of a tape folder. It does not judge the payload of a label: a label that names a file the folder lacks still holds, since a device skips such a name.
 
 State: RobCo-Studio does not read tape folders yet.
 
