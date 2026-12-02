@@ -627,7 +627,7 @@ A ROM and a holotape run in USR mode and print through the `log` syscall. They p
 
 The text of a marker does not prove who printed it. On Pip-OS every ROM and every holotape prints through `log` on the same PL011 as the kernel, and `log` passes a line feed and `@`. So a holotape can print a line in the form of any marker, with any stage name. A reader that draws a conclusion a holotape must not be able to fake needs more than the text. [Who may print a line](./SDK_PACKAGE.md#who-may-print-a-line) lists what a tool may conclude from each line, and [The key of a run](./SDK_PACKAGE.md#the-key-of-a-run) is how the runner ROM marks its own.
 
-The keys of the rows from `init` to `fault_hook` are a draft. So are the rows that `uos` alone prints, as [Third-stage markers](#third-stage-markers) says.
+The keys of the rows from `init` to `fault_hook` are a draft. So are the rows that `uos` alone prints, as [Third-stage markers](#third-stage-markers) says. [Console input a tool may rely on](#console-input-a-tool-may-rely-on) fixes a few of them: `source` of `shell_request`, `key` of `key_window_end`, `name` and `rc` of `shell_cmd`, and `user` and `result=bad` of `login`.
 
 `key_window` is always followed by `key_window_end`, also with `delay_ms = 0`. `shell_request` comes between them when a key came. `post` comes once per probe, in probe order, on every path, and `post_done` follows the last one.
 
@@ -711,7 +711,7 @@ So a key held across a handoff types nothing into the next stage.
 
 ## First-stage emergency shell
 
-RETROS-BIOS has an emergency shell on the PL011 and on the screen console. This section fixes when it opens, its markers and the maintenance port. The command set, such as `HELP`, `INFO`, `POST`, `DIR`, `BOOT`, `CONTINUE`, `DIAG` and `REBOOT`, is the BIOS's own business: see the RETROS-BIOS user manual. This section is a draft.
+RETROS-BIOS has an emergency shell on the PL011 and on the screen console. This section fixes when it opens, its markers and the maintenance port. The command set, such as `HELP`, `INFO`, `POST`, `DIR`, `BOOT`, `CONTINUE`, `DIAG` and `REBOOT`, is the BIOS's own business: see the RETROS-BIOS user manual. The one exception is `CONTINUE` after a key in the key window, which [Console input a tool may rely on](#console-input-a-tool-may-rely-on) fixes. This section is a draft.
 
 ### When it opens
 
@@ -1023,4 +1023,61 @@ Version 1 does not edit a config file, format the card, repair a file system, ch
 
 ## Third-stage markers
 
-UOS prints its markers as `stage=uos`. Its events in this document are the rows of [Events](#events) with `uos` in `Printed by`. It prints them today: its code prints 66 event names, and 42 of them are outside the table, by the first sentence after the heading of [Events](#events). The keys of the rows that `uos` alone prints, and of its `config`, are a draft until a release freezes them. Its `handoff` adds `prev flags` to the key of its row. Its `boot`, `mount`, `panic` and `halt` differ from the other stages, as their rows say.
+UOS prints its markers as `stage=uos`. Its events in this document are the rows of [Events](#events) with `uos` in `Printed by`. It prints them today: its code prints 66 event names, and 42 of them are outside the table, by the first sentence after the heading of [Events](#events). The keys of the rows that `uos` alone prints, and of its `config`, are a draft until a release freezes them. The one exception is `user` and `result=bad` of `login`, which [Console input a tool may rely on](#console-input-a-tool-may-rely-on) fixes. Its `handoff` adds `prev flags` to the key of its row. Its `boot`, `mount`, `panic` and `halt` differ from the other stages, as their rows say.
+
+## Console input a tool may rely on
+
+A tool that boots a card in QEMU writes to the PL011 and reads the answer. This section fixes three such exchanges, and it is the whole input contract of the serial line. Every other key, command and line on the input side stays the stage's own matter, and may change with no change to this document.
+
+The tool reads the lines of an image as [Serial markers](#serial-markers) says. Each image reads the PL011 through the input parser of RobCo-Core. A line end is CR, LF, or CR then LF, and each of them ends one line.
+
+State: RETROS-BIOS, UOS, and Pip-OS with Deitrix do these three exchanges today. The rows below were read from their default branches.
+
+### The key window of RETROS-BIOS
+
+| Step | What |
+|---|---|
+| The tool waits for | `@RC stage=bios ev=key_window` with `ms` above 0 |
+| It sends | One printable ASCII byte, `0x20` to `0x7E`, at once |
+| It reads | `shell_request source=console`, then `key_window_end key=1`, then `shell reason=key` |
+| It sends | `CONTINUE`, then a line end. The shell takes the name in any case. |
+| It reads | `shell_cmd name=continue rc=0`, then the boot as if no key had come: `load`, `bootinfo` and `jump`, or the `error` and `fallback` lines of a failed load |
+
+- The byte must arrive while the window is open. The window lasts `ms` milliseconds, the `delay_ms` of the [`[bios]` section](#the-bios-section). That is 1000 on the card that RETROS-BIOS ships, and it can be as short as 1. So a tool sends the byte as soon as it reads `key_window`.
+- With `ms=0` no key counts. `key_window_end key=0` follows at once.
+- A byte that comes too late opens no shell. The stage prints `key_window_end key=0`, no `shell_request` and no `shell`, and goes on with the boot. That line tells a late byte from a fault.
+- The tool sends `CONTINUE` after it reads `shell`. The shell prints its prompt before it reads a line.
+- The fixed keys are `source` of `shell_request`, `key` of `key_window_end`, `reason` of `shell`, and `name` and `rc` of `shell_cmd`.
+- Free: other keys on these markers, such as `available` of `shell`. The text lines of the shell, its prompt and its echo. Other lines between the markers. The time between them.
+
+### A refused login of UOS
+
+| Step | What |
+|---|---|
+| The tool waits for | `@RC stage=uos ev=login state=user rc=0` |
+| It sends | A user name that is no user of the card, then a line end |
+| It waits for | `login state=pass rc=0` |
+| It sends | Any password, then a line end |
+| It reads | One `login` line with `user=<NAME>` and `result=bad` |
+
+- The name is 1 to 16 characters, each an upper-case letter `A` to `Z` or a digit. `user=` then gives the name as sent. UOS writes a typed name in upper case and every other character as `?`, and the login screen takes no 17th character.
+- The password is 1 to 32 printable ASCII bytes, `0x20` to `0x7E`.
+- An unknown user and a wrong password give the same `login` line.
+- The tool sends one attempt. The `[login]` section of `UOS.CFG` sets `retries`, 3 on the card that UOS ships, and a failure count starts at 0 at each boot. So one attempt locks nothing unless `retries` is 1. With `retries = 1` the same `login` line comes, then `lockout state=start`.
+- The login screen opens only after `ready screen=login`. With `screen=first`, no login line follows and this exchange does not apply.
+- The fixed keys of the `login` line are `user` and `result`, and the value `bad`. Every other key of that line stays a draft, as [Third-stage markers](#third-stage-markers) says.
+- Free: `login state=check` before the line and `login state=user` after it. The text lines `USERNAME:` and `PASSWORD:`, the masked echo and the message. The time the check takes.
+
+### The mode selector of Pip-OS with Deitrix
+
+| Step | What |
+|---|---|
+| The tool waits for | `deitrix: start tab=<NAME>`, then `deitrix: ready` |
+| It sends | The character `2`, with no line end |
+| It reads | One line `deitrix: tab=INV` |
+
+- Pip-OS takes the characters `1` to `5` on the PL011 as the positions 0 to 4 of the [mode selector](./PIPOS_ABI.md#mode-selector). `2` is position 1, `PIP_MODE_INV`. Deitrix shows the tab of that position and prints the line once the frame is on screen.
+- The line comes only when the tab changes. When the start line already names `INV`, `2` gives no line. Deitrix starts on the tab the selector gives, or, with no position, on the tab it saved last on the card. So a tool reads the start line first.
+- In standby Deitrix takes no position. A tool sends no other input before `2`.
+- Fixed: the prefix `deitrix: start tab=` and the name after it, and the prefix `deitrix: tab=` and the name `INV` for this position.
+- Free: the rest of the start line. Other `deitrix:` lines and `@RC` lines of `pipos` between them. The time to the line.
