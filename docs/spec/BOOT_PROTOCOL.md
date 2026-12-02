@@ -1044,7 +1044,7 @@ State: RETROS-BIOS, UOS, and Pip-OS with Deitrix do these three exchanges today.
 | It reads | `shell_cmd name=continue rc=0`, then the boot as if no key had come: `load`, `bootinfo` and `jump`, or the `error` and `fallback` lines of a failed load |
 
 - The byte must arrive while the window is open. The window lasts `ms` milliseconds, the `delay_ms` of the [`[bios]` section](#the-bios-section). That is 1000 on the card that RETROS-BIOS ships, and it can be as short as 1. So a tool sends the byte as soon as it reads `key_window`.
-- With `ms=0` no key counts. `key_window_end key=0` follows at once.
+- With `ms=0` no key on the console counts. `key_window_end key=0` follows at once, unless the maintenance port asked for the shell first: that request prints `shell_request source=maint` and `key_window_end key=1`, as [When it opens](#when-it-opens) says. This section speaks of a run with no such request.
 - A byte that comes too late opens no shell. The stage prints `key_window_end key=0`, no `shell_request` and no `shell`, and goes on with the boot. That line tells a late byte from a fault.
 - The tool sends `CONTINUE` after it reads `shell`. The shell prints its prompt before it reads a line.
 - The fixed keys are `source` of `shell_request`, `key` of `key_window_end`, `reason` of `shell`, and `name` and `rc` of `shell_cmd`.
