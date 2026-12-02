@@ -1815,3 +1815,43 @@ def test_the_index_says_where_the_states_were_read():
     pattern = re.compile(r"RobCo-Studio `[0-9a-f]{7}`.*Pip-OS `[0-9a-f]{7}`.*"
                          r"RobCo-Reel `[0-9a-f]{7}`")
     assert len([line for line in index.splitlines() if pattern.search(line)]) == 1
+
+
+def test_card_examples_count_their_verdicts():
+    """The result of a card command counts the verdict lines before it."""
+    for run in json_line_runs():
+        result = run[-1][1]
+        if result.get("command") not in ("card check", "card boot"):
+            continue
+        states = [o["state"] for _, o in run if o["kind"] == "verdict"]
+        assert (result["held"], result["failed"], result["not_run"]) == (
+            states.count("held"), states.count("failed"), states.count("not run")), run[-1][0]
+
+
+def holo_order(path):
+    """The place of a path of /UOS/HOLO in the lines of robco card check."""
+    parts = path[len("/UOS/HOLO/"):].split("/")
+    if len(parts) == 1:
+        return (0, b"", parts[0].encode())
+    return (1, parts[0].encode(), parts[1].encode())
+
+
+def test_terminal_card_example_holds_a_tape_folder_in_order():
+    """The terminal example lists the files of /UOS/HOLO, loose ones first, then each folder."""
+    runs = [run for run in json_line_runs()
+            if run[-1][1].get("command") == "card check" and run[-1][1]["chain"] == "terminal"]
+    assert runs
+    for run in runs:
+        for check in ("image", "item"):
+            paths = [o["subject"] for _, o in run if o["kind"] == "verdict"
+                     and o["check"] == check and o["subject"].startswith("/UOS/HOLO/")]
+            assert paths == sorted(paths, key=holo_order), check
+            assert any(p.count("/") == 3 for p in paths), check
+            assert any(p.count("/") == 4 and p.endswith("/TAPE.HTP") for p in paths), check
+        details = {o["subject"]: o["detail"] for _, o in run
+                   if o["kind"] == "verdict" and o["check"] == "item"}
+        for path, detail in details.items():
+            kind = "label" if path.count("/") == 4 and path.endswith("/TAPE.HTP") else "text"
+            assert detail.startswith(f"kind {kind}, "), path
+    rule = section(CLI, "Checks of a card", "###")
+    assert "files right inside `/UOS/HOLO` first, then each tape folder" in rule
