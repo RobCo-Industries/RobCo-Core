@@ -1314,7 +1314,7 @@ The tape, `src/main.c`:
 1. Its first line is `/* SPDX-License-Identifier: MIT */`. It includes `<pipos/pip.h>` and no other header, and it calls only what ABI 1.0 has. `pip.h` is `include/pipos/pip.h` of the package, as [Layout of pipos](#layout-of-pipos) says. It is the header that Pip-OS's `sdk/examples/tape/main.c` and RobCo-Reel's `samples/hello/main.c` include.
 2. It draws one screen and calls `present` once. The screen depends only on the code and on the default colours of `gfx_info`. It shows no clock, no random value, no project name and no animation.
 3. After `present` returns, it logs the line `tape: ready` once, with one `pip_printf("tape: ready\n")`.
-4. It then waits for events. On a `PIP_EV_BUTTON` event for the button `PIP_BTN_PUSH` with the value `PIP_EV_CLICK`, a click of the list knob's push, it returns 0 from `pip_main()`. It ignores every other event and draws nothing more.
+4. It then waits for events. On a `PIP_EV_BUTTON` event for the button `PIP_BTN_PUSH` with the value `PIP_EV_CLICK` or `PIP_EV_LONG`, a click or a long push of the list knob, it returns 0 from `pip_main()`. It ignores every other event and draws nothing more. Every push gives exactly one of the two, so a push ends the tape however long it lasts, also when a slow host holds a scripted push past the long push time.
 
 Rule 2 makes one golden image right for every project name and every board. Rule 3 gives `robco run --headless --expect "tape: ready"` its line, after the frame is on the screen. Rule 4 lets the scenario send a key and read an exit status.
 
@@ -1326,7 +1326,7 @@ State: RobCo-Reel has all four.
 
 1. `templates/holotape-c/` with the five files above.
 2. A build of the template through `pipos-app.mk`, for its own tests: a Makefile outside the template folder with `NAME`, `TITLE`, `VERSION := 0.1.0`, `SUBTYPE := utility`, `ICON`, `ABI := 1.0` and `SRCS := src/main.c`, run in the template folder.
-3. A target test on every board that boots that tape with the `PIPOS.CFG` of [The simulator card](./STUDIO_CLI.md#the-simulator-card), waits for `tape: ready`, compares the screen with `tests/golden/start/ready.png` pixel for pixel, sends a click of the push with `dial_push` and reads the tape's exit status 0. The ROM that launches the tape is the runner ROM once the Pip-OS pin holds it, and the repository's test launcher until then.
+3. A target test on every board that boots that tape with the `PIPOS.CFG` of [The simulator card](./STUDIO_CLI.md#the-simulator-card), waits for `tape: ready`, compares the screen with `tests/golden/start/ready.png` pixel for pixel, sends a push with `dial_push` and reads the tape's exit status 0. The ROM that launches the tape is the runner ROM once the Pip-OS pin holds it, and the repository's test launcher until then.
 4. `make templates-package`, which writes `templates-<version>.zip` with `sdk.json`, `templates.json`, `holotape-c/` and `LICENSES/`.
 
 ## The index
