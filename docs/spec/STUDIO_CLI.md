@@ -1224,24 +1224,29 @@ Each row is a file that the check `image` validates. The magic, the subtype and 
 | `terminal` | `/ROBCO/DIAG.SYS` | `BOOT` 3 | When present | MFBootAgent |
 | `terminal` | `/ROBCO/UOS.SYS` | `BOOT` 0 | Yes | UOS |
 | `terminal` | `/UOS/HOLO/*.HTP` | `ROBCO78` 4 | Each one present | None |
+| `terminal` | `/UOS/HOLO/*/*.HTP` | `ROBCO78` 4, or 5 for `TAPE.HTP` | Each one present | None |
 | `pipboy` | `/PIPOS.IMG` | `BOOT` 6 | Yes | Pip-OS |
 | `pipboy` | `/PIPBOY/ROM1.ROM` | `ROM1` 0 | Yes | Deitrix |
 | `pipboy` | `/PIPBOY/HOLO/*.HTP` | `ROBCO78` 0 to 4 | Each one present | None |
 
 So MFBootAgent builds three kinds of image: the boot agent, the maintenance image and the diagnostics image. Each seals a version triple of its own, and each must equal the manifest's version of MFBootAgent. A holotape item is content that a card carries. No repository of the manifest builds it, so the check `version` skips it.
 
-An image is validated by steps 1 to 6 of [Validation](./IMAGE_FORMAT.md#validation), with the size of its FAT directory entry. A program is validated in its slot, and a data item with no slot. A `.HTP` file of a kind from 6 to 255 takes steps 1 to 3 alone, as a listing does by [Unknown kinds](./IMAGE_FORMAT.md#unknown-kinds), and passes. A kind that its folder does not allow fails at step 4: kind 5 in `/PIPBOY/HOLO`, and any known kind but 4 in `/UOS/HOLO`.
+An image is validated by steps 1 to 6 of [Validation](./IMAGE_FORMAT.md#validation), with the size of its FAT directory entry. A program is validated in its slot, and a data item with no slot. A `.HTP` file of a kind from 6 to 255 takes steps 1 to 3 alone, as a listing does by [Unknown kinds](./IMAGE_FORMAT.md#unknown-kinds), and passes. A kind that its folder does not allow fails at step 4: kind 5 in `/PIPBOY/HOLO`, and any known kind but 4 right inside `/UOS/HOLO`. So a `TAPE.HTP` of kind 5 right inside `/UOS/HOLO` fails at step 4, though a terminal ignores it. In a tape folder, a folder right inside `/UOS/HOLO` by [Stored tapes of a terminal](./IMAGE_FORMAT.md#stored-tapes-of-a-terminal), kind 4 holds, and kind 5 holds only in the file `TAPE.HTP`. Any other known kind fails at step 4 there, and so does a kind 5 file of another name.
+
+On a terminal card the command reads `/UOS/HOLO/*.HTP` and `/UOS/HOLO/*/*.HTP`, one folder level and no deeper. It does not read a folder inside a tape folder. It does not judge the payload of a label: a label that names a file the folder lacks still holds, since a device skips such a name.
+
+State: RobCo-Studio does not read tape folders yet.
 
 ### Checks of a card
 
-The check names are fixed words of this spec. The table is closed. The command writes one `verdict` line per check and subject, in the order of the table. Inside a check with one line per file, the files come in the order of [The card files](#the-card-files), and the `.HTP` files of one folder sorted by the byte value of the name.
+The check names are fixed words of this spec. The table is closed. The command writes one `verdict` line per check and subject, in the order of the table. Inside a check with one line per file, the files come in the order of [The card files](#the-card-files), and the `.HTP` files of one folder sorted by the byte value of the name. On a terminal card the files right inside `/UOS/HOLO` first, then each tape folder in order of the byte value of its name, the files of one folder sorted as above.
 
 | Check | Subject | Holds when | Not run when | Contract |
 |---|---|---|---|---|
 | `layout` | Empty | The image has the layout of [The layout of a released card](#the-layout-of-a-released-card). The sector count of the partition entry is at least the total sector count that the FAT32 volume states in its boot sector, the 32-bit field at offset `0x20`. A volume that states 0 there fails. | Never | [Files on the SD card](./IMAGE_FORMAT.md#files-on-the-sd-card) |
 | `chain` | Empty | The card holds exactly one chain, by [Which chain a card holds](#which-chain-a-card-holds) | `layout` failed | [Files on the SD card](./IMAGE_FORMAT.md#files-on-the-sd-card) |
 | `image` | The path on the card | One line per file of the card's chain in [The card files](#the-card-files), or one line with an empty subject when the chain is not known. A required file is there. The file passes its validation steps, with the magic, the subtype and the slot of its row. The detail of a failure names the step by its `@RC` name, such as `crc`. | `chain` did not hold | [Validation](./IMAGE_FORMAT.md#validation) |
-| `item` | The path on the card | One line per `.HTP` file of the card's chain, or one line with an empty subject when the chain is not known. It names the kind: a known kind by its name, such as `audio`, an unknown kind by its number. It gives the title of the META block and whether the item has an icon, which is when one of the 128 icon bytes is not 0. It holds when the `image` line of the same path held. It fails when the title of the META block breaks the rules of the block: a byte that is not ASCII before the first NUL, or a byte other than NUL after it. A title of 64 bytes with no NUL holds, and an empty title holds. | The `image` line of the same path failed, or `chain` did not hold | [Item kinds](./IMAGE_FORMAT.md#item-kinds), [Unknown kinds](./IMAGE_FORMAT.md#unknown-kinds), [META block](./IMAGE_FORMAT.md#meta-block) |
+| `item` | The path on the card | One line per `.HTP` file of the card's chain, a file of a tape folder included, or one line with an empty subject when the chain is not known. It names the kind: a known kind by its name, such as `audio`, an unknown kind by its number. It gives the title of the META block and whether the item has an icon, which is when one of the 128 icon bytes is not 0. It holds when the `image` line of the same path held. It fails when the title of the META block breaks the rules of the block: a byte that is not ASCII before the first NUL, or a byte other than NUL after it. A title of 64 bytes with no NUL holds, and an empty title holds. | The `image` line of the same path failed, or `chain` did not hold | [Item kinds](./IMAGE_FORMAT.md#item-kinds), [Unknown kinds](./IMAGE_FORMAT.md#unknown-kinds), [META block](./IMAGE_FORMAT.md#meta-block) |
 | `firmware` | Empty | No file on the card, in any folder, has the long or the short name `bootcode.bin`, `start.elf` or `fixup.dat`, in any case. These are the names of the `FILES` line of `tools/fetch_firmware.sh`. | `layout` failed | [Nightly](./TESTING.md#nightly) |
 | `manifest` | The path of `FILE` | With `--manifest`. The file is JSON, no object gives a key twice, and it keeps every rule of the shape. The detail counts the broken rules. | Never | [The manifest](../../releases/README.md#the-manifest) |
 | `version` | The path on the card | With `--manifest`. One line per file of the chain whose row names a repository, or one line with an empty subject when the chain is not known. `image_version` equals `(major << 16) \| (minor << 8) \| patch` of the manifest's version of that repository. | `manifest` failed, `chain` did not hold, or the `image` line of the same path did not hold | [Header](./IMAGE_FORMAT.md#header), [The manifest](../../releases/README.md#the-manifest) |
@@ -1665,7 +1670,7 @@ timeout_ms = 5000
 
 Its golden images are `tests/golden/moves/title.png` and `tests/golden/moves/moved.png`, one each for every board.
 
-`robco card check cards/robco-terminal.img --manifest releases/suite-2026.12.json --sums cards/SHA256SUMS --json`, on a terminal card whose UOS image seals 0.1.1 where the manifest says 0.1.0:
+`robco card check cards/robco-terminal.img --manifest releases/suite-2026.12.json --sums cards/SHA256SUMS --json`, on a terminal card whose UOS image seals 0.1.1 where the manifest says 0.1.0. The card holds one loose item and the tape folder `/UOS/HOLO/LOGS` with a label and two items:
 
 ```json
 {"v":1,"kind":"verdict","check":"layout","subject":"","state":"held","detail":""}
@@ -1674,7 +1679,13 @@ Its golden images are `tests/golden/moves/title.png` and `tests/golden/moves/mov
 {"v":1,"kind":"verdict","check":"image","subject":"/ROBCO/MFBOOT.SYS","state":"held","detail":""}
 {"v":1,"kind":"verdict","check":"image","subject":"/ROBCO/UOS.SYS","state":"held","detail":""}
 {"v":1,"kind":"verdict","check":"image","subject":"/UOS/HOLO/STORY.HTP","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"image","subject":"/UOS/HOLO/LOGS/DAY1.HTP","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"image","subject":"/UOS/HOLO/LOGS/DAY2.HTP","state":"held","detail":""}
+{"v":1,"kind":"verdict","check":"image","subject":"/UOS/HOLO/LOGS/TAPE.HTP","state":"held","detail":""}
 {"v":1,"kind":"verdict","check":"item","subject":"/UOS/HOLO/STORY.HTP","state":"held","detail":"kind text, title \"Story\", no icon"}
+{"v":1,"kind":"verdict","check":"item","subject":"/UOS/HOLO/LOGS/DAY1.HTP","state":"held","detail":"kind text, title \"Day one\", no icon"}
+{"v":1,"kind":"verdict","check":"item","subject":"/UOS/HOLO/LOGS/DAY2.HTP","state":"held","detail":"kind text, title \"Day two\", no icon"}
+{"v":1,"kind":"verdict","check":"item","subject":"/UOS/HOLO/LOGS/TAPE.HTP","state":"held","detail":"kind label, title \"Overseer logs\", no icon"}
 {"v":1,"kind":"verdict","check":"firmware","subject":"","state":"held","detail":""}
 {"v":1,"kind":"verdict","check":"manifest","subject":"releases/suite-2026.12.json","state":"held","detail":""}
 {"v":1,"kind":"verdict","check":"version","subject":"/RETROS.IMG","state":"held","detail":""}
@@ -1683,7 +1694,7 @@ Its golden images are `tests/golden/moves/title.png` and `tests/golden/moves/mov
 {"v":1,"kind":"verdict","check":"commits","subject":"/ROBCO/VERSIONS.TXT","state":"held","detail":""}
 {"v":1,"kind":"verdict","check":"sums","subject":"robco-terminal.img","state":"held","detail":""}
 {"v":1,"kind":"error","code":"card: failed","detail":"1 check failed, 0 not run","exit":1}
-{"v":1,"kind":"result","command":"card check","ok":false,"exit":1,"chain":"terminal","held":13,"failed":1,"not_run":0}
+{"v":1,"kind":"result","command":"card check","ok":false,"exit":1,"chain":"terminal","held":19,"failed":1,"not_run":0}
 ```
 
 `robco card boot cards/robco-pipboy.img --boot sdk/boot.json --json`, on a Pip-Boy card that boots to the ROM:

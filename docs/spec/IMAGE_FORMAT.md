@@ -115,8 +115,8 @@ Every magic has ABI major 1. The ABI major of a `ROM1` or `ROBCO78` image is the
 | ROBCO78 | 1 | `RIMG_HOLO_UTILITY` | Utility. A program. | `0x00800000`-`0x00BFFFFF` | `/PIPBOY/HOLO/*.HTP`, or `*.HTP` in the root of a holotape slot card |
 | ROBCO78 | 2 | `RIMG_HOLO_DATA` | Program data. A data item that a program opens for itself. | none | `/PIPBOY/HOLO/*.HTP`, or `*.HTP` in the root of a holotape slot card |
 | ROBCO78 | 3 | `RIMG_HOLO_AUDIO` | Audio. A data item. | none | `/PIPBOY/HOLO/*.HTP`, or `*.HTP` in the root of a holotape slot card |
-| ROBCO78 | 4 | `RIMG_HOLO_TEXT` | Text. A data item. | none | `/PIPBOY/HOLO/*.HTP`, `*.HTP` in the root of a holotape slot card, `/UOS/HOLO/*.HTP` |
-| ROBCO78 | 5 | `RIMG_HOLO_LABEL` | The label of a tape. A data item. | none | `TAPE.HTP` in the root of a holotape slot card |
+| ROBCO78 | 4 | `RIMG_HOLO_TEXT` | Text. A data item. | none | `/PIPBOY/HOLO/*.HTP`, `*.HTP` in the root of a holotape slot card, `/UOS/HOLO/*.HTP`, `/UOS/HOLO/*/*.HTP` |
+| ROBCO78 | 5 | `RIMG_HOLO_LABEL` | The label of a tape. A data item. | none | `TAPE.HTP` in the root of a holotape slot card, `/UOS/HOLO/*/TAPE.HTP` |
 | ROBCO78 | 6 to 255 | | Reserved for later kinds. See [Unknown kinds](#unknown-kinds). | none | |
 | ROBCO78 | 256 and up | | Never valid. A listing entry holds the kind in one byte. | | |
 
@@ -131,11 +131,12 @@ A holotape is a tape: the card a person puts in the holotape slot of a Pip-Boy, 
 | Word | Meaning |
 |---|---|
 | Tape | The card in the holotape slot. [PIPOS_ABI.md](./PIPOS_ABI.md#holotapes) also calls it the slot card. |
-| Item | One `NAME.HTP` file in the `ROBCO78` format. It sits in the root of a tape, or in a folder of a device's own card: `/PIPBOY/HOLO` on a Pip-Boy, `/UOS/HOLO` on a terminal. |
+| Item | One `NAME.HTP` file in the `ROBCO78` format. It sits in the root of a tape, or in a folder of a device's own card: `/PIPBOY/HOLO` on a Pip-Boy, `/UOS/HOLO` or a tape folder inside it on a terminal. |
+| Stored tape | A folder right inside `/UOS/HOLO` on a terminal's own card. See [Stored tapes of a terminal](#stored-tapes-of-a-terminal). |
 | Program | An item that holds code: kind 0 or 1. A loader copies it into its slot and runs it. |
 | Data item | An item that holds data: kind 2, 3, 4 or 5. Nothing runs it. |
 
-One file is one item. A tape with several audio items is an album, and a tape with several text items is a journal. A tape can mix kinds. A device lists at most 32 items, the items of the tape first, then those of its own card.
+One file is one item. A tape with several audio items is an album, and a tape with several text items is a journal. A tape can mix kinds. A device lists at most 32 items, the items of the tape first, then those of its own card. A terminal counts by the limits of [Stored tapes of a terminal](#stored-tapes-of-a-terminal).
 
 Names in code and file names keep the word they have: `RIMG_HOLO_*`, `holo_launch`, `.HTP`.
 
@@ -292,7 +293,7 @@ A tape with several items can carry a label. The label says which item starts by
 | Kind | 5, `RIMG_HOLO_LABEL` |
 | File name | `TAPE.HTP`, in the root of the tape. The name is fixed, so a tape has at most one label. |
 | A kind 5 item of another name | Ignored |
-| A `TAPE.HTP` on a device's own card | Ignored. That card is no tape. |
+| A `TAPE.HTP` on a device's own card | Ignored. That card is no tape. A `TAPE.HTP` right inside a tape folder of a terminal is the label of a [stored tape](#stored-tapes-of-a-terminal). |
 | Title and icon of the tape | The META title and the META icon of the label |
 | Payload | INI text in the syntax of [`ini.h`](../guide/api/buses.md#configuration-files-inih), 1 to 2048 bytes |
 | No label | Fine. A tape with one item needs none. |
@@ -313,7 +314,7 @@ start = INTRO.HTP
 |---|---|---|
 | `version`, before any section | `1` | Another value, or no such key: a device uses the title and the icon of the label and ignores every other key |
 | `start` in `[tape]` | The file name of the item that starts by itself | No item starts by itself. A name that matches no visible item of the tape counts as missing. |
-| `1` to `31` in `[items]` | File names. A device lists the items of the tape in the order of these numbers. | Items that the section does not name follow in folder order. A name that matches no item is skipped. |
+| `1` to `31` in `[items]` | File names. A device lists the items of the tape in the order of these numbers. | Items that the section does not name follow in folder order, or on a stored tape in the order of [Stored tapes of a terminal](#stored-tapes-of-a-terminal). A name that matches no item is skipped. |
 | Any other section or key | | Ignored, so a later version can add keys |
 
 - A key of `[items]` is a decimal number from `1` to `31` with no leading zero.
@@ -339,6 +340,27 @@ The label and the items decide which item a device starts when the tape goes in:
 | Nothing the device can open | None |
 
 Whether and when a device opens the start item by itself is the device's matter.
+
+## Stored tapes of a terminal
+
+A terminal shows a list of tapes, and each tape opens to a list of texts. Its own card stores them in `/UOS/HOLO`. A folder right inside `/UOS/HOLO` is a stored tape, and it holds the files the root of a tape would hold.
+
+| Thing | Rule |
+|---|---|
+| A tape folder | A folder right inside `/UOS/HOLO`. Its name is 1 to 8 characters from the set of an item's name in [The label of a tape](#the-label-of-a-tape), with no dot and no type. Names compare without case. |
+| An item of a stored tape | A `NAME.HTP` file right inside a tape folder |
+| The label of a stored tape | `TAPE.HTP` right inside a tape folder, kind 5, with the payload rules of [The label of a tape](#the-label-of-a-tape). The terminal takes the title, the icon and the order of `[items]` from it. It ignores `start`: nothing starts by itself on a terminal. |
+| A `TAPE.HTP` right inside `/UOS/HOLO` | Ignored |
+| No label | Fine. The title of the tape is the name of its folder. |
+| The order of a stored tape | The items that the keys of `[items]` name, in the order of the keys. Then the items that the section does not name, in the order of the byte values of their names in upper case. This replaces folder order for a stored tape, so a tool can predict the order. |
+| A loose item | A kind 4 file right inside `/UOS/HOLO`. A terminal lists it as a tape of one item. |
+| A folder inside a tape folder | A terminal does not read it, and a tool does not judge it |
+| Kinds | A terminal reads kind 4. It hides kinds 2 and 5, as every device does. It lists an item of another kind in a tape folder, and cannot open it. |
+| Limits | A terminal lists at most 32 tapes, loose items counted, and at most 32 items of one tape |
+
+The content of a tape folder, copied to the root of a card, is a tape that a Pip-Boy lists. `/PIPBOY/HOLO` stays flat: a Pip-Boy reads no folder inside it.
+
+State: UOS and RobCo-Studio do not read tape folders yet.
 
 ## Unknown kinds
 
@@ -437,6 +459,8 @@ The boot partition is FAT32. Names are 8.3 and upper case. Each name is 1 to 8 c
 | Terminal | `/UOS/...` | UOS data files |
 | Terminal | `/UOS/SYSUAF.DEF` | Default user file, copied by the maintenance image's restore users tool |
 | Terminal | `/UOS/HOLO/*.HTP` | ROBCO78 4, text items for the terminal |
+| Terminal | `/UOS/HOLO/NAME/*.HTP` | ROBCO78 4, the items of a [stored tape](#stored-tapes-of-a-terminal) |
+| Terminal | `/UOS/HOLO/NAME/TAPE.HTP` | ROBCO78 5, the optional label of a stored tape |
 | Pip-Boy | `/PIPOS.IMG` | BOOT 6, loaded by firmware |
 | Pip-Boy | `/PIPBOY/PIPOS.CFG` | Pip-OS config, INI text |
 | Pip-Boy | `/PIPBOY/ROM1.ROM` | ROM1 0 |

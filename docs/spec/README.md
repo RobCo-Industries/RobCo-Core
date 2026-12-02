@@ -6,7 +6,7 @@ These files are the contracts for RobCo-Core and every repo built on it. Code fo
 |---|---|---|
 | [BOARD_SUPPORT.md](./BOARD_SUPPORT.md) | Boards, runtime detection, UART, `config.txt`, startup sequence | stable |
 | [MEMORY_MAP.md](./MEMORY_MAP.md) | Address ranges for both chains, lore vs real numbers | stable |
-| [IMAGE_FORMAT.md](./IMAGE_FORMAT.md) | The `rimg` format, validation order, SD card files, `tools/rimg.py`, sealing and packing rules with test vectors, item kinds, data items and the label of a tape | stable |
+| [IMAGE_FORMAT.md](./IMAGE_FORMAT.md) | The `rimg` format, validation order, SD card files, `tools/rimg.py`, sealing and packing rules with test vectors, item kinds, data items, the label of a tape and the stored tapes of a terminal | stable |
 | [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md) | Stage loading, firmware entry, handoff and launch, the one table of the state at entry, entry API, boot info, `@RC` markers and whose line each one is, failure handling | stable |
 | [PIPOS_ABI.md](./PIPOS_ABI.md) | Pip-OS entry state, syscalls, display, saves, sandbox, SDK | draft |
 | [TESTING.md](./TESTING.md) | Test layers, QEMU boot methods, `boot.json`, canary suite, SD images, CI, hardware checklists | stable |
@@ -87,6 +87,7 @@ A sentence that starts with "State" in these documents, and a row below that nam
 | Item kinds 2 to 5, the data item layout and the data block, `rimg_data_t` | Implemented |
 | Validation steps 3 and 4 for a data item | Implemented |
 | The label of a tape and the rule for unknown kinds | Implemented |
+| Stored tapes of a terminal, folders inside `/UOS/HOLO` | Specified. UOS and RobCo-Studio do not read tape folders yet. |
 | `tools/rimg.py data`, the kind lines of `info`, and `rimg_data()` in C | Implemented |
 | Data item test vectors in `tests/vectors/rimg/`, checked against `tools/rimg.py` and by `tests/host/test_rimg_seal.c` | Implemented |
 
@@ -179,6 +180,7 @@ Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU
 | `robco --version`, `robco sdk list`, `robco sdk install`, `robco new` and `robco build` | Specified. RobCo-Studio implements them. |
 | `robco update`, `robco run` and `robco test` | Specified |
 | `robco card check` and `robco card boot` | Specified. RobCo-Studio implements them. |
+| The tape folders of a terminal card in `robco card check` | Specified. RobCo-Studio does not read tape folders yet. |
 | `--kernel-card` of `robco run` | Specified |
 | The code `project: path`, and the cache checks in every command | Specified. RobCo-Studio checks that the cache path is absolute in every command. It has no `project: path`. |
 | What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio makes seven checks. It lacks checks 1 and 8, the reading of `robco.toml` and the icon, and the case check of `NAME`. It reads no scenario file of a template, since it has no `robco test` yet. |
