@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `STUDIO_CLI.md`, "Checks of a card": `layout` fails when the partition entry holds fewer sectors than the FAT32 boot sector states at offset `0x20`, or when that field is 0. `item` fails on a META title with a byte that is not ASCII before the first NUL, or a byte other than NUL after it.
 - `SDK_PACKAGE.md`, "Examples": the first `pipos` package has ABI 1.0 and version 1.0.0. The examples keep showing 1.3 and 1.4 packages, and a sentence says no package of those minors exists yet. `STUDIO_PROJECT.md`: Culvert in Deitrix targets ABI 1.0, in its Makefile and its `robco.toml`.
 - `SDK_PACKAGE.md`, "The holotape-c template": the template targets ABI 1.0. Its `robco.toml` says `abi = "1.0"`, and the build rule of RobCo-Reel says `ABI := 1.0`. Rule 4 of the tape says it returns 0 on a click of the list knob's push, a `PIP_EV_BUTTON` event for `PIP_BTN_PUSH` with the value `PIP_EV_CLICK`. `tools/sdk_check.py` holds the new bytes, and a test ties them to the spec.
 - The manifest example in `releases/README.md` shows 0.1.0 for Pip-OS.
