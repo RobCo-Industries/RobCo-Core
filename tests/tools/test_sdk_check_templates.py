@@ -1137,3 +1137,16 @@ def test_source_patterns_cost_one_find_per_piece():
     took = time.monotonic() - start
     assert took < 2, f"took {took:.1f} s"
     assert len(lines) == 256 and "matches no path" in lines[0], lines[:2]
+
+
+def test_the_checker_holds_the_template_bytes_of_the_spec():
+    """SDK_PACKAGE.md "The holotape-c template" gives robco.toml and
+    tests/start.toml byte for byte, for ABI 1.0."""
+    import re
+    with open(os.path.join(ROOT, "docs", "spec", "SDK_PACKAGE.md"), encoding="utf-8") as f:
+        text = f.read()
+    part = text.split("### The holotape-c template", 1)[1].split("\n### ", 1)[0]
+    toml = [b.encode() for b in re.findall(r"```toml\n(.*?)```", part, re.S)]
+    assert toml == [pkg.HOLOTAPE_C_BYTES["robco.toml"], pkg.HOLOTAPE_C_BYTES["tests/start.toml"]]
+    assert b'\nabi = "1.0"\n' in pkg.HOLOTAPE_C_BYTES["robco.toml"]
+    assert "ABI := 1.0" in text and "ABI := 1.4" not in text
