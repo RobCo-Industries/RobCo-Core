@@ -1312,19 +1312,20 @@ The check names are fixed words of this spec. The table is closed, and it adds t
 | `end` | `uos` or `deitrix`. Empty when the chain is not known. | The last line of the chain came. On a `terminal` card a `ready` of `uos` with any `screen` but `login` fails `end` at that line. A released card holds its users, so it reaches the login. | The boot did not start, or it ended before that line | [Events](./BOOT_PROTOCOL.md#events) |
 | `marker` | Empty | Every marker of the boot whose event is a row of the Events table comes from a stage that the row names in `Printed by`. A marker of an event outside the table is ignored. The detail of a failure gives the first such line. | The boot did not start | [Events](./BOOT_PROTOCOL.md#events) |
 | `clean` | Empty | No stage prints `error`, `panic`, `exception`, `shell`, `halt` or `rom_kill`. With `--input` the `shell` and `shell_cmd` markers of the BIOS exchange are allowed, and no other. | The boot did not start | [Nightly](./TESTING.md#nightly) |
-| `input` | `bios`, `uos` or `pipos` | With `--input`. One line per exchange of the card's chain: the BIOS exchange and the UOS exchange on a `terminal` card, the Pip-OS exchange on a `pipboy` card. One line with an empty subject when the chain is not known. The exchange holds as [Console input a tool may rely on](./BOOT_PROTOCOL.md#console-input-a-tool-may-rely-on) says. | The boot did not start, it ended before the exchange began, or the card cannot give the exchange's line, by [Exchanges a card cannot give](#exchanges-a-card-cannot-give) | That section |
+| `input` | `bios`, `uos` or `pipos` | With `--input`. One line per exchange of the card's chain: the BIOS exchange and the UOS exchange on a `terminal` card, the Pip-OS exchange on a `pipboy` card. One line with an empty subject when the chain is not known. The exchange holds as [Console input a tool may rely on](./BOOT_PROTOCOL.md#console-input-a-tool-may-rely-on) says. | The boot did not start, it ended before the exchange began, or the exchange did not run, by [Exchanges that do not run](#exchanges-that-do-not-run) | That section |
 
 The command writes the `verdict` lines of the boot after the boot ended, in the order of the table.
 
 When `end` fails at a `ready` of `uos`, the boot ends before the UOS exchange began. So the `uos` line of `input` is `not run`, as for any check that an earlier failure blocks.
 
-### Exchanges a card cannot give
+### Exchanges that do not run
 
-On some healthy cards an exchange cannot give the line it awaits, by the words of [Console input a tool may rely on](./BOOT_PROTOCOL.md#console-input-a-tool-may-rely-on). The tool then does not send the exchange and does not wait for it. Its `input` line is `not run`, and the detail says why. Such a line fails nothing.
+On some healthy cards an exchange cannot give the line it awaits, by the words of [Console input a tool may rely on](./BOOT_PROTOCOL.md#console-input-a-tool-may-rely-on). On a slow host the key of the BIOS exchange can also come too late. In each case below the `input` line is `not run`, and the detail says why. Such a line fails nothing. The tool sends nothing more for that exchange and waits for nothing more from it. The boot goes on to the next stage and the next exchange.
 
-| Exchange | The card cannot give it when | Detail |
+| Exchange | It does not run when | Detail |
 |---|---|---|
-| `bios` | `key_window` comes with `ms=0`. No key counts. | `key window closed` |
+| `bios` | `key_window` comes with `ms=0`. No key counts. The tool sends no byte. | `key window closed` |
+| `bios` | The tool sent its byte, then reads `key_window_end key=0`. The byte came after the window closed. The tool sends no `CONTINUE`. | `key came late` |
 | `pipos` | The start line `deitrix: start tab=<NAME>` already names `INV`. Then `2` changes nothing and no `deitrix: tab=` line comes. | `starts on INV` |
 
 The section fixes `1` to `5` as the positions 0 to 4 of the mode selector, but it fixes the tab name of one position alone, `INV`. So the tool cannot send another digit and await a known line, and the Pip-OS exchange is `not run` on a card that starts on `INV`.
@@ -1335,7 +1336,7 @@ None of the six events of `clean` comes in a clean boot by design. The Events ta
 
 ### What ends a boot
 
-The boot ends at the first of these events: the last line of the chain came, and with `--input` the last exchange ended, or the last line of the chain came when the last exchange is `not run` by [Exchanges a card cannot give](#exchanges-a-card-cannot-give); a `ready` of the last stage came that fails `end`, at that line; a `marker` or a `clean` check failed, at that line; the time limit passed; QEMU did not start, died or did not answer. The tool then stops QEMU, judges every check, and removes the run's folder, as [Starting QEMU](#starting-qemu) says.
+The boot ends at the first of these events: the last line of the chain came, and with `--input` the last exchange ended, or the last line of the chain came when the last exchange is `not run` by [Exchanges that do not run](#exchanges-that-do-not-run); a `ready` of the last stage came that fails `end`, at that line; a `marker` or a `clean` check failed, at that line; the time limit passed; QEMU did not start, died or did not answer. The tool then stops QEMU, judges every check, and removes the run's folder, as [Starting QEMU](#starting-qemu) says.
 
 The exit code and the error then come from the first row of this table that applies:
 
@@ -1344,9 +1345,9 @@ The exit code and the error then come from the first row of this table that appl
 | At least one check failed | 1 | `boot: failed` |
 | QEMU did not start, died or did not answer | 7 | A `sim:` code |
 | The time limit passed | 6 | `run: timeout` |
-| Every check held, or held but for `input` lines that the card cannot give | 0 | None |
+| Every check held, or held but for `input` lines by [Exchanges that do not run](#exchanges-that-do-not-run) | 0 | None |
 
-So a failed check wins over the time limit and over a QEMU failure: a stage that panics and stops QEMU is a failed boot, not a fault of QEMU. When the boot reached the last line of the chain, no check is `not run`, except an `input` line by [Exchanges a card cannot give](#exchanges-a-card-cannot-give). A boot whose only `not run` lines are of that kind and that has no failed check ends with 0, by the last row.
+So a failed check wins over the time limit and over a QEMU failure: a stage that panics and stops QEMU is a failed boot, not a fault of QEMU. When the boot reached the last line of the chain, no check is `not run`, except an `input` line by [Exchanges that do not run](#exchanges-that-do-not-run). A boot whose only `not run` lines are of that kind and that has no failed check ends with 0, by the last row.
 
 A boot that ends in a kernel fault is a failed `clean` check, with exit code 1 and not 8: the fault is what the command looks for. The command never ends with 8.
 
@@ -1362,6 +1363,8 @@ The `result` line adds:
 | `failed` | integer | Always | How many say `failed` |
 | `not_run` | integer | Always | How many say `not run` |
 | `ms` | integer | Always | Milliseconds from `cont` to the end of the boot. 0 when the boot did not start. |
+
+A boot whose `input` lines did not run can still end with 0. The `result` line gives their count in `not_run`, so a caller that needs every exchange to have run reads that count.
 
 ## Examples
 
