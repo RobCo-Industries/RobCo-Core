@@ -15,6 +15,7 @@ State today: RobCo-Studio has `robco --version`, `robco sdk list`, `robco sdk in
 | `robco build [--index LOCATION]` | Builds `build/NAME.HTP` | Yes |
 | `robco run --headless [--expect TEXT] [--timeout SECONDS] [--board BOARD] [--index LOCATION]` | Builds, then boots the tape in QEMU and prints its serial lines | Yes |
 | `robco test [SCENARIO...] [--update-golden] [--board BOARD[,BOARD...]] [--index LOCATION]` | Builds, then runs the project's scenarios in QEMU, on one board or on several | Yes |
+| `robco card check CARD [--manifest FILE] [--sums FILE]` | Judges the image file of a released card, and starts no machine | No |
 
 Every command also takes `--json`. [robco --version](#robco---version) prints the version of the tool. It is not in the table: it takes `--json` too, and it checks no cache and writes no `result` line, as its section says.
 
@@ -1140,6 +1141,90 @@ The `result` line adds:
 | `passed` | integer | Always | How many passed |
 | `failed` | integer | Always | How many did not |
 | `updated` | integer | Always | How many golden images were written |
+
+## robco card check
+
+`robco card check CARD [--manifest FILE] [--sums FILE] [--json]` reads the image file of a released card and judges it. It starts no machine, needs no project and reads no cache. It opens `CARD` for reading only, and it never writes to it or changes it.
+
+| Argument or option | Meaning |
+|---|---|
+| `CARD` | The path of the card image file |
+| `--manifest` | A suite manifest, by [The manifest](../../releases/README.md#the-manifest). It adds the checks `manifest`, `version` and `commits`. |
+| `--sums` | The `SHA256SUMS` file that a nightly run writes beside its cards, by [Nightly](./TESTING.md#nightly). It adds the check `sums`. |
+
+The command reads `CARD` and the file of each option before its first check. A file that the host does not let the tool open or read ends the command with `io: read`, and the detail names the path. No check runs then. Every other fault of these files is a failed check, with exit code 1: a `CARD` that is no card image at all fails `layout`, and a manifest that does not parse or has the wrong shape fails `manifest`. The command judges these files. It does not configure itself from them, so a fault in them is a finding and not a refused input.
+
+The command runs every check it can, also after one failed, so one run shows every fault. A check that cannot run because an earlier one failed is reported as `not run`, never as held.
+
+### The layout of a released card
+
+[Files on the SD card](./IMAGE_FORMAT.md#files-on-the-sd-card) says the boot partition is FAT32. The rest of the layout is stated by the tools that write a card: `tests/harness/sdimage.py` and `tools/mksdimage.sh` write the MBR, and `SDIMAGE_MIB` in `mk/robco.mk` gives the size, 64 MiB. [SD images](./TESTING.md#sd-images) has the table. This spec takes those numbers:
+
+| Property | Value |
+|---|---|
+| Sector 0 | An MBR. Bytes 510 and 511 are `55 AA`. The entry at `0x1BE` has the type `0x0C`, FAT32 with LBA, the first sector 2048 and a sector count above 0, and its last sector lies inside the file. The three other entries are all 0. |
+| Volume | The partition holds a FAT32 file system, and it mounts |
+| Size | Not checked. The nightly cards are 64 MiB. |
+
+### Which chain a card holds
+
+The first-stage image that the firmware loads tells the chain:
+
+| The card holds | Chain |
+|---|---|
+| `/RETROS.IMG` and no `/PIPOS.IMG` | `terminal` |
+| `/PIPOS.IMG` and no `/RETROS.IMG` | `pipboy` |
+| Both, or neither | None. The check `chain` fails. |
+
+### The card files
+
+Each row is a file that the check `image` validates. The magic, the subtype and the slot of a row come from [Subtypes](./IMAGE_FORMAT.md#subtypes), and the ABI major from [Magics](./IMAGE_FORMAT.md#magics). The last column names the repository that builds the image, for the check `version`.
+
+| Chain | Path | Magic and subtype | Required | Built by |
+|---|---|---|---|---|
+| `terminal` | `/RETROS.IMG` | `BOOT` 5 | Yes | RETROS-BIOS |
+| `terminal` | `/ROBCO/MFBOOT.SYS` | `BOOT` 4 | Yes | MFBootAgent |
+| `terminal` | `/ROBCO/MFBOOT.BAK` | `BOOT` 4 | When present | MFBootAgent |
+| `terminal` | `/ROBCO/MAINT.SYS` | `BOOT` 2 | When present | MFBootAgent |
+| `terminal` | `/ROBCO/DIAG.SYS` | `BOOT` 3 | When present | MFBootAgent |
+| `terminal` | `/ROBCO/UOS.SYS` | `BOOT` 0 | Yes | UOS |
+| `terminal` | `/UOS/HOLO/*.HTP` | `ROBCO78` 4 | Each one present | None |
+| `pipboy` | `/PIPOS.IMG` | `BOOT` 6 | Yes | Pip-OS |
+| `pipboy` | `/PIPBOY/ROM1.ROM` | `ROM1` 0 | Yes | Deitrix |
+| `pipboy` | `/PIPBOY/HOLO/*.HTP` | `ROBCO78` 0 to 4 | Each one present | None |
+
+So MFBootAgent builds three kinds of image: the boot agent, the maintenance image and the diagnostics image. Each seals a version triple of its own, and each must equal the manifest's version of MFBootAgent. A holotape item is content that a card carries. No repository of the manifest builds it, so the check `version` skips it.
+
+An image is validated by steps 1 to 6 of [Validation](./IMAGE_FORMAT.md#validation), with the size of its FAT directory entry. A program is validated in its slot, and a data item with no slot. A `.HTP` file of a kind from 6 to 255 takes steps 1 to 3 alone, as a listing does by [Unknown kinds](./IMAGE_FORMAT.md#unknown-kinds), and passes. A kind that its folder does not allow fails at step 4: kind 5 in `/PIPBOY/HOLO`, and any known kind but 4 in `/UOS/HOLO`.
+
+### Checks of a card
+
+The check names are fixed words of this spec. The table is closed. The command writes one `verdict` line per check and subject, in the order of the table. Inside a check with one line per file, the files come in the order of [The card files](#the-card-files), and the `.HTP` files of one folder sorted by the byte value of the name.
+
+| Check | Subject | Holds when | Not run when | Contract |
+|---|---|---|---|---|
+| `layout` | Empty | The image has the layout of [The layout of a released card](#the-layout-of-a-released-card) | Never | [Files on the SD card](./IMAGE_FORMAT.md#files-on-the-sd-card) |
+| `chain` | Empty | The card holds exactly one chain, by [Which chain a card holds](#which-chain-a-card-holds) | `layout` failed | [Files on the SD card](./IMAGE_FORMAT.md#files-on-the-sd-card) |
+| `image` | The path on the card | One line per file of the card's chain in [The card files](#the-card-files). A required file is there. The file passes its validation steps, with the magic, the subtype and the slot of its row. The detail of a failure names the step by its `@RC` name, such as `crc`. | `chain` did not hold | [Validation](./IMAGE_FORMAT.md#validation) |
+| `item` | The path on the card | One line per `.HTP` file. It names the kind: a known kind by its name, such as `audio`, an unknown kind by its number. It gives the title of the META block and whether the item has an icon, which is when one of the 128 icon bytes is not 0. It holds when the `image` line of the same path held. | The `image` line of the same path failed | [Item kinds](./IMAGE_FORMAT.md#item-kinds), [Unknown kinds](./IMAGE_FORMAT.md#unknown-kinds), [META block](./IMAGE_FORMAT.md#meta-block) |
+| `firmware` | Empty | No file on the card, in any folder, has the long or the short name `bootcode.bin`, `start.elf` or `fixup.dat`, in any case. These are the names of the `FILES` line of `tools/fetch_firmware.sh`. | `layout` failed | [Nightly](./TESTING.md#nightly) |
+| `manifest` | The path of `FILE` | With `--manifest`. The file is JSON, no object gives a key twice, and it keeps every rule of the shape. The detail counts the broken rules. | Never | [The manifest](../../releases/README.md#the-manifest) |
+| `version` | The path on the card | With `--manifest`. One line per file of the chain whose row names a repository. `image_version` equals `(major << 16) \| (minor << 8) \| patch` of the manifest's version of that repository. | `manifest` failed, or the `image` line of the same path did not hold | [Header](./IMAGE_FORMAT.md#header), [The manifest](../../releases/README.md#the-manifest) |
+| `commits` | `/ROBCO/VERSIONS.TXT` or `/PIPBOY/VERSIONS.TXT` | With `--manifest`. The file of the card's chain is there and keeps the rules of `verify-night`: one row per repository, a 12-digit commit that starts the manifest's commit, and an empty Note column. | `manifest` failed, or `chain` did not hold | [The commands](../../releases/README.md#the-commands) |
+| `sums` | The file name of `CARD` | With `--sums`. `FILE` has exactly one line for the last component of the path of `CARD`, and its SHA-256 equals the SHA-256 of the bytes of `CARD` | Never | [Nightly](./TESTING.md#nightly) |
+
+Without `--manifest` the command writes no line for `manifest`, `version` and `commits`. Without `--sums` it writes none for `sums`.
+
+The command ends with 0 when every check held. When at least one check failed it ends with 1 and `card: failed`, and the detail counts the checks that failed and those not run. It writes no `step` line.
+
+The `result` line adds:
+
+| Key | Type | Present | Value |
+|---|---|---|---|
+| `chain` | string | Always | `terminal` or `pipboy`. Empty when `chain` did not hold, and after `usage`. |
+| `held` | integer | Always | How many `verdict` lines say `held` |
+| `failed` | integer | Always | How many say `failed` |
+| `not_run` | integer | Always | How many say `not run` |
 
 ## Examples
 
