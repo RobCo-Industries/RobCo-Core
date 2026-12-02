@@ -1308,7 +1308,7 @@ The check names are fixed words of this spec. The table is closed, and it adds t
 
 | Check | Subject | Holds when | Not run when | Contract |
 |---|---|---|---|---|
-| `stage` | The `@RC` name of the stage | One line per stage of the chain. The first marker of the stage is `boot`, and it comes after the last line of the stage before it. `bootagent` and `uos` then print `handoff trusted=1`, as the nightly run asks. | The boot did not start, or it ended before the stage printed a marker | [Events](./BOOT_PROTOCOL.md#events) |
+| `stage` | The `@RC` name of the stage | One line per stage of the chain. The first marker of the stage is `boot`, and it comes after the last line of the stage before it. `bootagent` and `uos` then print `handoff trusted=1`, as the nightly run asks. When the last line of the chain came and a stage never printed `boot`, the line of that stage fails. | The boot did not start, or it ended before the last line of the chain and before the stage printed a marker: at the time limit, when QEMU failed, or at a check that failed | [Events](./BOOT_PROTOCOL.md#events) |
 | `end` | `uos` or `deitrix` | The last line of the chain came | The boot did not start, or it ended before that line | [Events](./BOOT_PROTOCOL.md#events) |
 | `marker` | Empty | Every marker of the boot whose event is a row of the Events table comes from a stage that the row names in `Printed by`. A marker of an event outside the table is ignored. The detail of a failure gives the first such line. | The boot did not start | [Events](./BOOT_PROTOCOL.md#events) |
 | `clean` | Empty | No stage prints `error`, `panic`, `exception`, `shell`, `halt` or `rom_kill`. With `--input` the `shell` and `shell_cmd` markers of the BIOS exchange are allowed, and no other. | The boot did not start | [Nightly](./TESTING.md#nightly) |
@@ -1322,18 +1322,22 @@ None of the six events of `clean` comes in a clean boot by design. The Events ta
 
 ### What ends a boot
 
-The boot ends at the first of these events. The tool then stops QEMU and removes the run's folder, as [Starting QEMU](#starting-qemu) says.
+The boot ends at the first of these events: the last line of the chain came, and with `--input` the last exchange ended; a `marker` or a `clean` check failed, at that line; the time limit passed; QEMU did not start, died or did not answer. The tool then stops QEMU, judges every check, and removes the run's folder, as [Starting QEMU](#starting-qemu) says.
 
-| Event | Exit | Error |
+The exit code and the error then come from the first row of this table that applies:
+
+| Case | Exit | Error |
 |---|---|---|
-| The last line of the chain came, with `--input` the last exchange ended, and every check held | 0 | None |
-| A check failed. A `marker` or a `clean` that fails ends the boot at that line. | 1 | `boot: failed` |
-| The time limit passed, and no check failed | 6 | `run: timeout` |
+| At least one check failed | 1 | `boot: failed` |
 | QEMU did not start, died or did not answer | 7 | A `sim:` code |
+| The time limit passed | 6 | `run: timeout` |
+| Every check held | 0 | None |
+
+So a failed check wins over the time limit and over a QEMU failure: a stage that panics and stops QEMU is a failed boot, not a fault of QEMU. When the boot reached the last line of the chain, no check is `not run`, so the last row applies when no check failed.
 
 A boot that ends in a kernel fault is a failed `clean` check, with exit code 1 and not 8: the fault is what the command looks for. The command never ends with 8.
 
-After the end, the checks that the boot did not reach are `not run`. The detail of `boot: failed` counts the checks that failed and those not run.
+After the end, the checks that the boot did not reach are `not run`, by the column "Not run when" of [Checks of a boot](#checks-of-a-boot). The detail of `boot: failed` counts the checks that failed and those not run.
 
 The `result` line adds:
 
