@@ -465,7 +465,7 @@ Four controls work the same whatever runs: a ROM, a program or no image. Pip-OS 
 | Flashlight button, held or released | Nothing | Nothing |
 | Power button, released before the power hold time | A power click. At the release it changes the screen state: to `PIP_SCREEN_ON` from `PIP_SCREEN_OFF`, and to `PIP_SCREEN_OFF` from the two other states. | `PIP_EV_SYSTEM` with `PIP_SYSEV_SCREEN` and the new state |
 | Power button, down for the power hold time | Halts, as `power` with `op` 1 does, as soon as Pip-OS sees that the time has passed, with the button still down. The power hold time is 3000 ms unless set. | Nothing. The image does not run again. |
-| Power button, still down at the power restart time | Restarts the device after the halt. See [A long hold of the power button](#a-long-hold-of-the-power-button). | Nothing |
+| Power button, still down at the power restart time | Restarts the device after the halt screen. Until then the processor has not stopped. See [A long hold of the power button](#a-long-hold-of-the-power-button). | Nothing |
 | Mode selector, a new position | Keeps the position. Ends a program that still runs 1000 ms later. See [The mode selector and holotapes](#the-mode-selector-and-holotapes). | `PIP_EV_MODE` with the new position |
 
 These rules hold for all four:
@@ -630,11 +630,16 @@ The timer tick reads the stamp. When the stamp has not moved for `hang_ms`, the 
 
 The power button restarts a device that its user cannot reach any other way.
 
-- A hold of the power hold time halts, as [System controls](#system-controls) says.
-- After the halt screen is drawn, Pip-OS keeps reading the button while it stays down. At `power_restart_ms` from the first press, it prints `ev=reboot why=hold` and restarts the device, as `power` with `op` 0 does.
-- Once the button is released first, the halt is final, as before.
-- When the main context is dead, nothing reads the button. The hang rule has restarted the device by then.
-- With `power_restart_ms = 0`, or `power_hold_ms = 0`, the button never restarts the device.
+The halt of today masks interrupts and sleeps for good, so nothing could read the button after it. With a restart time in use, the halt comes in two parts. In this order:
+
+1. At `power_hold_ms`, Pip-OS does everything a halt does before the processor stops. It ends what runs, draws the halt screen and prints `ev=halt`. It does not stop the processor yet.
+2. While the button stays down, Pip-OS keeps its timer tick and keeps reading the button.
+3. When the button is released before `power_restart_ms`, Pip-OS stops the processor for good, as a halt does today. Only a power cycle wakes it.
+4. When the button is still down at `power_restart_ms`, counted from the first press, Pip-OS prints `ev=reboot source=hold` and restarts the device, as `power` with `op` 0 does.
+
+- `halt` comes at `power_hold_ms`, every time. `reboot source=hold` comes only for a restart, after `halt`. This is the one case where a `halt` line of a boot is followed by a `reboot` line of the same boot.
+- With `power_restart_ms = 0`, or a `power_restart_ms` not above `power_hold_ms`, Pip-OS stops the processor at once at `power_hold_ms`, as today. With `power_hold_ms = 0` the button never halts, so it never restarts either.
+- When the main context is dead, nothing reads the button. The hang rule has restarted the device by then, unless `hang_ms = 0`.
 
 ### The hardware watchdog
 
@@ -684,7 +689,7 @@ A Pip-Boy with a damaged ROM or a bad save must still start into something. A co
 |---|---|
 | Start | Loads the ROM and goes on as a normal boot |
 | Start with defaults | Ignores the stored levels, and starts the ROM with `PIP_HW_DEFAULTS` set in `hw_flags`. See [System information](#system-information). |
-| Restart | Prints `ev=reboot why=rescue` and restarts the device, as `power` with `op` 0 does |
+| Restart | Prints `ev=reboot source=rescue` and restarts the device, as `power` with `op` 0 does |
 
 - When the ROM is missing or does not pass validation, the screen shows the Restart row only, whatever opened it.
 - "Start with defaults" keeps `PIPOS.CFG`, since that file describes the wiring of the screen.
