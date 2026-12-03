@@ -14,11 +14,13 @@ missing file or a failed git command fails the plan.
 It builds one record per built thing: the commit, the library commit
 and, for Deitrix, the Pip-OS commit it builds with, and the image tag.
 Deitrix builds on the Pip-OS head, so it takes that head's library and
-tag, and its row notes each value that differs from its own pin. The six
+tag, and its row notes each value that differs from its own pin. The
 JSON matrices on --github-output, the table on --summary and --versions
 all read these records: stages, card_terminal, card_pipboy, agent, uos
 and pipboy. Each entry holds pairing, repo, sha, core_sha, pipos_sha and
-tag, and board in the three test matrices.
+tag, and board in the three test matrices. A seventh matrix, studio,
+holds one entry per pairing with pairing, core_sha and tag: the planned
+RobCo-Core commit and its image tag.
 
 Two pairings exist. "pins" builds each sibling on its own library pin.
 "core-head" builds every sibling on the w/RobCo-Core commit, in the image
@@ -204,7 +206,7 @@ def resolve(work, environ=None, pins=True):
 
 
 def matrices(rows, work, pairing="pins"):
-    """The six matrices of one pairing: pins or core-head. Raises
+    """The seven matrices of one pairing: pins or core-head. Raises
     PlanError when a test matrix would be empty."""
     def entry(repo):
         row = rows[repo]
@@ -233,11 +235,15 @@ def matrices(rows, work, pairing="pins"):
                           f"it needs {' or '.join(CORE_HEAD_BOARDS)}")
     if errors:
         raise PlanError("\n".join(errors))
+    # RobCo-Studio's reader runs in the image of the planned library in both
+    # pairings: the pairing changes the cards, not the reader.
+    out["studio"] = [{"pairing": pairing, "core_sha": rows[CORE]["sha"],
+                      "tag": rows[CORE]["tag"]}]
     return {k: {"include": v} for k, v in out.items()}
 
 
 def plan_pairings(rows, work, pairing):
-    """The six matrices for pins, core-head or both, pins entries first."""
+    """The seven matrices for pins, core-head or both, pins entries first."""
     names = ("pins", "core-head") if pairing == "both" else (pairing,)
     plan = {}
     for name in names:

@@ -39,6 +39,10 @@ on:
       deitrix_ref:
         type: string
         default: ""
+      # Empty means the default branch of RobCo-Studio.
+      studio_ref:
+        type: string
+        default: ""
 
   # The same inputs for a call from another workflow of this repository.
   # A called workflow has no choice type, so pairing is a string here and
@@ -66,6 +70,10 @@ on:
       deitrix_ref:
         type: string
         default: ""
+      # Empty means the default branch of RobCo-Studio.
+      studio_ref:
+        type: string
+        default: ""
 
 # A called run takes the caller's workflow name and ref, so it gets its
 # own group and never waits behind, nor replaces a pending, scheduled
@@ -90,6 +98,7 @@ jobs:
       agent: ${{ steps.plan.outputs.agent }}
       uos: ${{ steps.plan.outputs.uos }}
       pipboy: ${{ steps.plan.outputs.pipboy }}
+      studio: ${{ steps.plan.outputs.studio }}
     steps:
       - name: Check out the nightly tools
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -736,5 +745,75 @@ jobs:
         with:
           name: failure-pipboy-${{ matrix.pairing }}-${{ matrix.board }}
           path: results
+          if-no-files-found: warn
+          retention-days: 7
+
+  # RobCo-Studio's reader on the two cards of each pairing: robco card
+  # check and robco card boot, built at RobCo-Studio's own library pin.
+  # It passes no --manifest, since a night has no suite manifest.
+  studio:
+    needs: [plan, card-terminal, card-pipboy]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.studio) }}
+    container:
+      image: ghcr.io/robco-industries/robco-ci:${{ matrix.tag }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out the nightly tools
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: lib
+          persist-credentials: false
+      - name: Check out RobCo-Studio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: RobCo-Industries/RobCo-Studio
+          ref: ${{ inputs.studio_ref }}
+          path: studio
+          submodules: recursive
+          persist-credentials: false
+      - name: Mark the checkout safe for git
+        shell: bash
+        run: |
+          find "$GITHUB_WORKSPACE" -name .git -prune | while IFS= read -r dotgit; do
+            git config --global --add safe.directory "$(dirname "$dotgit")"
+          done
+          find "$GITHUB_WORKSPACE" -name .git -prune | while IFS= read -r dotgit; do
+            git -C "$(dirname "$dotgit")" rev-parse HEAD
+          done
+      - name: Install Rust
+        run: lib/tools/nightly/install_rust.sh studio
+      - name: Build robco
+        working-directory: studio
+        run: cargo build --release --locked -p robco
+      - name: Download the terminal card
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: card-terminal-${{ matrix.pairing }}
+          path: card-terminal
+      - name: Download the Pip-Boy card
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: card-pipboy-${{ matrix.pairing }}
+          path: card-pipboy
+      - name: robco card check and card boot
+        run: >-
+          python3 -I lib/tools/nightly/studio_cards.py
+          --robco studio/target/release/robco
+          --terminal card-terminal --pipboy card-pipboy --core lib
+          --work studio-work --out studio-out --timeout 120
+          --studio-commit "$(git -C studio rev-parse HEAD)"
+      - name: Upload the failure folder
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: failure-studio-${{ matrix.pairing }}
+          path: studio-out
           if-no-files-found: warn
           retention-days: 7

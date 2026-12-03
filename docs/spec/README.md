@@ -148,7 +148,7 @@ Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU
 | Game logic and UI host tests, file fault tests | Specified |
 | `expect.py`, `screen.py`, `inputs.py` | Specified |
 | Reusable workflow for sibling repos | Implemented |
-| Nightly run, `.github/workflows/nightly.yml` and `tools/nightly/` | Implemented |
+| Nightly run, `.github/workflows/nightly.yml` and `tools/nightly/` | Implemented. The job `studio`, which runs RobCo-Studio's `robco card check` and `robco card boot` on the cards, has not run on GitHub yet. `tools/nightly/studio_cards.py` passed on the cards of a green night on a Mac. |
 | `boot.json` and its writer in the harness, `tests/harness/bootjson.py` | Implemented |
 | The closed forms of `boot.json`: the names, the arguments and who holds them | Specified. The checker holds them. RobCo-Studio does not hold them yet. |
 

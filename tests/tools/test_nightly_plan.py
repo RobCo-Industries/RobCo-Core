@@ -88,12 +88,12 @@ def run_plan(tmp_path, w, pairing="pins", env=None):
     return proc, outputs, text, versions
 
 
-def test_plan_writes_six_matrices(tmp_path, work):
+def test_plan_writes_seven_matrices(tmp_path, work):
     w, shas = work
     proc, outputs, summary, versions = run_plan(tmp_path, w)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert sorted(outputs) == sorted(["stages", "card_terminal", "card_pipboy",
-                                      "agent", "uos", "pipboy"])
+                                      "agent", "uos", "pipboy", "studio"])
     stages = outputs["stages"]["include"]
     assert [e["repo"] for e in stages] == ["RETROS-BIOS", "MFBootAgent"]
     assert stages[0] == {"pairing": "pins", "repo": "RETROS-BIOS", "sha": shas["RETROS-BIOS"],
@@ -107,6 +107,17 @@ def test_plan_writes_six_matrices(tmp_path, work):
         assert {e["repo"] for e in entries} == {repo}
     assert versions.read_text() in summary
 
+
+
+@pytest.mark.parametrize("pairing", ["pins", "core-head", "both"])
+def test_studio_runs_in_the_image_of_the_planned_library(tmp_path, work, pairing):
+    w, _ = work
+    head = head_tag(w, "headtag00000")
+    proc, outputs, _, _ = run_plan(tmp_path, w, pairing=pairing)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    names = ["pins", "core-head"] if pairing == "both" else [pairing]
+    assert outputs["studio"]["include"] == [
+        {"pairing": name, "core_sha": head, "tag": "headtag00000"} for name in names]
 
 def test_table_counts_commits_behind_main(tmp_path, work):
     w, shas = work
@@ -132,7 +143,7 @@ def test_core_head_builds_on_the_library_head(tmp_path, work):
     proc, outputs, summary, _ = run_plan(tmp_path, w, pairing="core-head")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert sorted(outputs) == sorted(["stages", "card_terminal", "card_pipboy",
-                                      "agent", "uos", "pipboy"])
+                                      "agent", "uos", "pipboy", "studio"])
     entries = [e for m in outputs.values() for e in m["include"]]
     assert {(e["pairing"], e["core_sha"], e["tag"]) for e in entries} == {
         ("core-head", head, "headtag00000")}
@@ -221,7 +232,7 @@ def test_pins_is_unchanged_by_the_library_head(tmp_path, work):
     head_tag(w, "headtag00000")
     proc, outputs, summary, _ = run_plan(tmp_path, w, pairing="pins")
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    entries = [e for m in outputs.values() for e in m["include"]]
+    entries = [e for k, m in outputs.items() if k != "studio" for e in m["include"]]
     assert {(e["pairing"], e["core_sha"], e["tag"]) for e in entries} == {
         ("pins", shas["core-first"], "abc123def456")}
     assert [e["board"] for e in outputs["uos"]["include"]] == BOARDS.split()
@@ -329,7 +340,7 @@ def test_matrix_summary_and_versions_agree(tmp_path, case):
     assert proc.returncode == 0, proc.stdout + proc.stderr
     from_summary = summary_rows(summary)
     from_versions = summary_rows(versions.read_text())
-    entries = [e for m in outputs.values() for e in m["include"]]
+    entries = [e for k, m in outputs.items() if k != "studio" for e in m["include"]]
     for repo, (sha, core, pipos, tag) in built.items():
         short = [f"`{x[:12]}`" if x else "none" for x in (sha, core, pipos)]
         for rows in (from_summary, from_versions):
