@@ -125,8 +125,8 @@ A sentence that starts with "State" in these documents, and a row below that nam
 | The system controls, with the volume wheel, the three screen states, the halt by the power button and `PIP_HW_CONTROLS` | Specified |
 | A new position of the mode selector ends a holotape, and `holo_launch` returns `-PIP_ECANCELED` | Specified |
 | The `[input]` keys of `PIPOS.CFG` and a target of major 1 in the SDK | Specified |
-| Hang recovery: the hang rule, the restart by a long hold of the power button, the hardware watchdog behind `[watchdog] hardware`, the `[watchdog]` keys, `power_restart_ms` and `ev=reset` | Specified. Pip-OS does not implement it. |
-| Rescue start: the rescue screen, its three rows and `PIP_START_DEFAULTS` of `start_flags` | Specified. Pip-OS does not implement it. |
+| Hang recovery: the hang rule, the restart by a long hold of the power button, the hardware watchdog behind `[watchdog] hardware`, the `[watchdog]` keys, `power_restart_ms` and `ev=reset` | Specified. Pip-OS implements it. |
+| Rescue start: the rescue screen, its three rows and `PIP_START_DEFAULTS` of `start_flags` | Specified. Pip-OS implements it. The ROM of the suite does not read `PIP_START_DEFAULTS` yet. |
 | The item kinds 3 to 5, `holo_open`, `file_seek`, dead handles and `PIP_HOLO_EV_AT_BOOT` | Specified |
 
 Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU only. A row above says "Specified" because no code of this repository does that part. The image code and `tools/rimg.py` of this repository take ABI major 1 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).

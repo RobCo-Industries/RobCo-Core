@@ -158,7 +158,7 @@ Colours are `0x00RRGGBB`. Coordinates are in the logical 320x240 surface.
 | `0x57` | `dir_list` | `const char *path, pip_dirent_t *out, uint32 max, uint32 start` | Entries written | draft |
 | `0x58` | `file_seek` | `int32 handle, uint32 offset` | 0, or `-PIP_EBADF`, `-PIP_EINVAL` or `-PIP_ENODEV`. Sets the position of the next `file_read`. | draft |
 | `0x60` | `holo_enumerate` | `pip_holo_info_t *out, uint32 max` | Entries written | draft |
-| `0x61` | `holo_launch` | `const char *name, const char *args` | Program exit status, 0 to 255. `-PIP_ENODEV` when the slot card was pulled while the program ran. `-PIP_ECANCELED` when the mode selector ended the program. `-PIP_ETIMEDOUT` when the hang rule ended it, not implemented yet. ROM only. | draft |
+| `0x61` | `holo_launch` | `const char *name, const char *args` | Program exit status, 0 to 255. `-PIP_ENODEV` when the slot card was pulled while the program ran. `-PIP_ECANCELED` when the mode selector ended the program. `-PIP_ETIMEDOUT` when the hang rule ended it. ROM only. | draft |
 | `0x62` | `holo_last_status` | none | Result of the last `holo_launch`, or `-PIP_ENOENT` | draft |
 | `0x63` | `holo_eject_event` | none | Mask of `PIP_HOLO_EV_*` bits since the caller's last call, 0 for nothing. Clears the mask. Bit 3, `PIP_HOLO_EV_AT_BOOT`, comes beside `INSERTED` or `BAD` for a tape that was in when Pip-OS started. | draft |
 | `0x64` | `holo_open` | `const char *name` | A file handle, 0 to 7, read only, at byte 0 of the item's file, or an error. | draft |
@@ -567,7 +567,7 @@ The bit says nothing about the four encoders and the list push. A board without 
 |---|---|---|---|
 | `long_push_ms` | 300 to 2000 | 600, `PIP_LONG_PUSH_MS` | The hold time of `PIP_EV_LONG`, in milliseconds |
 | `power_hold_ms` | 0, or 1000 to 10000 | 3000, `PIP_POWER_HOLD_MS` | The time the power button stays down before Pip-OS halts, in milliseconds. 0 means the button never halts. |
-| `power_restart_ms` | 0, or above `power_hold_ms` and at most 30000 | 10000 | The time from the first press of the power button to the restart after a halt, in milliseconds. 0 means the button never restarts. See [A long hold of the power button](#a-long-hold-of-the-power-button). Not implemented yet. |
+| `power_restart_ms` | 0, or above `power_hold_ms` and at most 30000 | 10000 | The time from the first press of the power button to the restart after a halt, in milliseconds. 0 means the button never restarts. See [A long hold of the power button](#a-long-hold-of-the-power-button). |
 | `volume_step` | 1 to 25 | 5, `PIP_VOLUME_STEP` | The change of the master for one detent of the volume wheel |
 
 - Each value is a whole decimal number. An absent key keeps the built-in value. A value outside its limits is a bad value: the key keeps the built-in value, as every key of `PIPOS.CFG` does.
@@ -603,13 +603,17 @@ volume_step = 5
 
 ## Hang recovery
 
-State: Pip-OS does not implement any rule of this section yet.
+State: Pip-OS has every rule of this section: the hang rule, the long hold of the power button, the hardware watchdog, the `[watchdog]` keys and `ev=reset`.
 
 A Pip-Boy that hangs restarts by itself. Pip-OS keeps one time stamp, "the main context made progress". The stamp moves at each of these:
 
 - the entry to a call that a ROM or a program makes, and the return from it,
+- the start of a ROM or a program, and its end,
 - each poll of the controls, the [control work](#control-work),
-- each pass of the idle loop of Pip-OS.
+- each pass of the idle loop of Pip-OS,
+- each block read and each block write of a card, so a long load counts as progress,
+- each step of 100 ms or less of a wait inside Pip-OS, such as the pause after a ROM ends,
+- each line of a long reply that Pip-OS sends on the serial console, such as a dump of the screen.
 
 The timer tick reads the stamp. When the stamp has not moved for `hang_ms`, the tick acts on what runs.
 
@@ -621,10 +625,12 @@ The timer tick reads the stamp. When the stamp has not moved for `hang_ms`, the 
 | Pip-OS with no ROM running | Prints `ev=hang what=kernel ms=<n>`, then restarts the device |
 
 - For a program that Pip-OS told to end, the second `hang_ms` counts from the moment Pip-OS told it, not from the stamp.
+- When the stamp moves again before that second `hang_ms` ends, no restart comes. The rule counts from the stamp again, as before Pip-OS told the program.
 - `ms` is the time since the stamp last moved, in milliseconds.
 - With `hang_ms = 0` the rule is off. A ROM, a program or Pip-OS that makes no progress then runs on. The mode selector cannot end such a program, and the hardware watchdog does not catch it either, since the timer tick still kicks it.
 - The rule sleeps during the boot. It wakes when the ROM gets its first instruction, or when the idle loop of Pip-OS starts.
 - The rule is software on the timer tick. It runs on every board and in QEMU.
+- Pip-OS sends the `hang` line to the serial port only, with a sender that never waits on the port. When the port takes no byte, the line comes cut short or not at all. The restart happens in every case.
 - A restart by this rule is the restart of `power` with `op` 0: `power_reboot()` of RobCo-Core, which resets the board through the PM watchdog with a short timeout. Pip-OS prints no `reboot` line before it: `hang` is the last line, as [Whose line a marker is](./BOOT_PROTOCOL.md#whose-line-a-marker-is) says for a watchdog.
 - A program that makes no syscall runs until this rule ends it, or for good with `hang_ms = 0`. The mode selector alone cannot end it, see [The mode selector and holotapes](#the-mode-selector-and-holotapes).
 
@@ -649,7 +655,8 @@ The chip's own watchdog, the PM watchdog of RobCo-Core's `wdog.h`, also restarts
 
 - With `hardware = on`, Pip-OS arms the watchdog at 15999 ms once the boot ends, when the hang rule wakes. The timer tick kicks it.
 - A halt stops it. A panic leaves it running: the panic screen shows for up to 16 seconds, then the device restarts. The watchdog prints no line.
-- The built-in value is `off`. QEMU restarts the machine at the moment the watchdog is armed and never counts. So no test in QEMU can run with `hardware = on`. See [What QEMU cannot test](./TESTING.md#what-qemu-cannot-test).
+- When the watchdog fails to start, Pip-OS prints `ev=wdog result=off timeout_ms=15999` and runs on without it. The hang rule still runs.
+- The built-in value is `off`. QEMU restarts the machine at the moment the watchdog is armed and never counts. So a QEMU test with `hardware = on` sees that restart and nothing more. See [What QEMU cannot test](./TESTING.md#what-qemu-cannot-test).
 
 ### Recovery settings
 
@@ -674,7 +681,7 @@ Right after `boot`, Pip-OS prints `ev=reset rsts=<hex>`, the raw reset status of
 
 ## Rescue start
 
-State: Pip-OS does not implement any rule of this section yet.
+State: Pip-OS has every rule of this section. The ROM of the suite does not read `PIP_START_DEFAULTS` yet.
 
 A Pip-Boy with a damaged ROM or a bad save must still start into something. A control held at power-on opens a rescue screen, and a missing or damaged ROM opens it by itself.
 
@@ -1148,7 +1155,7 @@ typedef struct __attribute__((packed)) pip_mem_info {
 | `0x10` | 4 | `soc` | SoC value from [BOARD_SUPPORT.md](./BOARD_SUPPORT.md) |
 | `0x14` | 4 | `mem_size` | RAM in bytes |
 | `0x18` | 4 | `hw_flags` | Hardware flags. See below. |
-| `0x1C` | 4 | `start_flags` | Flags about this start. See below. Not implemented yet: Pip-OS writes 0. |
+| `0x1C` | 4 | `start_flags` | Flags about this start. See below. |
 | | 32 | | Total |
 
 | `hw_flags` bit | Name | Set when |
@@ -1163,7 +1170,7 @@ typedef struct __attribute__((packed)) pip_mem_info {
 
 | `start_flags` bit | Name | Set when |
 |---|---|---|
-| 0 | `PIP_START_DEFAULTS` | The user chose "Start with defaults" on the [rescue screen](#rescue-start). The ROM reads no save file and starts from its own defaults. It never changes while Pip-OS runs. Not implemented yet. |
+| 0 | `PIP_START_DEFAULTS` | The user chose "Start with defaults" on the [rescue screen](#rescue-start). The ROM reads no save file and starts from its own defaults. It never changes while Pip-OS runs. Pip-OS sets it only in a run that "Start with defaults" started. The ROM of the suite does not read it yet. |
 | 1 to 31 | | Reserved, 0 |
 
 `start_flags` was the field `reserved` at `0x1C`, always 0. The rule at the top of this document lets a reserved field carry a value. The ABI stays 1.0, since nothing was released. An image built before this field ignores it, so it starts as usual and reads its save files even after "Start with defaults". A kernel that does not implement it writes 0, which reads as a normal start.
@@ -1298,7 +1305,7 @@ The slot never makes `holo_enumerate` fail. A slot that is empty, still settling
 | `-PIP_EIO` | A boot card read error in `holo_enumerate`, or a read error in `holo_launch`. The entries in `out` are then undefined. |
 | `-PIP_ENODEV` | `holo_launch` only: the slot card was pulled while its program ran |
 | `-PIP_ECANCELED` | `holo_launch` only: the mode selector ended the program. |
-| `-PIP_ETIMEDOUT` | `holo_launch` only: the [hang rule](#hang-recovery) ended the program. Not implemented yet. |
+| `-PIP_ETIMEDOUT` | `holo_launch` only: the [hang rule](#hang-recovery) ended the program. |
 | `-PIP_EPERM` | A program calls `holo_launch` |
 
 A name is a plain 8.3 `NAME.HTP`: 1 to 8 characters from the file path set in [Files](#files), then `.HTP`. It is case-insensitive. A folder, `.`, `..`, a wildcard, a space or a longer name is a bad name. Names that start with `#` or `~` are ordinary items.
@@ -1333,7 +1340,7 @@ The image is loaded whole before it runs. Still, when the slot card is pulled wh
 
 A new position of the mode selector ends a program too. Pip-OS ends a program that still runs 1000 ms after the new position, at the program's next syscall. It prints `ev=holo_kill reason=mode pc=<pc>`, and `holo_launch` returns `-PIP_ECANCELED`. Step 4 runs as for any ended program. This holds for a program from the boot card and for one from the tape alike. [The mode selector and holotapes](#the-mode-selector-and-holotapes) has every rule.
 
-`holo_launch` returns the program's exit status, 0 to 255, `-PIP_EFAULT` when Pip-OS killed it after a fault, or `-PIP_ENODEV` as above. It returns `-PIP_ECANCELED` when the mode selector ended the program, and `-PIP_ETIMEDOUT` when the [hang rule](#hang-recovery) ended it. The hang rule is not implemented yet. The back buffer holds whatever the program drew, so the ROM redraws its screen.
+`holo_launch` returns the program's exit status, 0 to 255, `-PIP_EFAULT` when Pip-OS killed it after a fault, or `-PIP_ENODEV` as above. It returns `-PIP_ECANCELED` when the mode selector ended the program, and `-PIP_ETIMEDOUT` when the [hang rule](#hang-recovery) ended it. The back buffer holds whatever the program drew, so the ROM redraws its screen.
 
 Pip-OS checks for the pulled slot card and for the mode selector's time at the start of each syscall of the program, the card first. So when both are due at one syscall, `holo_launch` returns `-PIP_ENODEV`. The check comes before the call runs. A program whose time has passed and that then calls `exit` still gives `-PIP_ECANCELED`, whatever status it passed. A program that faults or ends by itself before such a syscall gives `-PIP_EFAULT` or its exit status.
 
