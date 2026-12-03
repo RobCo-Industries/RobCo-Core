@@ -158,7 +158,7 @@ Colours are `0x00RRGGBB`. Coordinates are in the logical 320x240 surface.
 | `0x57` | `dir_list` | `const char *path, pip_dirent_t *out, uint32 max, uint32 start` | Entries written | draft |
 | `0x58` | `file_seek` | `int32 handle, uint32 offset` | 0, or `-PIP_EBADF`, `-PIP_EINVAL` or `-PIP_ENODEV`. Sets the position of the next `file_read`. | draft |
 | `0x60` | `holo_enumerate` | `pip_holo_info_t *out, uint32 max` | Entries written | draft |
-| `0x61` | `holo_launch` | `const char *name, const char *args` | Program exit status, 0 to 255. `-PIP_ENODEV` when the slot card was pulled while the program ran. `-PIP_ECANCELED` when the mode selector ended the program. ROM only. | draft |
+| `0x61` | `holo_launch` | `const char *name, const char *args` | Program exit status, 0 to 255. `-PIP_ENODEV` when the slot card was pulled while the program ran. `-PIP_ECANCELED` when the mode selector ended the program. `-PIP_ETIMEDOUT` when the hang rule ended it, not implemented yet. ROM only. | draft |
 | `0x62` | `holo_last_status` | none | Result of the last `holo_launch`, or `-PIP_ENOENT` | draft |
 | `0x63` | `holo_eject_event` | none | Mask of `PIP_HOLO_EV_*` bits since the caller's last call, 0 for nothing. Clears the mask. Bit 3, `PIP_HOLO_EV_AT_BOOT`, comes beside `INSERTED` or `BAD` for a tape that was in when Pip-OS started. | draft |
 | `0x64` | `holo_open` | `const char *name` | A file handle, 0 to 7, read only, at byte 0 of the item's file, or an error. | draft |
@@ -1291,6 +1291,7 @@ The slot never makes `holo_enumerate` fail. A slot that is empty, still settling
 | `-PIP_EIO` | A boot card read error in `holo_enumerate`, or a read error in `holo_launch`. The entries in `out` are then undefined. |
 | `-PIP_ENODEV` | `holo_launch` only: the slot card was pulled while its program ran |
 | `-PIP_ECANCELED` | `holo_launch` only: the mode selector ended the program. |
+| `-PIP_ETIMEDOUT` | `holo_launch` only: the [hang rule](#hang-recovery) ended the program. Not implemented yet. |
 | `-PIP_EPERM` | A program calls `holo_launch` |
 
 A name is a plain 8.3 `NAME.HTP`: 1 to 8 characters from the file path set in [Files](#files), then `.HTP`. It is case-insensitive. A folder, `.`, `..`, a wildcard, a space or a longer name is a bad name. Names that start with `#` or `~` are ordinary items.
@@ -1325,7 +1326,7 @@ The image is loaded whole before it runs. Still, when the slot card is pulled wh
 
 A new position of the mode selector ends a program too. Pip-OS ends a program that still runs 1000 ms after the new position, at the program's next syscall. It prints `ev=holo_kill reason=mode pc=<pc>`, and `holo_launch` returns `-PIP_ECANCELED`. Step 4 runs as for any ended program. This holds for a program from the boot card and for one from the tape alike. [The mode selector and holotapes](#the-mode-selector-and-holotapes) has every rule.
 
-`holo_launch` returns the program's exit status, 0 to 255, `-PIP_EFAULT` when Pip-OS killed it after a fault, or `-PIP_ENODEV` as above. It returns `-PIP_ECANCELED` when the mode selector ended the program. The back buffer holds whatever the program drew, so the ROM redraws its screen.
+`holo_launch` returns the program's exit status, 0 to 255, `-PIP_EFAULT` when Pip-OS killed it after a fault, or `-PIP_ENODEV` as above. It returns `-PIP_ECANCELED` when the mode selector ended the program, and `-PIP_ETIMEDOUT` when the [hang rule](#hang-recovery) ended it. The hang rule is not implemented yet. The back buffer holds whatever the program drew, so the ROM redraws its screen.
 
 Pip-OS checks for the pulled slot card and for the mode selector's time at the start of each syscall of the program, the card first. So when both are due at one syscall, `holo_launch` returns `-PIP_ENODEV`. The check comes before the call runs. A program whose time has passed and that then calls `exit` still gives `-PIP_ECANCELED`, whatever status it passed. A program that faults or ends by itself before such a syscall gives `-PIP_EFAULT` or its exit status.
 
