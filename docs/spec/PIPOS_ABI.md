@@ -518,7 +518,7 @@ A program holds the whole device while it runs. The mode selector is the way out
 | The time | 1000 ms, `PIP_MODE_EXIT_MS`, counted from the `time_ms` of that position's `PIP_EV_MODE`. It is not a setting. |
 | What the program gets | The `PIP_EV_MODE` event, like a ROM. It can save and call `exit` within the time. |
 | A program that ends within the time | `holo_launch` returns what it returns for any program that ends by itself: the exit status, 0 to 255 |
-| A program that still runs when the time has passed | Pip-OS ends it at its next syscall of any kind after the time has passed, before that call runs. A call in progress when the time passes, such as a `sleep_ms`, runs to its end first. A program that makes no syscall runs on, until the [hang rule](#hang-recovery) ends it. |
+| A program that still runs when the time has passed | Pip-OS ends it at its next syscall of any kind after the time has passed, before that call runs. A call in progress when the time passes, such as a `sleep_ms`, runs to its end first. A program that makes no syscall runs on, until the [hang rule](#hang-recovery) ends it. With `hang_ms = 0` it runs on for good. |
 | The line | Pip-OS prints `ev=holo_kill reason=mode pc=<pc>`, where `pc` is the program counter at the syscall where Pip-OS ended the program, in the same format as for a fault |
 | What `holo_launch` returns | `-PIP_ECANCELED`, -43. `holo_last_status` returns it too. |
 | After the end | Step 4 of [Launching](#launching) runs as for any ended program. The ROM's queue is empty, so the ROM calls `read_mode`. The time ends with the program: the next program starts with none. |
@@ -616,15 +616,17 @@ The timer tick reads the stamp. When the stamp has not moved for `hang_ms`, the 
 | What made no progress for `hang_ms` | What Pip-OS does |
 |---|---|
 | A program | Ends the program and prints `ev=holo_kill reason=hang pc=<pc>`, where `pc` is the program counter where the tick found it. The ROM gets the screen back, as after an eject. `holo_launch` returns `-PIP_ETIMEDOUT`, -42, and `holo_last_status` returns it too. |
-| A program that Pip-OS told to end, for `hang_ms` more | Prints `ev=hang what=tape ms=<n>`, then restarts the device |
+| A program that Pip-OS told to end, still running `hang_ms` after Pip-OS told it | Prints `ev=hang what=tape ms=<n>`, then restarts the device |
 | The ROM | Prints `ev=hang what=rom ms=<n>`, then restarts the device |
 | Pip-OS with no ROM running | Prints `ev=hang what=kernel ms=<n>`, then restarts the device |
 
+- For a program that Pip-OS told to end, the second `hang_ms` counts from the moment Pip-OS told it, not from the stamp.
 - `ms` is the time since the stamp last moved, in milliseconds.
+- With `hang_ms = 0` the rule is off. A ROM, a program or Pip-OS that makes no progress then runs on. The mode selector cannot end such a program, and the hardware watchdog does not catch it either, since the timer tick still kicks it.
 - The rule sleeps during the boot. It wakes when the ROM gets its first instruction, or when the idle loop of Pip-OS starts.
 - The rule is software on the timer tick. It runs on every board and in QEMU.
 - A restart by this rule is the restart of `power` with `op` 0: `power_reboot()` of RobCo-Core, which resets the board through the PM watchdog with a short timeout. Pip-OS prints no `reboot` line before it: `hang` is the last line, as [Whose line a marker is](./BOOT_PROTOCOL.md#whose-line-a-marker-is) says for a watchdog.
-- A program that makes no syscall runs until this rule ends it. The mode selector alone cannot end it, see [The mode selector and holotapes](#the-mode-selector-and-holotapes).
+- A program that makes no syscall runs until this rule ends it, or for good with `hang_ms = 0`. The mode selector alone cannot end it, see [The mode selector and holotapes](#the-mode-selector-and-holotapes).
 
 ### A long hold of the power button
 
@@ -1449,7 +1451,7 @@ Pip-OS runs every image in USR mode behind an identity map of 1 MiB sections.
 - When a program faults, control returns to the ROM and `holo_launch` returns `-PIP_EFAULT`. Pip-OS shows nothing on screen. The ROM decides what to show.
 - When the ROM faults, Pip-OS shows the fault on screen and stops running the ROM.
 
-The sandbox does not protect an image from itself: its code, heap and stack are all writable. It sets no limit on CPU time as such. An image that makes no call for `hang_ms` is ended, or the device restarts, as [Hang recovery](#hang-recovery) says.
+The sandbox does not protect an image from itself: its code, heap and stack are all writable. It sets no limit on CPU time as such. An image that makes no call for `hang_ms` is ended, or the device restarts, as [Hang recovery](#hang-recovery) says. With `hang_ms = 0` the rule is off: such an image runs on, the mode selector cannot end it, and the hardware watchdog does not catch it, since the timer tick still kicks it.
 
 The map depends on the cache and MMU setup proven by the framebuffer spike. Its behaviour on real BCM2837 hardware is pending hardware validation.
 
