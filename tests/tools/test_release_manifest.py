@@ -575,6 +575,9 @@ def test_tags_prints_and_runs_nothing(work):
 # verify-night
 
 def night(tmp_path, w):
+    # The plan also reads the commit of a RobCo-Studio checkout, which the manifest leaves out.
+    if not (w / "RobCo-Studio").exists():
+        commit(w / "RobCo-Studio", {"Cargo.toml": "[workspace]\n"})
     versions = tmp_path / "VERSIONS.txt"
     proc = subprocess.run(
         [sys.executable, "-I", PLAN, "--work", str(w), "--pairing", "pins",

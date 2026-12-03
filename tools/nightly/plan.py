@@ -4,7 +4,8 @@
     plan.py --work w --pairing pins --github-output F --summary F [--versions F]
 
 --work holds one checkout per repository, named as the repository:
-w/RobCo-Core and the five siblings, each sibling with its submodules.
+w/RobCo-Core and the five siblings, each sibling with its submodules,
+and w/RobCo-Studio.
 The script reads each checkout with git. When the pins pairing is
 planned, it also runs each sibling's own tools/check_pins.sh on its
 .github/workflows/ci.yml, which proves that the image tag in the
@@ -19,8 +20,10 @@ JSON matrices on --github-output, the table on --summary and --versions
 all read these records: stages, card_terminal, card_pipboy, agent, uos
 and pipboy. Each entry holds pairing, repo, sha, core_sha, pipos_sha and
 tag, and board in the three test matrices. A seventh matrix, studio,
-holds one entry per pairing with pairing, core_sha and tag: the planned
-RobCo-Core commit and its image tag.
+holds one entry per pairing with pairing, core_sha, tag and studio_sha:
+the planned RobCo-Core commit, its image tag and the RobCo-Studio
+commit. Every studio entry carries the same studio_sha, and the summary
+names it. VERSIONS.txt does not, since RobCo-Studio is not on a card.
 
 Two pairings exist. "pins" builds each sibling on its own library pin.
 "core-head" builds every sibling on the w/RobCo-Core commit, in the image
@@ -43,6 +46,7 @@ import subprocess
 import sys
 
 CORE = "RobCo-Core"
+STUDIO = "RobCo-Studio"
 # Repository, environment suffix of its ref, path of its RobCo-Core.
 SIBLINGS = (
     ("RETROS-BIOS", "RETROS", "external/robco-core"),
@@ -168,6 +172,10 @@ def resolve(work, environ=None, pins=True):
     except PlanError as e:
         errors.append(f"{CORE}: {e}")
         main = None
+    try:
+        studio = git(os.path.join(work, STUDIO), "rev-parse", "HEAD")
+    except PlanError as e:
+        errors.append(f"{STUDIO}: {e}")
     pinned = {}
     for name, _, core_path in SIBLINGS:
         repo_dir = os.path.join(work, name)
@@ -202,10 +210,10 @@ def resolve(work, environ=None, pins=True):
     plural = "" if gap == "1" else "s"
     note = (f"Deitrix pins Pip-OS `{pinned['pipos'][:12]}`, {gap} commit{plural} behind the "
             f"Pip-OS head `{pipos['sha'][:12]}`. The nightly builds Deitrix on the head.")
-    return rows, note
+    return rows, note, studio
 
 
-def matrices(rows, work, pairing="pins"):
+def matrices(rows, work, pairing="pins", studio=""):
     """The seven matrices of one pairing: pins or core-head. Raises
     PlanError when a test matrix would be empty."""
     def entry(repo):
@@ -238,16 +246,16 @@ def matrices(rows, work, pairing="pins"):
     # RobCo-Studio's reader runs in the image of the planned library in both
     # pairings: the pairing changes the cards, not the reader.
     out["studio"] = [{"pairing": pairing, "core_sha": rows[CORE]["sha"],
-                      "tag": rows[CORE]["tag"]}]
+                      "tag": rows[CORE]["tag"], "studio_sha": studio}]
     return {k: {"include": v} for k, v in out.items()}
 
 
-def plan_pairings(rows, work, pairing):
+def plan_pairings(rows, work, pairing, studio=""):
     """The seven matrices for pins, core-head or both, pins entries first."""
     names = ("pins", "core-head") if pairing == "both" else (pairing,)
     plan = {}
     for name in names:
-        for key, value in matrices(rows, work, name).items():
+        for key, value in matrices(rows, work, name, studio).items():
             plan.setdefault(key, {"include": []})["include"] += value["include"]
     return plan, names
 
@@ -295,15 +303,16 @@ def run(argv, environ=os.environ):
     p.add_argument("--versions")
     args = p.parse_args(argv)
     try:
-        rows, note = resolve(args.work, environ, pins=args.pairing != "core-head")
-        plan, names = plan_pairings(rows, args.work, args.pairing)
+        rows, note, studio = resolve(args.work, environ, pins=args.pairing != "core-head")
+        plan, names = plan_pairings(rows, args.work, args.pairing, studio)
     except PlanError as e:
         for line in str(e).splitlines():
             print(f"::error::plan: {line}")
         return 1
     text = table(rows, note, core_head_line(plan))
     heading = ("## Nightly versions\n\nPairings planned: "
-               + ", ".join(f"`{n}`" for n in names) + ".\n\n")
+               + ", ".join(f"`{n}`" for n in names) + ".\n\n"
+               + f"RobCo-Studio builds at `{studio}`.\n\n")
     append(args.summary, heading + text)
     if args.versions:
         with open(args.versions, "w", encoding="utf-8") as f:
