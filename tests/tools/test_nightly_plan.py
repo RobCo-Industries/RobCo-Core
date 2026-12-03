@@ -70,6 +70,7 @@ def work(tmp_path):
     inner = w / "Deitrix" / "external" / "pip-os"
     commit(inner, links={"external/robco-core": first})
     core_copy(inner / "external" / "robco-core")
+    shas["RobCo-Studio"] = commit(w / "RobCo-Studio", {"Cargo.toml": "[workspace]\n"})
     return w, shas
 
 
@@ -111,13 +112,51 @@ def test_plan_writes_seven_matrices(tmp_path, work):
 
 @pytest.mark.parametrize("pairing", ["pins", "core-head", "both"])
 def test_studio_runs_in_the_image_of_the_planned_library(tmp_path, work, pairing):
-    w, _ = work
+    w, shas = work
     head = head_tag(w, "headtag00000")
     proc, outputs, _, _ = run_plan(tmp_path, w, pairing=pairing)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     names = ["pins", "core-head"] if pairing == "both" else [pairing]
     assert outputs["studio"]["include"] == [
-        {"pairing": name, "core_sha": head, "tag": "headtag00000"} for name in names]
+        {"pairing": name, "core_sha": head, "tag": "headtag00000",
+         "studio_sha": shas["RobCo-Studio"]} for name in names]
+
+
+@pytest.mark.parametrize("pairing", ["pins", "core-head", "both"])
+def test_every_studio_entry_carries_the_one_studio_commit(tmp_path, work, pairing):
+    w, shas = work
+    proc, outputs, _, _ = run_plan(tmp_path, w, pairing=pairing)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    found = {e["studio_sha"] for e in outputs["studio"]["include"]}
+    assert found == {shas["RobCo-Studio"]}
+    assert len(shas["RobCo-Studio"]) == 40
+    assert all(c in "0123456789abcdef" for c in shas["RobCo-Studio"])
+
+
+def test_summary_names_the_studio_commit(tmp_path, work):
+    w, shas = work
+    proc, _, summary, _ = run_plan(tmp_path, w)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert f"RobCo-Studio builds at `{shas['RobCo-Studio']}`." in summary
+
+
+def test_versions_has_no_studio_row(tmp_path, work):
+    w, _ = work
+    proc, _, _, versions = run_plan(tmp_path, w)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    text = versions.read_text()
+    assert "RobCo-Studio" not in text
+    assert list(summary_rows(text)) == ["RobCo-Core", "RETROS-BIOS", "MFBootAgent", "UOS",
+                                        "Pip-OS", "Deitrix"]
+
+
+def test_missing_studio_checkout_fails(tmp_path, work):
+    w, _ = work
+    os.rename(w / "RobCo-Studio", tmp_path / "gone")
+    proc, outputs, _, _ = run_plan(tmp_path, w)
+    assert proc.returncode == 1
+    assert outputs == {}
+    assert "::error::plan: RobCo-Studio: git rev-parse HEAD failed" in proc.stdout
 
 def test_table_counts_commits_behind_main(tmp_path, work):
     w, shas = work
@@ -323,6 +362,7 @@ def scenario_work(tmp_path, case):
     commit(inner, links={"external/robco-core": old})
     core_copy(inner / "external" / "robco-core", "tagold000000")
     built["Deitrix"] = (deitrix, head_core, head, head_tag)
+    commit(w / "RobCo-Studio", {"Cargo.toml": "[workspace]\n"})
     return w, built, pinned_pipos
 
 

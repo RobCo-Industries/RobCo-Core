@@ -160,6 +160,15 @@ jobs:
           path: w/Deitrix
           submodules: recursive
           persist-credentials: false
+      # The plan only reads the commit, so no submodules here. The studio
+      # job checks out the commit the plan resolves.
+      - name: Check out RobCo-Studio
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: RobCo-Industries/RobCo-Studio
+          ref: ${{ inputs.studio_ref }}
+          path: w/RobCo-Studio
+          persist-credentials: false
       - name: Plan
         id: plan
         env:
@@ -774,7 +783,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: RobCo-Industries/RobCo-Studio
-          ref: ${{ inputs.studio_ref }}
+          ref: ${{ matrix.studio_sha }}
           path: studio
           submodules: recursive
           persist-credentials: false
