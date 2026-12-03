@@ -447,7 +447,7 @@ The event queue is emptied when an image starts and when it ends. So no event te
 
 | When | What the image reads |
 |---|---|
-| A ROM, at start | `sys_info` for `PIP_HW_CONTROLS` and `PIP_HW_DEFAULTS`. `read_mode` for the position. `sound_level(PIP_LEVEL_MASTER, PIP_LEVEL_ASK)` for the master. |
+| A ROM, at start | `sys_info` for `PIP_HW_CONTROLS` in `hw_flags` and `PIP_START_DEFAULTS` in `start_flags`. `read_mode` for the position. `sound_level(PIP_LEVEL_MASTER, PIP_LEVEL_ASK)` for the master. |
 | A ROM, after each `holo_launch` returns, whatever it returned | `read_mode` and the master again, since the selector and the volume wheel may have moved while the program ran. Also `holo_eject_event`, as [What a ROM does](#what-a-rom-does) says. |
 | A program, at start | `read_mode`, if it uses the position |
 | Any image, on `PIP_EV_MODE` | `read_mode`, if it wants the position the selector rests in now and not each one it passed |
@@ -690,12 +690,12 @@ A Pip-Boy with a damaged ROM or a bad save must still start into something. A co
 | Row | What it does |
 |---|---|
 | Start | Loads the ROM and goes on as a normal boot |
-| Start with defaults | Ignores the stored levels, and starts the ROM with `PIP_HW_DEFAULTS` set in `hw_flags`. See [System information](#system-information). |
+| Start with defaults | Ignores the stored levels, and starts the ROM with `PIP_START_DEFAULTS` set in `start_flags`. See [System information](#system-information). |
 | Restart | Prints `ev=reboot source=rescue` and restarts the device, as `power` with `op` 0 does |
 
 - When the ROM is missing or does not pass validation, the screen shows the Restart row only, whatever opened it.
 - "Start with defaults" keeps `PIPOS.CFG`, since that file describes the wiring of the screen.
-- A ROM that sees `PIP_HW_DEFAULTS` does not read its save files and starts from its own defaults. It deletes nothing. Its next save replaces the file, as any save does.
+- A ROM that sees `PIP_START_DEFAULTS` does not read its save files and starts from its own defaults. It deletes nothing. Its next save replaces the file, as any save does.
 - Sending a ROM over the serial line is not part of this. It is planned with the desktop tool, after the first release.
 
 ## Audio
@@ -1120,7 +1120,7 @@ typedef struct __attribute__((packed)) pip_sys_info {
     uint32_t soc;            /* value from BOARD_SUPPORT.md */
     uint32_t mem_size;       /* RAM in bytes */
     uint32_t hw_flags;       /* PIP_HW_* */
-    uint32_t reserved;       /* 0 */
+    uint32_t start_flags;    /* PIP_START_* */
 } pip_sys_info_t;            /* 32 bytes */
 
 #define PIP_HW_RTC        (1u << 0)  /* a clock chip answered at boot */
@@ -1128,7 +1128,8 @@ typedef struct __attribute__((packed)) pip_sys_info {
 #define PIP_HW_TAPE       (1u << 3)  /* a holotape slot exists */
 #define PIP_HW_AUDIO_MID  (1u << 4)  /* the audio output rests at its midpoint */
 #define PIP_HW_CONTROLS   (1u << 5)  /* the control expander answered at boot */
-#define PIP_HW_DEFAULTS   (1u << 6)  /* the user chose Start with defaults */
+
+#define PIP_START_DEFAULTS (1u << 0) /* the user chose Start with defaults */
 
 typedef struct __attribute__((packed)) pip_mem_info {
     uint32_t heap_base;
@@ -1147,7 +1148,7 @@ typedef struct __attribute__((packed)) pip_mem_info {
 | `0x10` | 4 | `soc` | SoC value from [BOARD_SUPPORT.md](./BOARD_SUPPORT.md) |
 | `0x14` | 4 | `mem_size` | RAM in bytes |
 | `0x18` | 4 | `hw_flags` | Hardware flags. See below. |
-| `0x1C` | 4 | `reserved` | 0 |
+| `0x1C` | 4 | `start_flags` | Flags about this start. See below. Not implemented yet: Pip-OS writes 0. |
 | | 32 | | Total |
 
 | `hw_flags` bit | Name | Set when |
@@ -1158,12 +1159,18 @@ typedef struct __attribute__((packed)) pip_mem_info {
 | 3 | `PIP_HW_TAPE` | `PIPOS.CFG` sets `[holotape] slot = on` and the slot driver started at boot. It says a slot exists, not that a card is in. |
 | 4 | `PIP_HW_AUDIO_MID` | The audio output rests at its midpoint: `PIPOS.CFG` sets `[audio] system_sound = yes` and the rest ramp reached its end at boot. 0 when `PIP_HW_AUDIO` is clear. See [Rest level](#rest-level). |
 | 5 | `PIP_HW_CONTROLS` | The control expander answered at boot. Pip-OS then reads the mode selector, the flashlight button and the power button. The bit says nothing about the four encoders and the list push, which Pip-OS cannot detect. It never changes while Pip-OS runs. Draft. See [The control expander](#the-control-expander). |
-| 6 | `PIP_HW_DEFAULTS` | The user chose "Start with defaults" on the [rescue screen](#rescue-start). The ROM reads no save file and starts from its own defaults. It never changes while Pip-OS runs. Not implemented yet. |
-| 7 to 31 | | Reserved, 0 |
+| 6 to 31 | | Reserved, 0 |
+
+| `start_flags` bit | Name | Set when |
+|---|---|---|
+| 0 | `PIP_START_DEFAULTS` | The user chose "Start with defaults" on the [rescue screen](#rescue-start). The ROM reads no save file and starts from its own defaults. It never changes while Pip-OS runs. Not implemented yet. |
+| 1 to 31 | | Reserved, 0 |
+
+`start_flags` was the field `reserved` at `0x1C`, always 0. The rule at the top of this document lets a reserved field carry a value. The ABI stays 1.0, since nothing was released. An image built before this field ignores it, so it starts as usual and reads its save files even after "Start with defaults". A kernel that does not implement it writes 0, which reads as a normal start.
 
 What a ROM can tell its user: a set time lasts past power-off only when `PIP_HW_RTC` is set, the time lies in 946684800 to 4102444799, and `set_time` returns 0. With the bit set and a time outside that range, the time lasts until power-off. With `-PIP_EIO` the chip write failed and the time lasts until power-off. With the bit clear the time is always lost at power-off.
 
-The struct is 32 bytes. A ROM ignores a `hw_flags` bit it does not know.
+The struct is 32 bytes. A ROM ignores a `hw_flags` or `start_flags` bit it does not know.
 
 `log` takes at most 255 bytes of text. With no NUL in the first 256 bytes it returns `-PIP_EINVAL`. Bytes other than printable ASCII, newline and tab print as `?`.
 
