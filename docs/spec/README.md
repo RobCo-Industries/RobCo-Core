@@ -21,7 +21,7 @@ Spots marked "pending hardware validation" may change after tests on real boards
 
 Each table lists the parts of one document. "Implemented" means the code in this repo does it today. "Specified" means the document defines it and no code of this repo does it. Where another repository of the suite does it, the row says so.
 
-A sentence that starts with "State" in these documents, and a row below that names another repository, says what the default branch of that repository does. They were read at RobCo-Studio `a4d4ac7`, Pip-OS `da00306` and RobCo-Reel `14734d3`. The states of the two card commands and of the stored tapes of a terminal were read later, at RobCo-Studio `1ea0411` and UOS `b45f0e5`. The marker tables of `BOOT_PROTOCOL.md` were compared with RETROS-BIOS `889dcfa`, MFBootAgent `12b67bf`, UOS `a27b016`, Pip-OS `aea67c6` and Deitrix `c7b987d`.
+A sentence that starts with "State" in these documents, and a row below that names another repository, says what the default branch of that repository does. They were read at RobCo-Studio `a4d4ac7`, Pip-OS `da00306` and RobCo-Reel `14734d3`. The states of the two card commands and of the stored tapes of a terminal were read later, at RobCo-Studio `1ea0411` and UOS `b45f0e5`. The state of rescue start in Deitrix was read at Deitrix `104b19f`. The marker tables of `BOOT_PROTOCOL.md` were compared with RETROS-BIOS `889dcfa`, MFBootAgent `12b67bf`, UOS `a27b016`, Pip-OS `aea67c6` and Deitrix `c7b987d`.
 
 ### BOARD_SUPPORT.md
 
@@ -126,7 +126,7 @@ A sentence that starts with "State" in these documents, and a row below that nam
 | A new position of the mode selector ends a holotape, and `holo_launch` returns `-PIP_ECANCELED` | Specified |
 | The `[input]` keys of `PIPOS.CFG` and a target of major 1 in the SDK | Specified |
 | Hang recovery: the hang rule, the restart by a long hold of the power button, the hardware watchdog behind `[watchdog] hardware`, the `[watchdog]` keys, `power_restart_ms` and `ev=reset` | Specified. Pip-OS implements it. |
-| Rescue start: the rescue screen, its three rows and `PIP_START_DEFAULTS` of `start_flags` | Specified. Pip-OS implements it. The ROM of the suite does not read `PIP_START_DEFAULTS` yet. |
+| Rescue start: the rescue screen, its three rows and `PIP_START_DEFAULTS` of `start_flags` | Specified. Pip-OS implements it. Deitrix reads `PIP_START_DEFAULTS` and starts from its defaults. |
 | The item kinds 3 to 5, `holo_open`, `file_seek`, dead handles and `PIP_HOLO_EV_AT_BOOT` | Specified |
 
 Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU only. A row above says "Specified" because no code of this repository does that part. The image code and `tools/rimg.py` of this repository take ABI major 1 for `ROM1` and `ROBCO78` images, see [Magics](./IMAGE_FORMAT.md#magics).

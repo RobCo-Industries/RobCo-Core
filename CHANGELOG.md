@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Rescue start: the state lines say Deitrix reads `PIP_START_DEFAULTS`.
 - Hang recovery and rescue start: the state lines say Pip-OS has them, and the ROM of the suite does not read `PIP_START_DEFAULTS` yet. The hang rule lists every kind of progress Pip-OS counts, the `hang` line is best effort, and progress before the second `hang_ms` of a tape told to end cancels the restart. The `wdog` row names `pipos` with `result=off timeout_ms=15999`.
 
 - `PIPOS_ABI.md`, "Hang recovery": Pip-OS keeps a stamp of progress of its main context, and the timer tick reads it. A tape that makes no progress for `hang_ms` ends with `holo_kill reason=hang`, and `holo_launch` returns `-PIP_ETIMEDOUT`. A tape that does not end, the ROM, or Pip-OS with no ROM gives `ev=hang what ms` and a restart. A power button held to `power_restart_ms` gives `ev=halt` at `power_hold_ms`, with the processor still running, then `ev=reboot source=hold` and a restart. Released before, the processor stops for good, as today. `[watchdog] hardware = on` arms the PM watchdog at 15999 ms. `PIPOS.CFG` takes `[watchdog] hang_ms` and `hardware`, and `[input] power_restart_ms`. Pip-OS prints `ev=reset rsts` after `boot`. Specified only.
