@@ -511,7 +511,7 @@ A command that runs again with nothing changed takes the same steps:
 
 | It reads | It writes | It never writes |
 |---|---|---|
-| The manifest, `robco.lock`, the sources and the icon, the scenario files and the golden images for `test`, `sdk.json`, `flags.json` and `boot.json` of the locked package, and the `.robco-archive` record of each locked item | `build/`, and the folder of each run in the system's temporary folder | `robco.toml`, the sources, the scenario files, `robco.lock` when step 5 found one, and the cache when it holds every locked item |
+| The manifest, `robco.lock`, the sources and the icon, the scenario files and the golden images for `test`, `sdk.json`, `flags.json` and `boot.json` of the locked package, and the `.robco-archive` record of each locked item | `build/`, and the folder of each run in the system's temporary folder | The manifest, the sources, the scenario files, `robco.lock` when step 5 found one, and the cache when it holds every locked item |
 
 Such a command reads no index and needs no `--index` and no network: step 6 does not run, and steps 7 and 9 find every item in the cache. Step 11 compiles, links and seals every time. Only an install is ever skipped, so the `step` lines of two runs are the same. `robco test --update-golden` is the one command that writes under `tests/golden/`.
 
