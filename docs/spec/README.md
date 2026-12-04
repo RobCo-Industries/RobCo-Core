@@ -173,7 +173,7 @@ Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU
 | The runner ROM, `RUNNER.CFG`, the key of a run and the runner's markers | Specified. Pip-OS builds the runner. |
 | The `templates` package, `templates.json` and the `holotape-c` template | Specified. RobCo-Reel builds the package. RobCo-Studio installs it and reads it in `robco new`. RobCo-Reel and RobCo-Studio still use `robco.toml` in a template, not `template.robco`. |
 | What the files of a template must hold, and `flags.json` and `boot.json` read at an install | Specified. RobCo-Studio reads the tokens of a template in `robco new`, and no other file of a template. An install asks that a `pipos` package lists `flags.json` and `boot.json`, and reads neither. The checker holds all four rows of what a template must hold. |
-| The package checker, `tools/sdk_check.py` | Implemented, with its tests in `tests/tools/`. Pip-OS runs it through its RobCo-Core submodule. RobCo-Reel still runs the older copy, `tools/sdk_package.py check` of Pip-OS. The State lines of the spec name the rules it does not hold yet. |
+| The package checker, `tools/sdk_check.py` | Implemented, with its tests in `tests/tools/`. Pip-OS runs it through its RobCo-Core submodule. RobCo-Reel runs it through `tools/sdk_package.py check` of Pip-OS, at the RobCo-Core commit that its Pip-OS pins. The State lines of the spec name the rules it does not hold yet. |
 | The index | Specified. RobCo-Studio reads a local or an `https` index. No public index exists. |
 
 ### STUDIO_CLI.md
