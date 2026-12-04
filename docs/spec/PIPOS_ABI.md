@@ -681,7 +681,7 @@ Right after `boot`, Pip-OS prints `ev=reset rsts=<hex>`, the raw reset status of
 
 ## Rescue start
 
-State: Pip-OS has every rule of this section. The ROM of the suite does not read `PIP_START_DEFAULTS` yet.
+State: Pip-OS has every rule of this section. Deitrix reads `PIP_START_DEFAULTS`: with the flag set, it reads no save file, starts from its defaults and shows "Started with defaults." until the first event.
 
 A Pip-Boy with a damaged ROM or a bad save must still start into something. A control held at power-on opens a rescue screen, and a missing or damaged ROM opens it by itself.
 
@@ -1170,7 +1170,7 @@ typedef struct __attribute__((packed)) pip_mem_info {
 
 | `start_flags` bit | Name | Set when |
 |---|---|---|
-| 0 | `PIP_START_DEFAULTS` | The user chose "Start with defaults" on the [rescue screen](#rescue-start). The ROM reads no save file and starts from its own defaults. It never changes while Pip-OS runs. Pip-OS sets it only in a run that "Start with defaults" started. The ROM of the suite does not read it yet. |
+| 0 | `PIP_START_DEFAULTS` | The user chose "Start with defaults" on the [rescue screen](#rescue-start). The ROM reads no save file and starts from its own defaults. It never changes while Pip-OS runs. Pip-OS sets it only in a run that "Start with defaults" started. Deitrix reads it. |
 | 1 to 31 | | Reserved, 0 |
 
 `start_flags` was the field `reserved` at `0x1C`, always 0. The rule at the top of this document lets a reserved field carry a value. The ABI stays 1.0, since nothing was released. An image built before this field ignores it, so it starts as usual and reads its save files even after "Start with defaults". A kernel that does not implement it writes 0, which reads as a normal start.
