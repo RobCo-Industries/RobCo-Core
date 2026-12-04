@@ -500,12 +500,14 @@ def test_templates_json_example_is_sorted_and_matches_the_file_table():
         assert paths == sorted(paths, key=str.encode)
         assert all(set(f) == {"path", "substitute"} for f in t["files"])
     files = {f["path"]: f["substitute"] for f in doc["templates"][0]["files"]}
-    assert files == {"icon.pbm": False, "robco.toml": True, "src/main.c": False,
+    assert files == {"icon.pbm": False, "template.robco": True, "src/main.c": False,
                      "tests/golden/start/ready.png": False, "tests/start.toml": False}
     # The new command's example lists the same files.
     new = next(o for run in json_line_runs() for _, o in run
                if o["kind"] == "result" and o["command"] == "new" and o["ok"])
-    assert new["files"] == sorted(files)
+    # robco new writes template.robco as NAME.robco, and every other file at its path.
+    written = [f"{new['name']}.robco" if p == "template.robco" else p for p in files]
+    assert new["files"] == sorted(written, key=str.encode)
 
 
 KEY = r"[0-7][0-9a-f]{7}[0-7][0-9a-f]{7}"
@@ -1012,11 +1014,11 @@ def test_closed_index_and_the_limit_of_the_resolver():
     # The index that is not closed: the newest pipos is picked, and nothing goes back.
     wanted = next(x for x in lines if "no package: gfx" in x)
     abi13 = lambda e: fits(e, "pipos", "1.3")
-    assert resolve_requires(open_index, "pipos", abi13, "robco.toml abi 1.3") == wanted
+    assert resolve_requires(open_index, "pipos", abi13, "manifest abi 1.3") == wanted
     assert wanted == "sdk: no package: gfx: pipos 1.4.0 abi 1.4"
     fixed = [e for e in open_index if e["version"] != "1.4.0"]
     assert closed(fixed)
-    assert versions(resolve_requires(fixed, "pipos", abi13, "robco.toml abi 1.3")) == \
+    assert versions(resolve_requires(fixed, "pipos", abi13, "manifest abi 1.3")) == \
         {"gfx": "1.3.0", "pipos": "1.3.0"}
     # A closed index where rule 4 still strands the resolver, though app 1.0.0 would resolve.
     any_app = lambda e: not unknown_formats(e)
@@ -1067,7 +1069,7 @@ def test_requires_example_resolves_by_name_over_every_requirement():
     # The index example has one path: the passes pick what resolve() picks.
     index = package_json('"packages"')
     picks = resolve_requires(index["packages"], "pipos", lambda e: fits(e, "pipos", "1.3"),
-                             "robco.toml abi 1.3")
+                             "manifest abi 1.3")
     assert {n: e["version"] for n, e in picks.items()} == \
         {p["name"]: p["version"] for p in resolve(index, "pipos", "1.3")[0]}
 
@@ -1450,7 +1452,7 @@ def layout_paths():
 def test_every_path_of_the_layouts_and_templates_is_plain():
     chars, devices = plain_chars(), device_names()
     paths = layout_paths()
-    assert {"sdk.json", "templates.json", "holotape-c/robco.toml", "lib/crt0.S"} <= paths
+    assert {"sdk.json", "templates.json", "holotape-c/template.robco", "lib/crt0.S"} <= paths
     for path in sorted(paths):
         assert is_plain_path(path, chars, devices), f"{path} is no plain path"
 
@@ -1599,7 +1601,7 @@ def test_holotape_c_manifest_passes_the_rules_of_a_template_manifest():
     assert "| `project.name` | Its value is exactly `@NAME@` |" in text
     assert "each `@NAME@` counted as 8 bytes toward the limit of 64" in text
     toml_text = next(b for b in blocks(PACKAGE, "toml") if "@NAME@" in b)
-    assert subst["robco.toml"] is True
+    assert subst["template.robco"] is True
     doc = tomllib.loads(toml_text)
     project = doc["project"]
     assert project["name"] == "@NAME@"

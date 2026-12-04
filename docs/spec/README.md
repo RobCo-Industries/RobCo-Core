@@ -10,7 +10,7 @@ These files are the contracts for RobCo-Core and every repo built on it. Code fo
 | [BOOT_PROTOCOL.md](./BOOT_PROTOCOL.md) | Stage loading, firmware entry, handoff and launch, the one table of the state at entry, entry API, boot info, `@RC` markers and whose line each one is, failure handling | stable |
 | [PIPOS_ABI.md](./PIPOS_ABI.md) | Pip-OS entry state, syscalls, display, saves, sandbox, SDK | draft |
 | [TESTING.md](./TESTING.md) | Test layers, QEMU boot methods, `boot.json`, canary suite, SD images, CI, hardware checklists | stable |
-| [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) | The Studio project files `robco.toml` and `robco.lock`, with the path and name rules of a project | draft |
+| [STUDIO_PROJECT.md](./STUDIO_PROJECT.md) | The Studio project files, the manifest `NAME.robco` and `robco.lock`, with the path and name rules of a project | draft |
 | [SDK_PACKAGE.md](./SDK_PACKAGE.md) | SDK packages, who each rule binds, the archive, the one definition of a name with plain names, portable names and the case rule, the limits, `sdk.json`, `flags.json` and the closed lists a tool accepts, the cache and what it records, the runner ROM and the key of a run, the firmware pins, the `templates` package, what the files of a template must hold and its one check, the SDK index, tool archives, version and hash rules, the package checker, and the licences of each package | draft |
 | [SFX_MODEL.md](./SFX_MODEL.md) | Sound effect models, the synthesis that renders them, the checks and `tools/sfx_table.py` | draft |
 | [STUDIO_CLI.md](./STUDIO_CLI.md) | The `robco` command: its commands and options, `robco --version`, output streams, JSON lines, exit codes, the closed table of error codes and the order of checks, `robco new` and what it leaves, the one list of steps of `update`, `build`, `run` and `test`, what one command leaves for the next, what a build writes and deletes, the simulator card, what ends a run, scenario files and the golden images that every board shares, and `robco card check` and `robco card boot`, which judge the card image of a suite release | draft |
@@ -158,7 +158,8 @@ Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU
 
 | Part | State |
 |---|---|
-| `robco.toml`, and `robco.lock` as `robco build` reads and writes it | Specified. RobCo-Studio implements it. |
+| The manifest, and `robco.lock` as `robco build` reads and writes it | Specified. RobCo-Studio implements it. |
+| The manifest's file name `NAME.robco`, `project: many` and `manifest: file` | Specified. RobCo-Studio still reads `robco.toml`. |
 | `robco update` | Specified |
 | Plain names in the paths of a manifest and in the files a pattern matches, the spelling rule for folders and for the icon, device names refused as a project name, `target.abi` with no leading zero | Specified. RobCo-Studio holds none of the four yet. Of the path rules it holds 1, 2, 3, 5 and 7. |
 
@@ -170,9 +171,9 @@ Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU
 | The licences of `pipos`: the list and the two `LicenseRef-` texts | Specified. Pip-OS still writes MIT alone, so no `pipos` package is published yet. |
 | The closed lists of `flags.json` | Specified. RobCo-Studio holds them at every build, not at an install. The checker holds them. |
 | The runner ROM, `RUNNER.CFG`, the key of a run and the runner's markers | Specified. Pip-OS builds the runner. |
-| The `templates` package, `templates.json` and the `holotape-c` template | Specified. RobCo-Reel builds the package. RobCo-Studio installs it and reads it in `robco new`. |
+| The `templates` package, `templates.json` and the `holotape-c` template | Specified. RobCo-Reel builds the package. RobCo-Studio installs it and reads it in `robco new`. RobCo-Reel and RobCo-Studio still use `robco.toml` in a template, not `template.robco`. |
 | What the files of a template must hold, and `flags.json` and `boot.json` read at an install | Specified. RobCo-Studio reads the tokens of a template in `robco new`, and no other file of a template. An install asks that a `pipos` package lists `flags.json` and `boot.json`, and reads neither. The checker holds all four rows of what a template must hold. |
-| The package checker, `tools/sdk_check.py` | Implemented, with its tests in `tests/tools/`. Pip-OS and RobCo-Reel still run the older copy, `tools/sdk_package.py check` of Pip-OS. The State lines of the spec name the rules it does not hold yet. |
+| The package checker, `tools/sdk_check.py` | Implemented, with its tests in `tests/tools/`. Pip-OS runs it through its RobCo-Core submodule. RobCo-Reel still runs the older copy, `tools/sdk_package.py check` of Pip-OS. The State lines of the spec name the rules it does not hold yet. |
 | The index | Specified. RobCo-Studio reads a local or an `https` index. No public index exists. |
 
 ### STUDIO_CLI.md
@@ -185,7 +186,7 @@ Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU
 | The tape folders of a terminal card in `robco card check` | Specified. RobCo-Studio implements it. |
 | `--kernel-card` of `robco run` | Specified |
 | The code `project: path`, and the cache checks in every command | Specified. RobCo-Studio checks that the cache path is absolute in every command. It has no `project: path`. |
-| What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio makes seven checks. It lacks checks 1 and 8, the reading of `robco.toml` and the icon, and the case check of `NAME`. It reads no scenario file of a template, since it has no `robco test` yet. |
+| What `robco new` leaves: the checks of the current folder, its path, an entry that differs from `NAME` only in case, and the files of the template read before it writes | Specified. RobCo-Studio makes seven checks. It lacks checks 1 and 8, the reading of `template.robco` and the icon, and the case check of `NAME`. It reads no scenario file of a template, since it has no `robco test` yet. |
 | The environment of a program the tool starts: one closed table per system, for `gcc`, `objcopy` and QEMU | Specified. RobCo-Studio passes the environment of the person on to `gcc` and `objcopy` today. The rows for QEMU are not verified on a real start. |
 | The size of a golden image: 640 by 480, checked on the header before anything is inflated | Specified. The checker holds it. RobCo-Studio reads no golden image. |
 
