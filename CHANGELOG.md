@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `STUDIO_PROJECT.md`, "The manifest's file name": the manifest of a project is `NAME.robco`, the project's name followed by `.robco`, and no longer `robco.toml`. Its content does not change. A tool finds the one entry of the current folder that ends in `.robco`, in any case. New codes: `project: many`, exit 3, for two or more, and `manifest: file`, exit 3, for a file name that is not `project.name` followed by `.robco`. `project: none` names a `robco.toml` it finds and says to rename it. RobCo-Studio still reads `robco.toml`.
+- `SDK_PACKAGE.md`, templates: the manifest of a template is `template.robco` at its root, with `substitute` true. `robco new` writes it as `NAME.robco`, the one renamed file. No other path of a template ends in `.robco`, in any case and at any depth. The `holotape-c` template follows, with the same bytes. The detail text `robco.toml abi X` of `sdk: no package` is now `manifest abi X`. The state rows say Pip-OS runs `tools/sdk_check.py` through its submodule.
+- `tools/sdk_check.py`: a template lists `template.robco`, and `robco.toml` is no manifest. A path whose last component ends in `.robco`, other than `template.robco`, fails as a path that breaks the reserved names rule.
+
 - Rescue start: the state lines say Deitrix reads `PIP_START_DEFAULTS`.
 - Hang recovery and rescue start: the state lines say Pip-OS has them, and the ROM of the suite does not read `PIP_START_DEFAULTS` yet. The hang rule lists every kind of progress Pip-OS counts, the `hang` line is best effort, and progress before the second `hang_ms` of a tape told to end cancels the restart. The `wdog` row names `pipos` with `result=off timeout_ms=15999`.
 

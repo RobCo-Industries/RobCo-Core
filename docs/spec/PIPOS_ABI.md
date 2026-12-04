@@ -1531,7 +1531,7 @@ The target promises one thing: the code calls nothing newer than the target. On 
 | Larger than the headers' ABI | The compile error of the table above |
 | A change of the value | Rebuilds the startup code and every source, as a change of `NAME` or of a flag does |
 
-A project that also has a `robco.toml` sets `ABI` to the value of `target.abi`, so that both builds write the same `abi_version`. See [A project that also builds with a Makefile](./STUDIO_PROJECT.md#a-project-that-also-builds-with-a-makefile).
+A project that also has a Studio manifest, `NAME.robco`, sets `ABI` to the value of `target.abi`, so that both builds write the same `abi_version`. See [A project that also builds with a Makefile](./STUDIO_PROJECT.md#a-project-that-also-builds-with-a-makefile).
 
 ## Other versions
 

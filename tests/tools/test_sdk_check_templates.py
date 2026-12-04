@@ -57,7 +57,7 @@ def good_files():
     files = {
         "LICENSES/MIT.txt": b"MIT License\n",
         "holotape-c/icon.pbm": b"P1\n32 32\n" + b"0" * 1024 + b"\n",
-        "holotape-c/robco.toml": pkg.HOLOTAPE_C_BYTES["robco.toml"],
+        "holotape-c/template.robco": pkg.HOLOTAPE_C_BYTES["template.robco"],
         "holotape-c/src/main.c": b"/* SPDX-License-Identifier: MIT */\n#include <pipos/pip.h>\n",
         "holotape-c/tests/golden/start/ready.png": PNG,
         "holotape-c/tests/start.toml": pkg.HOLOTAPE_C_BYTES["tests/start.toml"],
@@ -304,13 +304,13 @@ def test_index_that_does_not_parse(tmp_path, raw, text):
 def second(tid="other"):
     return {"id": tid, "title": "Other", "description": "Another one.", "kind": "holotape",
             "files": [{"path": "a.c", "substitute": False},
-                      {"path": "robco.toml", "substitute": True}]}
+                      {"path": "template.robco", "substitute": True}]}
 
 
 def files_with_second(tid="other"):
     files = good_files()
     files[f"{tid}/a.c"] = b"int a;\n"
-    files[f"{tid}/robco.toml"] = OTHER_TOML
+    files[f"{tid}/template.robco"] = OTHER_TOML
     return files
 
 
@@ -354,7 +354,7 @@ INDEX_ROWS = [
     ("extra file field", lambda d: d["templates"][0]["files"][0].update(mode=1),
      "templates.json: holotape-c: files[0]: field 'mode' is not one the spec defines"),
     ("files out of order", lambda d: d["templates"][0]["files"].reverse(),
-     "templates.json: holotape-c: files: robco.toml is not after src/main.c"),
+     "templates.json: holotape-c: files: tests/golden/start/ready.png is not after tests/start.toml"),
     ("holotape-c entry differs", lambda d: d["templates"][0].update(title="Other title"),
      "templates.json: holotape-c: the entry is not the one SDK_PACKAGE.md gives"),
 ]
@@ -385,7 +385,7 @@ def test_template_path_rules(tmp_path, path, why):
     index = good_index()
     index["templates"].append(second())
     index["templates"][1]["files"] = [{"path": path, "substitute": False},
-                                      {"path": "robco.toml", "substitute": True}]
+                                      {"path": "template.robco", "substitute": True}]
     assert_fails(write(tmp_path, files=files_with_second(), index=index),
                  f"templates.json: other: files: {path!r}: the path {why}")
 
@@ -395,7 +395,7 @@ def test_template_paths_differ_only_in_case(tmp_path):
     index["templates"].append(second())
     index["templates"][1]["files"] = [{"path": "A.c", "substitute": False},
                                       {"path": "a.c", "substitute": False},
-                                      {"path": "robco.toml", "substitute": True}]
+                                      {"path": "template.robco", "substitute": True}]
     files = files_with_second()
     files["other/A.c"] = b"x"
     out = assert_fails(write(tmp_path, files=files, index=index),
@@ -408,8 +408,8 @@ def test_template_folders_differ_only_in_case(tmp_path):
     index["templates"].append(second())
     index["templates"][1]["files"] = [{"path": "Src/a.c", "substitute": False},
                                       {"path": "a.c", "substitute": False},
-                                      {"path": "robco.toml", "substitute": True},
-                                      {"path": "src/b.c", "substitute": False}]
+                                      {"path": "src/b.c", "substitute": False},
+                                      {"path": "template.robco", "substitute": True}]
     files = files_with_second()
     files["other/Src/a.c"] = files["other/src/b.c"] = b"x"
     assert_fails(write(tmp_path, files=files, index=index),
@@ -452,9 +452,9 @@ def test_template_id_twice(tmp_path):
 
 def test_other_token_in_a_substituted_file(tmp_path):
     files = good_files()
-    files["holotape-c/robco.toml"] += b"# @TITLE@\n"
+    files["holotape-c/template.robco"] += b"# @TITLE@\n"
     out = assert_fails(write(tmp_path, files=files),
-                       "holotape-c/robco.toml: holds the token @TITLE@, and only @NAME@ is replaced")
+                       "holotape-c/template.robco: holds the token @TITLE@, and only @NAME@ is replaced")
     assert out.count("@TITLE@") == 1
 
 
@@ -465,7 +465,7 @@ def test_token_in_a_copied_file_passes(tmp_path):
     assert status == 0, out
 
 
-@pytest.mark.parametrize("path", ["robco.toml", "tests/start.toml"])
+@pytest.mark.parametrize("path", ["template.robco", "tests/start.toml"])
 def test_holotape_c_file_not_byte_for_byte(tmp_path, path):
     files = good_files()
     files[f"holotape-c/{path}"] = files[f"holotape-c/{path}"].replace(b"\n", b"\r\n")
@@ -531,18 +531,48 @@ def test_paths_near_the_reserved_names_pass(tmp_path, path):
     assert status == 0, out
 
 
-@pytest.mark.parametrize("manifest", [None, "Robco.toml", "src/robco.toml"])
-def test_robco_toml_is_required(tmp_path, manifest):
+@pytest.mark.parametrize("manifest", [None, "Template.robco", "src/template.robco",
+                                      "robco.toml", "Robco.toml", "src/robco.toml"])
+def test_template_robco_is_required(tmp_path, manifest):
     index = good_index()
     index["templates"].append(second())
     files = files_with_second()
-    del files["other/robco.toml"]
+    del files["other/template.robco"]
     index["templates"][1]["files"] = [{"path": "a.c", "substitute": False}]
     if manifest:
         index["templates"][1]["files"].append({"path": manifest, "substitute": True})
+        index["templates"][1]["files"].sort(key=lambda f: f["path"].encode())
         files[f"other/{manifest}"] = OTHER_TOML
     assert_fails(write(tmp_path, files=files, index=index),
-                 "templates.json: other: files does not list robco.toml at the root")
+                 "templates.json: other: files does not list template.robco at the root")
+
+
+@pytest.mark.parametrize("path", ["a.robco", "B.ROBCO", "src/x.Robco", "d/e/f.rObCo",
+                                  "src/template.robco", "Template.robco"])
+def test_second_robco_file_is_refused(tmp_path, path):
+    """SDK_PACKAGE.md "templates.json", reserved names: no path but
+    template.robco has a last component that ends in .robco, in any case."""
+    index = good_index()
+    index["templates"].append(second())
+    index["templates"][1]["files"].append({"path": path, "substitute": False})
+    index["templates"][1]["files"].sort(key=lambda f: f["path"].encode())
+    files = files_with_second()
+    files[f"other/{path}"] = b"x"
+    assert_fails(write(tmp_path, files=files, index=index),
+                 f"templates.json: other: files: {path!r}: the path ends in .robco, "
+                 "and only the manifest template.robco at the root may")
+
+
+def test_robco_folder_is_no_manifest_name(tmp_path):
+    """Only the last component counts: a folder named x.robco is fine."""
+    index = good_index()
+    index["templates"].append(second())
+    index["templates"][1]["files"].append({"path": "x.robco/a.c", "substitute": False})
+    index["templates"][1]["files"].sort(key=lambda f: f["path"].encode())
+    files = files_with_second()
+    files["other/x.robco/a.c"] = b"x"
+    status, out = check(write(tmp_path, files=files, index=index))
+    assert status == 0, out
 
 
 @pytest.mark.parametrize("extra,ok", [(0, True), (1, False)])
@@ -611,14 +641,14 @@ def test_format_equals_formats_templates(tmp_path):
 # ---- what the files of a template must hold --------------------------------------------
 
 def other(tmp_path, toml=OTHER_TOML, extra=None, substitute=True):
-    """The package with a second template whose robco.toml is `toml`, plus
+    """The package with a second template whose template.robco is `toml`, plus
     the files `extra`, {path: (bytes, substitute)}."""
     index = good_index()
     t = second()
     t["files"] = [{"path": "a.c", "substitute": False},
-                  {"path": "robco.toml", "substitute": substitute}]
+                  {"path": "template.robco", "substitute": substitute}]
     files = files_with_second()
-    files["other/robco.toml"] = toml
+    files["other/template.robco"] = toml
     for p, (data, sub) in (extra or {}).items():
         t["files"].append({"path": p, "substitute": sub})
         files[f"other/{p}"] = data
@@ -674,8 +704,8 @@ MANIFEST_ROWS = [
      "build.sources holds 257 patterns"),
     ("source matches nothing", toml_with(b'["a.c"]', b'["b.c"]'),
      "build.sources pattern 'b.c' matches no path of the template"),
-    ("source matches robco.toml", toml_with(b'["a.c"]', b'["*"]'),
-     "build.sources pattern '*' matches robco.toml, which is no .c file"),
+    ("source matches template.robco", toml_with(b'["a.c"]', b'["*"]'),
+     "build.sources pattern '*' matches template.robco, which is no .c file"),
     ("default sources", toml_with(b'sources = ["a.c"]\n', b""),
      "build.sources pattern 'src/*.c' matches no path of the template"),
     ("source with space", toml_with(b'["a.c"]', b'["my *.c"]'),
@@ -697,7 +727,7 @@ MANIFEST_ROWS = [
 @pytest.mark.parametrize("toml,text", [(t, x) for _, t, x in MANIFEST_ROWS],
                          ids=[n for n, _, _ in MANIFEST_ROWS])
 def test_template_manifest_rules(tmp_path, toml, text):
-    assert_fails(other(tmp_path, toml), f"other/robco.toml: {text}")
+    assert_fails(other(tmp_path, toml), f"other/template.robco: {text}")
 
 
 @pytest.mark.parametrize("toml", [
@@ -740,7 +770,7 @@ BIG = b"9" * 5000
     (toml_with(b'"1.0.0"', b'"1.0.' + b"0" * 5000 + b'256"'), "project.version is not X.Y.Z"),
     (toml_with(b'"1.0.0"', b'"' + b"0" * 5000 + b'65535.0.' + b"0" * 5000 + b'255"'), None),
     (toml_with(b'"1.0.0"', b'"' + b"0" * 5000 + b'.0.0"'), None),
-    (toml_with(b"format = 1", b"format = " + BIG), "other/robco.toml: "),
+    (toml_with(b"format = 1", b"format = " + BIG), "other/template.robco: "),
     (OTHER_TOML + b"# " + BIG + b"\n", None),
 ])
 def test_long_numbers_in_a_template_manifest(tmp_path, toml, text):
@@ -772,7 +802,7 @@ def test_template_icon_rules(tmp_path, icon, ok):
 
 
 # SDK_PACKAGE.md "What the files of a template must hold", the filled
-# readings: robco.toml as it stands, then with N and with NNNNNNNN.
+# readings: template.robco as it stands, then with N and with NNNNNNNN.
 FILLED_ROWS = [
     ("escaped token", toml_with(b'name = "@NAME@"', b'name = "\\u0040NAME@"'),
      "with the name N: project.name is not N, the name put in"),
@@ -795,17 +825,17 @@ def test_template_manifest_filled_readings(tmp_path, toml, text):
     if text is None:
         assert status == 0, out
     else:
-        assert f"FAIL: other/robco.toml: {text}" in out, out
+        assert f"FAIL: other/template.robco: {text}" in out, out
         assert out.count("FAIL:") == 1, out
 
 
 # SDK_PACKAGE.md "What the files of a template must hold": the closed table
 # of which files may be substitute files.
 @pytest.mark.parametrize("path,substitute,text", [
-    ("robco.toml", True, None),
-    ("robco.toml", False, "robco.toml: substitute is false"),
+    ("template.robco", True, None),
+    ("template.robco", False, "template.robco: substitute is false"),
     ("icon.pbm", False, None),
-    ("icon.pbm", True, "robco.toml: project.icon icon.pbm has substitute true"),
+    ("icon.pbm", True, "template.robco: project.icon icon.pbm has substitute true"),
     ("tests/golden/start/ready.png", False, None),
     ("tests/golden/start/ready.png", True,
      "tests/start.toml: names the golden image tests/golden/start/ready.png, which has "
@@ -828,7 +858,7 @@ def test_which_files_may_be_substitute_files(tmp_path, path, substitute, text):
 
 def test_robco_toml_not_substituted(tmp_path):
     assert_fails(other(tmp_path, substitute=False),
-                 "other/robco.toml: substitute is false, and the manifest of a template is "
+                 "other/template.robco: substitute is false, and the manifest of a template is "
                  "substituted")
 
 
@@ -1003,7 +1033,7 @@ def test_golden_sizes_are_the_table_of_the_spec():
 
 def example_major():
     """The major of the holotape-c template that the checker holds."""
-    toml = pkg.HOLOTAPE_C_BYTES["robco.toml"]
+    toml = pkg.HOLOTAPE_C_BYTES["template.robco"]
     return toml.split(b'abi = "')[1].split(b".")[0].decode()
 
 
@@ -1036,7 +1066,7 @@ def test_one_major_when_the_two_agree(tmp_path, monkeypatch):
     assert status == 0, out
     if before != example_major():
         assert_fails(with_major(tmp_path / "b", before),
-                     "other/robco.toml: target.abi is not MAJOR.MINOR")
+                     "other/template.robco: target.abi is not MAJOR.MINOR")
 
 
 # ---- the package as RobCo-Reel builds it ---------------------------------------------
@@ -1057,7 +1087,7 @@ def test_package_as_reel_writes_it_passes(tmp_path):
             + b"".join(b"01" * 16 + b"\n" for _ in range(32)))
     tracked = {
         "icon.pbm": icon,
-        "robco.toml": pkg.HOLOTAPE_C_BYTES["robco.toml"],
+        "template.robco": pkg.HOLOTAPE_C_BYTES["template.robco"],
         "src/main.c": b"/* SPDX-License-Identifier: MIT */\n#include <pipos/pip.h>\n",
         "tests/golden/start/ready.png": png(w=640, h=480),
         "tests/start.toml": pkg.HOLOTAPE_C_BYTES["tests/start.toml"],
@@ -1066,7 +1096,7 @@ def test_package_as_reel_writes_it_passes(tmp_path):
         "id": "holotape-c", "title": "Holotape in C",
         "description": "A holotape in C that draws one screen and ends when you push the list knob.",
         "kind": "holotape",
-        "files": [{"path": p, "substitute": p == "robco.toml"} for p in sorted(tracked)]}]}
+        "files": [{"path": p, "substitute": p == "template.robco"} for p in sorted(tracked)]}]}
     data = {"LICENSES/MIT.txt": b"MIT License\n\nCopyright (c) 2026 RobCo Industries\n",
             "templates.json": reel_json(index)}
     data.update({f"holotape-c/{p}": b for p, b in tracked.items()})
@@ -1115,7 +1145,7 @@ def test_templates_json_nesting_limit(tmp_path, depth):
 def test_deep_toml_is_one_line(tmp_path, value):
     status, out = check(other(tmp_path, OTHER_TOML + b"x = " + value + b"\n"))
     assert status == 1 and out.count("FAIL:") == 1, out
-    assert ("FAIL: other/robco.toml: arrays or inline tables nest deeper than the TOML "
+    assert ("FAIL: other/template.robco: arrays or inline tables nest deeper than the TOML "
             "parser reads") in out, out
 
 
@@ -1126,7 +1156,7 @@ def test_source_patterns_cost_one_find_per_piece():
     import time
     names = {f"src/{'a' * 300}{i}.c": False for i in range(4096)}
     names.update({f"d{i}/a.c": False for i in range(50000)})
-    names["robco.toml"] = True
+    names["template.robco"] = True
     pattern = "src/" + "*a" * 12 + "*b.c"
     toml = (b'format = 1\n[project]\nname = "@NAME@"\nversion = "1.0.0"\nkind = "holotape"\n'
             b'subtype = "game"\n[target]\nplatform = "pipos"\nabi = "1.4"\n[build]\nsources = ['
@@ -1140,16 +1170,16 @@ def test_source_patterns_cost_one_find_per_piece():
 
 
 def test_the_checker_holds_the_template_bytes_of_the_spec():
-    """SDK_PACKAGE.md "The holotape-c template" gives robco.toml and
+    """SDK_PACKAGE.md "The holotape-c template" gives template.robco and
     tests/start.toml byte for byte, for ABI 1.0."""
     import re
     with open(os.path.join(ROOT, "docs", "spec", "SDK_PACKAGE.md"), encoding="utf-8") as f:
         text = f.read()
     part = text.split("### The holotape-c template", 1)[1].split("\n### ", 1)[0]
     toml = [b.encode() for b in re.findall(r"```toml\n(.*?)```", part, re.S)]
-    assert toml == [pkg.HOLOTAPE_C_BYTES["robco.toml"], pkg.HOLOTAPE_C_BYTES["tests/start.toml"]]
+    assert toml == [pkg.HOLOTAPE_C_BYTES["template.robco"], pkg.HOLOTAPE_C_BYTES["tests/start.toml"]]
     index = re.findall(r"```json\n(.*?)```", part, re.S)
     assert [json.loads(index[0])["templates"]] == [[pkg.HOLOTAPE_C]]
     assert b'\ntap = "dial_push"\n' in pkg.HOLOTAPE_C_BYTES["tests/start.toml"]
-    assert b'\nabi = "1.0"\n' in pkg.HOLOTAPE_C_BYTES["robco.toml"]
+    assert b'\nabi = "1.0"\n' in pkg.HOLOTAPE_C_BYTES["template.robco"]
     assert "ABI := 1.0" in text and "ABI := 1.4" not in text

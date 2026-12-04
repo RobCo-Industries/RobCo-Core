@@ -1,14 +1,14 @@
-# Studio projects: robco.toml and robco.lock
+# Studio projects: the manifest and robco.lock
 
-RobCo Studio is a desktop tool for the suite: a `robco` command and a window. It builds holotapes and apps for the suite's operating systems, runs them in QEMU and writes cards. A Studio project is a folder with a manifest, `robco.toml`, and a lock file, `robco.lock`. This spec fixes both files.
+RobCo Studio is a desktop tool for the suite: a `robco` command and a window. It builds holotapes and apps for the suite's operating systems, runs them in QEMU and writes cards. A Studio project is a folder with a manifest, `NAME.robco`, and a lock file, `robco.lock`. This spec fixes both files.
 
-State today: RobCo-Studio reads `robco.toml` and reads and writes `robco.lock` in `robco build`. `robco update` is not built yet. Two kinds of project exist: the `holotape-c` template of RobCo-Reel, and Culvert in Deitrix, which also builds with a Makefile. Pip-OS projects build with `pipos-app.mk`, as [PIPOS_ABI.md](./PIPOS_ABI.md#sdk) describes, and keep doing so. [SDK_PACKAGE.md](./SDK_PACKAGE.md) fixes the packages a project builds against.
+State today: RobCo-Studio reads the manifest and reads and writes `robco.lock` in `robco build`. RobCo-Studio still reads `robco.toml`, the name the manifest had before. `robco update` is not built yet. Two kinds of project exist: the `holotape-c` template of RobCo-Reel, and Culvert in Deitrix, which also builds with a Makefile. Pip-OS projects build with `pipos-app.mk`, as [PIPOS_ABI.md](./PIPOS_ABI.md#sdk) describes, and keep doing so. [SDK_PACKAGE.md](./SDK_PACKAGE.md) fixes the packages a project builds against.
 
 ## A project folder
 
 | Path | Content | Written by |
 |---|---|---|
-| `robco.toml` | The manifest. What to build and for what. | The author |
+| `NAME.robco` | The manifest. What to build and for what. `NAME` is the project's name. | The author |
 | `robco.lock` | The exact packages and tools a build used | The tool |
 | `src/` | C sources, by convention. The manifest names the files. | The author |
 | `tests/*.toml` | Scenario files. See [Scenario files](./STUDIO_CLI.md#scenario-files). | The author |
@@ -16,15 +16,29 @@ State today: RobCo-Studio reads `robco.toml` and reads and writes `robco.lock` i
 | `build/` | Every output and every intermediate file | The tool |
 | `build/gen/` | Generated C files | The tool |
 
-The project root is the folder that holds `robco.toml`. A tool looks for `robco.toml` in the current folder only. It does not search parent folders.
+The project root is the folder that holds the manifest. A tool looks for it in the current folder only. It does not search parent folders.
 
-A tool writes only under `build/` and to `robco.lock`. `robco test --update-golden` also writes under `tests/golden/`, and nothing else does. A tool never changes `robco.toml` during a build. `build/` may be deleted at any time. A project under version control commits `robco.toml` and `robco.lock` and ignores `build/`.
+### The manifest's file name
 
-## robco.toml
+The manifest is a regular file directly in the project root. Its name is the project's name followed by `.robco`: for a project named `PIPES` the file is `PIPES.robco`. The extension lets a host link the file to the tool. The content is TOML, by the rules below. `project.name` is the truth for the name.
+
+A tool finds the manifest in three steps:
+
+1. It lists the candidates: every entry directly in the current folder whose name ends in `.robco`, compared without regard to the case of ASCII letters.
+2. No candidate fails with `project: none`. When the folder holds a file `robco.toml`, the old name of the manifest, the detail says so and says to rename it to the project's name followed by `.robco`. Two or more fail with `project: many`, and the detail names them in byte order.
+3. One candidate is read and checked as the manifest, by [Errors](#errors). Then its file name must be exactly `<name>.robco`: the bytes of `project.name`, then `.robco` in lower case. Else it fails with `manifest: file`, and the detail gives the file's name and the name it must have.
+
+So a project holds no second file whose name ends in `.robco`. `robco.lock`, `build/`, `src/` and `tests/` keep their names. A tool never renames the manifest.
+
+A folder of a template holds `template.robco`. `template.robco` is in lower case and a project name is not, so it is never the manifest of a project. A command that needs a project fails in such a folder with `manifest: name` or `manifest: file`, by the order of [Errors](#errors).
+
+A tool writes only under `build/` and to `robco.lock`. `robco test --update-golden` also writes under `tests/golden/`, and nothing else does. A tool never changes the manifest during a build. `build/` may be deleted at any time. A project under version control commits the manifest and `robco.lock` and ignores `build/`.
+
+## The manifest
 
 ### Syntax
 
-`robco.toml` is TOML 1.1, encoded as UTF-8. A file that does not parse as TOML 1.1 fails with `manifest: syntax` and the line number. `robco.lock` is TOML 1.1 too, and fails with `lock: syntax`.
+The manifest is TOML 1.1, encoded as UTF-8. A file that does not parse as TOML 1.1 fails with `manifest: syntax` and the line number. `robco.lock` is TOML 1.1 too, and fails with `lock: syntax`.
 
 #### TOML 1.1 and a reader built on a 1.0 parser
 
@@ -219,9 +233,9 @@ The reason for this rule: the sealed tape of Culvert was measured equal across s
 
 #### A project that also builds with a Makefile
 
-A project may keep a Makefile that includes `pipos-app.mk` beside its `robco.toml`, as Culvert does in Deitrix. Both builds give the same tape only when both files say the same things:
+A project may keep a Makefile that includes `pipos-app.mk` beside its manifest, as Culvert does in Deitrix. Both builds give the same tape only when both files say the same things:
 
-| Makefile | `robco.toml` | Rule |
+| Makefile | The manifest | Rule |
 |---|---|---|
 | `SRCS` | `build.sources` | The same files in the same order, each named one by one, with no `*` |
 | `ABI` | `target.abi` | The same `MAJOR.MINOR`. Both files state it. See [The target ABI in pipos-app.mk](./PIPOS_ABI.md#the-target-abi-in-pipos-appmk). |
@@ -307,7 +321,7 @@ The tool seals the image with the rules of [Sealing and packing](./IMAGE_FORMAT.
 
 ```mermaid
 flowchart LR
-    M["robco.toml"] --> R["Resolve packages"]
+    M["NAME.robco"] --> R["Resolve packages"]
     L["robco.lock"] --> R
     R --> A["Compile crt0.S<br/>ABI, magic, subtype"]
     A --> C["Compile sources<br/>flags.json"]
@@ -338,6 +352,8 @@ A tool reports the first error it finds as `manifest: <code>: <detail>` and buil
 5. Each key of `[project]`, then of `[target]`, then of `[build]`, in the order of its table. For one key: `missing` when it is required and absent, `type` when its TOML type is wrong, then the code of its value: `name`, `title`, `version`, `kind`, `subtype`, `path` for an `icon` that breaks a path rule, `platform`, `abi`, `sources` for the count of patterns, and `path` for a pattern that breaks a path rule. A missing `subtype` in a holotape is `subtype`, not `missing`.
 6. The checks that look at files: the icon file, `path` and `icon`, then each pattern of `sources` in the order written, `path` and `sources`.
 
+`manifest: file` comes after these six steps, and before anything else the command does. So a manifest whose `project.name` breaks a name rule fails with `manifest: name`, whatever its file name.
+
 | Code | When |
 |---|---|
 | `syntax` | The file is not TOML 1.1 or not UTF-8 |
@@ -354,6 +370,7 @@ A tool reports the first error it finds as `manifest: <code>: <detail>` and buil
 | `abi` | `target.abi` is not `MAJOR.MINOR`, has a leading zero, is out of range, or has the wrong major |
 | `path` | A path that the manifest writes breaks one of rules 1 to 5 of [Syntax](#syntax) |
 | `icon` | The icon file is missing, is spelled in another case, is no regular file, or breaks the icon rules |
+| `file` | The manifest's file name is not `project.name` followed by `.robco`. See [The manifest's file name](#the-manifests-file-name). |
 | `sources` | `build.sources` is empty or holds more than 256 patterns, a pattern matches nothing, matches a file that is not `.c` or matches a file whose name breaks a path rule, a path names something that is no regular file, a path spells a name in another case, or two sources differ only in case |
 
 ## robco.lock
@@ -486,13 +503,13 @@ Its steps and their order are in [The steps of update, build, run and test](./ST
 | The old lock | The command does not read it. A lock that is stale, does not parse, holds a bad entry or cannot be read is replaced like any other. So `robco update` is the way out of every `lock:` error. |
 | What it installs | Each package of the resolution that the cache lacks. No tool: the next `robco build` installs `gcc`, and the next `robco run` or `robco test` installs `qemu`. |
 | What it needs of the tools | The index lists both at the version the package names, with an archive for the running host. Otherwise the resolution fails with `sdk: no tool` or `index: host`. |
-| What it leaves alone | `robco.toml`, and everything under `build/`. It builds nothing. |
+| What it leaves alone | The manifest, and everything under `build/`. It builds nothing. |
 
 `robco update` fails with the code of the first error it meets and then leaves the old `robco.lock` as it is. It writes the new lock to a temporary file in the project root and renames it over the old one, so a failure never leaves half a lock. The first build of a project writes its lock the same way.
 
 ## Examples
 
-A holotape in C. Its folder holds `robco.toml`, `robco.lock`, `icon.pbm` and `src/main.c`.
+A holotape in C. Its folder holds `PIPES.robco`, `robco.lock`, `icon.pbm` and `src/main.c`.
 
 ```toml
 format = 1
@@ -514,7 +531,7 @@ backend = "robco"
 sources = ["src/*.c"]
 ```
 
-Culvert, a project that also builds with a Makefile. Its folder, `holotapes/culvert` in Deitrix, holds `Makefile`, `robco.toml`, `icon.pbm`, four `.c` files and their headers. The Makefile says `SRCS := main.c game.c logic.c draw.c` and `ABI := 1.0`, the ABI its tape carries. By [A project that also builds with a Makefile](#a-project-that-also-builds-with-a-makefile), the manifest holds:
+Culvert, a project that also builds with a Makefile. Its folder, `holotapes/culvert` in Deitrix, holds `Makefile`, `CULVERT.robco`, `icon.pbm`, four `.c` files and their headers. The Makefile says `SRCS := main.c game.c logic.c draw.c` and `ABI := 1.0`, the ABI its tape carries. By [A project that also builds with a Makefile](#a-project-that-also-builds-with-a-makefile), the manifest holds:
 
 ```toml
 format = 1
@@ -536,7 +553,7 @@ backend = "robco"
 sources = ["main.c", "game.c", "logic.c", "draw.c"]
 ```
 
-Deitrix adds two things for this: the line `ABI := 1.0` in `holotapes/culvert/Makefile`, and `holotapes/culvert/robco.toml` with the content above. It changes no source file and no order. A later change of the ABI changes both files in one commit.
+Deitrix adds two things for this: the line `ABI := 1.0` in `holotapes/culvert/Makefile`, and `holotapes/culvert/CULVERT.robco` with the content above. It changes no source file and no order. A later change of the ABI changes both files in one commit.
 
 The lock file that a build of the first example writes. The hashes are placeholders: no package is built yet.
 

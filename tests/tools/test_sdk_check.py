@@ -1631,7 +1631,7 @@ CLOSED_ROWS = {
     "A firmware file name,": "test_sdk_check.py::test_firmware_file",
     "A holotape-c template that":
         "test_sdk_check_templates.py::test_holotape_c_file_not_byte_for_byte",
-    "A robco.toml or a": "test_sdk_check_templates.py::test_template_manifest_rules",
+    "A template.robco or a": "test_sdk_check_templates.py::test_template_manifest_rules",
     "A scenario file or": "test_sdk_check_templates.py::test_scenario_rules",
 }
 

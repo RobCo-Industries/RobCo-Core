@@ -9,7 +9,7 @@ kind: pipos or templates, picked by the name in sdk.json. --kind states the
 kind the caller expects, and a name that differs is one more failure: it
 never makes the checker read a package as another kind. For pipos it reads
 flags.json and boot.json. For templates it reads templates.json and the
-files of every template: robco.toml, each tests/<name>.toml scenario file
+files of every template: template.robco, each tests/<name>.toml scenario file
 and the golden images they name.
 
 It searches every file, sdk.json included, for each --forbid text, such as
@@ -1026,14 +1026,14 @@ HOLOTAPE_C = {
     "kind": "holotape",
     "files": [
         {"path": "icon.pbm", "substitute": False},
-        {"path": "robco.toml", "substitute": True},
         {"path": "src/main.c", "substitute": False},
+        {"path": "template.robco", "substitute": True},
         {"path": "tests/golden/start/ready.png", "substitute": False},
         {"path": "tests/start.toml", "substitute": False},
     ],
 }
 HOLOTAPE_C_BYTES = {
-    "robco.toml": b'format = 1\n\n[project]\nname = "@NAME@"\ntitle = "@NAME@"\n'
+    "template.robco": b'format = 1\n\n[project]\nname = "@NAME@"\ntitle = "@NAME@"\n'
                   b'version = "0.1.0"\nkind = "holotape"\nsubtype = "utility"\n'
                   b'icon = "icon.pbm"\n\n[target]\nplatform = "pipos"\nabi = "1.0"\n\n'
                   b'[build]\nbackend = "robco"\nsources = ["src/*.c"]\n',
@@ -1052,7 +1052,9 @@ def templates_licences(lic):
 # SDK_PACKAGE.md "templates.json": the first component of a template path
 # is none of these, compared in lower case. Only the tool writes them.
 RESERVED = ("robco.lock", "build")
-TEMPLATE_MANIFEST = "robco.toml"
+TEMPLATE_MANIFEST = "template.robco"
+# The extension of a manifest. No other path of a template ends in it.
+MANIFEST_EXT = ".robco"
 
 
 def template_path_problem(path):
@@ -1070,6 +1072,8 @@ def template_path_problem(path):
         return "has a component that starts with -"
     if fold(path.split("/")[0]) in RESERVED:
         return f"starts with {path.split('/')[0]}, a name only the tool writes in a project"
+    if path != TEMPLATE_MANIFEST and fold(path.split("/")[-1]).endswith(MANIFEST_EXT):
+        return f"ends in {MANIFEST_EXT}, and only the manifest {TEMPLATE_MANIFEST} at the root may"
     return None
 
 
@@ -1245,7 +1249,7 @@ def templates_layout(listed, data_of, dirs, fail, doc):
 
 # ---- what the files of a template must hold ------------------------------------------
 
-# SDK_PACKAGE.md "What the files of a template must hold" reads robco.toml
+# SDK_PACKAGE.md "What the files of a template must hold" reads template.robco
 # and the scenario files as TOML. The standard library has tomllib from
 # Python 3.11. On 3.9 and 3.10 the checker takes tomli, the same parser,
 # when it is installed, and otherwise fails each such file with one line.
@@ -1370,12 +1374,12 @@ def target_abi_majors():
     major of the holotape-c template of SDK_PACKAGE.md, which this checker
     holds byte for byte. They are one major, except while the examples of
     the specs still show an older one."""
-    example = re.search(rb'^abi = "([0-9]+)\.', HOLOTAPE_C_BYTES["robco.toml"], re.M)
+    example = re.search(rb'^abi = "([0-9]+)\.', HOLOTAPE_C_BYTES[TEMPLATE_MANIFEST], re.M)
     return {str(rimg.ABI_MAJOR["ROBCO78"]), example[1].decode()}
 
 
 def check_template_manifest(tid, kind, data, paths, held, fail, filled=None):
-    """robco.toml of a template, in the six steps of STUDIO_CLI.md "Order of
+    """template.robco, the manifest of a template, in the six steps of STUDIO_CLI.md "Order of
     checks". With filled None, it reads the bytes before any substitution,
     with the differences of SDK_PACKAGE.md "How the manifest of a template is
     read". With a name, it reads the bytes as robco new writes them for that
@@ -1736,7 +1740,7 @@ def png_problem(data):
 
 def check_template_files(tid, files, held, fail):
     """SDK_PACKAGE.md "What the files of a template must hold", in the order
-    of "The one check": the tokens of each file, robco.toml, then each
+    of "The one check": the tokens of each file, template.robco, then each
     scenario file with its golden images. Also the two files of holotape-c
     that the spec gives byte for byte."""
     for path, substitute in files.items():
