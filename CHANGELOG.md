@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `tools/release/manifest.py`: MFBootAgent's version in code is `MFB_VERSION_STR` in `src/robco_config.h`, `MT_VERSION_STR` in `maint/robco_config.h` and `DG_VERSION_STR` in `diag/robco_config.h`. The three must agree, or the tool fails and names each file with its value.
 - State lines: RobCo-Studio, RobCo-Reel and Deitrix use `NAME.robco` and `template.robco`. `robco new` makes all nine checks. Culvert's example manifest says version 0.1.0 and lists `input.c`.
 - `STUDIO_PROJECT.md`, "The manifest's file name": the manifest of a project is `NAME.robco`, the project's name followed by `.robco`, and no longer `robco.toml`. Its content does not change. A tool finds the one entry of the current folder that ends in `.robco`, in any case. New codes: `project: many`, exit 3, for two or more, and `manifest: file`, exit 3, for a file name that is not `project.name` followed by `.robco`. `project: none` names a `robco.toml` it finds and says to rename it. RobCo-Studio still reads `robco.toml`.
 - `SDK_PACKAGE.md`, templates: the manifest of a template is `template.robco` at its root, with `substitute` true. `robco new` writes it as `NAME.robco`, the one renamed file. No other path of a template ends in `.robco`, in any case and at any depth. The `holotape-c` template follows, with the same bytes. The detail text `robco.toml abi X` of `sdk: no package` is now `manifest abi X`. The state rows say Pip-OS runs `tools/sdk_check.py` through its submodule.

@@ -125,6 +125,37 @@ def c_define(text, name):
     return m.group(1)
 
 
+# MFBootAgent builds three images, and each seals its own version.
+# The repository has one version, so the three lines must agree.
+MFB_HEADERS = (("src/robco_config.h", "MFB_VERSION_STR"),
+               ("maint/robco_config.h", "MT_VERSION_STR"),
+               ("diag/robco_config.h", "DG_VERSION_STR"))
+
+
+def mfb_defines(read_text):
+    """The raw value of each MFBootAgent version line, by path."""
+    found = []
+    for path, define in MFB_HEADERS:
+        text = read_text(path)
+        try:
+            found.append((path, c_define(text, define)))
+        except ManifestError:
+            raise ManifestError(f"no {define} line in {path}") from None
+    return found
+
+
+def mfb_version(found):
+    """The one version the three lines agree on."""
+    for _, value in found:
+        if not (value.startswith('"') and value.endswith('"')):
+            raise ManifestError(f"MFBootAgent: version in code is not a string: {value}")
+    found = [(p, v[1:-1]) for p, v in found]
+    if len({v for _, v in found}) > 1:
+        said = ", ".join(f"{p} says {v}" for p, v in found)
+        raise ManifestError(f"MFBootAgent: version in code: {said}")
+    return found[0][1]
+
+
 def code_version(work, name, commit):
     """The version the code of commit holds, or None for RobCo-Core."""
     repo = os.path.join(work, name)
@@ -136,8 +167,7 @@ def code_version(work, name, commit):
             value = c_define(read_text("src/robco_config.h"),
                              "RETROS_VERSION_STR")
         elif name == "MFBootAgent":
-            value = c_define(read_text("src/robco_config.h"),
-                             "MFB_VERSION_STR")
+            mfb = mfb_defines(read_text)
         elif name == "UOS":
             value = c_define(read_text("src/kernel/robco_config.h"),
                              "UOS_VERSION_STR")
@@ -158,6 +188,8 @@ def code_version(work, name, commit):
         if msg.startswith(f"{name}: "):
             msg = msg[len(name) + 2:]
         raise ManifestError(f"{name}: version in code: {msg}") from None
+    if name == "MFBootAgent":
+        return mfb_version(mfb)
     if not (value.startswith('"') and value.endswith('"')):
         raise ManifestError(f"{name}: version in code is not a string: {value}")
     return value[1:-1]
