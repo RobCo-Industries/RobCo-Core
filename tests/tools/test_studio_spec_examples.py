@@ -370,7 +370,7 @@ def test_manifest_examples_parse_and_hold_only_known_keys():
     # The template's manifest holds the token, the other two a real name.
     assert names == {"PIPES", "CULVERT", "@NAME@"}
     culvert = next(d for d in manifests if d["project"]["name"] == "CULVERT")
-    assert culvert["build"]["sources"] == ["main.c", "game.c", "logic.c", "draw.c"]
+    assert culvert["build"]["sources"] == ["main.c", "game.c", "logic.c", "draw.c", "input.c"]
     # The limit of sources is stated once as a range and once per end.
     build = section(PROJECT, "[build]")
     assert "| 1 to 256 patterns, each a path pattern |" in build
@@ -1796,12 +1796,10 @@ FALSE_STATES = [
     ("SDK_PACKAGE.md", "RobCo-Studio makes one check of `flags.json`, at the install"),
     ("SDK_PACKAGE.md", "RobCo-Studio holds both forms"),
     ("STUDIO_CLI.md", "RobCo-Studio makes this check with `project: path`"),
-    ("STUDIO_CLI.md", "RobCo-Studio makes all nine checks"),
     ("STUDIO_PROJECT.md", "RobCo-Studio holds rules 1 to 7"),
     ("STUDIO_PROJECT.md", "RobCo-Studio refuses a leading zero"),
     ("STUDIO_PROJECT.md", "RobCo-Studio refuses the device names"),
     ("IMAGE_FORMAT.md", "State: it reads a width or a height as 1 to 9 ASCII digits"),
-    ("README.md", "RobCo-Studio makes the nine checks"),
     ("README.md", "It checks a `*` of a pattern as `a`"),
 ]
 

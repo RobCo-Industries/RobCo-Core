@@ -396,7 +396,7 @@ So the words "an empty folder" cover one entry only: the one spelled `NAME`. An 
 
 Check 9 gives one answer on every file system. With a folder `Pipes` in the current folder, empty or not, `robco new holotape-c PIPES` fails with `new: exists` everywhere. On a file system that folds case, `Pipes` is the entry that `PIPES` names, and the project root would keep the spelling of the older folder. On one that keeps case, the two folders would lie side by side, and no disk that folds case could hold a copy of both.
 
-State: RobCo-Studio makes seven checks: 2 to 6, the tokens of check 7, and the part of check 9 that looks at `NAME` itself. It does not make checks 1 and 8. In check 7 it reads no `template.robco` and no icon of the template. In check 9 it looks for no entry that differs from `NAME` only in case. It has no `robco test`, so it reads no scenario file and no golden image of a template. RobCo-Studio still reads and writes `robco.toml`, so it has no `project: many` and no `manifest: file` yet.
+State: RobCo-Studio makes all nine checks, 1 to 9, in that order. In check 7 it reads every file of the template and runs the part of the one check that reads them: the tokens, `template.robco` parsed as a template and filled with names, and the icon that the manifest names. In check 8 it resolves the current folder and lists its entries. In check 9 it refuses an entry that differs from `NAME` only in case. It has no `robco test`, so it reads no scenario file and no golden image of a template. It writes `template.robco` as `NAME/NAME.robco`.
 
 Which names the command refuses:
 
