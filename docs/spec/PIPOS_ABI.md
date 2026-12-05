@@ -1263,7 +1263,7 @@ The kind of an item is the `subtype` field of its image header. `holo_enumerate`
 - `holo_enumerate` lists an item of any kind, with the value in `subtype`.
 - A ROM shows kinds 0, 1, 3 and 4 in its list, and every kind it does not know. It hides kinds 2 and 5, which serve another item or the tape.
 - A ROM that meets a kind it does not know lists the item, says that it needs a newer system, and neither runs nor plays it. So a later kind needs no new major version.
-- The three constants are draft. Pip-OS already lists an item with any `subtype` value.
+- The three constants are draft. Pip-OS lists an item whose `subtype` is 0 to 255 and lists no item with a higher value: its entry holds the kind in one byte.
 
 ### Players
 

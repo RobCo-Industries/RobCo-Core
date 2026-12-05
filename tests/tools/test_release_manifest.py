@@ -31,7 +31,9 @@ def header(prefix, version="0.1.0"):
 CODE = {
     "RobCo-Core": {},
     "RETROS-BIOS": {"src/robco_config.h": header("RETROS")},
-    "MFBootAgent": {"src/robco_config.h": header("MFB")},
+    "MFBootAgent": {"src/robco_config.h": header("MFB"),
+                    "maint/robco_config.h": header("MT"),
+                    "diag/robco_config.h": header("DG")},
     "UOS": {"src/kernel/robco_config.h": header("UOS")},
     "Pip-OS": {"kernel/robco_config.h": header("PIPOS", "0.3.1")},
     "Deitrix": {"Makefile": "NAME := deitrix\nVERSION      := 0.1.0\n"},
@@ -338,6 +340,69 @@ def test_version_in_code_differs(work):
     assert code == 1
     assert len(errors(out)) == 5
     assert all("the code says" in e for e in errors(out))
+
+
+def mfb_commit(w, manifest, files):
+    """Commit files on MFBootAgent and point the manifest at the commit."""
+    sha = commit(w / "MFBootAgent", files, branch="master")
+    edit(manifest, lambda d: d["repositories"]["MFBootAgent"].update(commit=sha))
+    return sha
+
+
+def test_mfb_three_equal_versions_pass_new_and_check(work, tmp_path):
+    w, _, manifest = work
+    out = tmp_path / "new.json"
+    code, _ = tool("new", "--suite", "suite-2026.12", "--work", w, "--out", out)
+    assert code == 0
+    assert json.loads(out.read_text())["repositories"]["MFBootAgent"]["version"] == "0.1.0"
+    code, text = check(w, manifest)
+    assert code == 0, text
+
+
+@pytest.mark.parametrize("path,prefix,want", [
+    ("maint/robco_config.h", "MT", "src/robco_config.h says 0.1.0, maint/robco_config.h "
+                                   "says 0.1.1, diag/robco_config.h says 0.1.0"),
+    ("diag/robco_config.h", "DG", "src/robco_config.h says 0.1.0, maint/robco_config.h "
+                                  "says 0.1.0, diag/robco_config.h says 0.1.1"),
+])
+def test_mfb_image_version_differs(work, tmp_path, path, prefix, want):
+    w, _, manifest = work
+    mfb_commit(w, manifest, {path: header(prefix, "0.1.1")})
+    code, out = check(w, manifest)
+    assert code == 1
+    assert errors(out) == [f"::error::manifest: MFBootAgent: version in code: {want}"]
+    code, out = tool("new", "--suite", "suite-2026.12", "--work", w,
+                     "--out", tmp_path / "new.json")
+    assert code == 1
+    assert f"MFBootAgent: version in code: {want}" in out
+
+
+def test_mfb_maint_header_missing(work):
+    w, _, manifest = work
+    git(w / "MFBootAgent", "rm", "-q", "maint/robco_config.h")
+    sha = mfb_commit(w, manifest, {})
+    code, out = check(w, manifest)
+    assert code == 1
+    assert errors(out) == [f"::error::manifest: MFBootAgent: version in code: "
+                           f"{sha[:12]} has no maint/robco_config.h"]
+
+
+def test_mfb_diag_line_missing(work):
+    w, _, manifest = work
+    mfb_commit(w, manifest, {"diag/robco_config.h": "#define DG_X 1\n"})
+    code, out = check(w, manifest)
+    assert code == 1
+    assert errors(out) == ["::error::manifest: MFBootAgent: version in code: "
+                           "no DG_VERSION_STR line in diag/robco_config.h"]
+
+
+def test_mfb_version_not_a_string(work):
+    w, _, manifest = work
+    mfb_commit(w, manifest, {"maint/robco_config.h": "#define MT_VERSION_STR 0.1.0\n"})
+    code, out = check(w, manifest)
+    assert code == 1
+    assert errors(out) == ["::error::manifest: MFBootAgent: version in code is not a "
+                           "string: 0.1.0"]
 
 
 def test_pushed_tag_is_not_the_suite(work):
