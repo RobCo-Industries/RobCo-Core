@@ -2,7 +2,7 @@
 
 RobCo Studio is a desktop tool for the suite: a `robco` command and a window. It builds holotapes and apps for the suite's operating systems, runs them in QEMU and writes cards. A Studio project is a folder with a manifest, `NAME.robco`, and a lock file, `robco.lock`. This spec fixes both files.
 
-State today: RobCo-Studio reads the manifest and reads and writes `robco.lock` in `robco build`. RobCo-Studio still reads `robco.toml`, the name the manifest had before. `robco update` is not built yet. Two kinds of project exist: the `holotape-c` template of RobCo-Reel, and Culvert in Deitrix, which also builds with a Makefile. Pip-OS projects build with `pipos-app.mk`, as [PIPOS_ABI.md](./PIPOS_ABI.md#sdk) describes, and keep doing so. [SDK_PACKAGE.md](./SDK_PACKAGE.md) fixes the packages a project builds against.
+State today: RobCo-Studio reads the manifest and reads and writes `robco.lock` in `robco build`. RobCo-Studio looks the manifest up by [The manifest's file name](#the-manifests-file-name), and `robco new` writes `NAME.robco`. `robco update` is not built yet. Two kinds of project exist: the `holotape-c` template of RobCo-Reel, and Culvert in Deitrix, which also builds with a Makefile. Pip-OS projects build with `pipos-app.mk`, as [PIPOS_ABI.md](./PIPOS_ABI.md#sdk) describes, and keep doing so. [SDK_PACKAGE.md](./SDK_PACKAGE.md) fixes the packages a project builds against.
 
 ## A project folder
 
@@ -531,7 +531,7 @@ backend = "robco"
 sources = ["src/*.c"]
 ```
 
-Culvert, a project that also builds with a Makefile. Its folder, `holotapes/culvert` in Deitrix, holds `Makefile`, `CULVERT.robco`, `icon.pbm`, four `.c` files and their headers. The Makefile says `SRCS := main.c game.c logic.c draw.c` and `ABI := 1.0`, the ABI its tape carries. By [A project that also builds with a Makefile](#a-project-that-also-builds-with-a-makefile), the manifest holds:
+Culvert, a project that also builds with a Makefile. Its folder, `holotapes/culvert` in Deitrix, holds `Makefile`, `CULVERT.robco`, `icon.pbm`, five `.c` files and their headers. The Makefile says `SRCS := main.c game.c logic.c draw.c input.c` and `ABI := 1.0`, the ABI its tape carries. By [A project that also builds with a Makefile](#a-project-that-also-builds-with-a-makefile), the manifest holds:
 
 ```toml
 format = 1
@@ -539,7 +539,7 @@ format = 1
 [project]
 name = "CULVERT"
 title = "Culvert"
-version = "1.0.0"
+version = "0.1.0"
 kind = "holotape"
 subtype = "game"
 icon = "icon.pbm"
@@ -550,7 +550,7 @@ abi = "1.0"
 
 [build]
 backend = "robco"
-sources = ["main.c", "game.c", "logic.c", "draw.c"]
+sources = ["main.c", "game.c", "logic.c", "draw.c", "input.c"]
 ```
 
 Deitrix adds two things for this: the line `ABI := 1.0` in `holotapes/culvert/Makefile`, and `holotapes/culvert/CULVERT.robco` with the content above. It changes no source file and no order. A later change of the ABI changes both files in one commit.

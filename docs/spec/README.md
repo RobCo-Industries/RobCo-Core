@@ -21,7 +21,7 @@ Spots marked "pending hardware validation" may change after tests on real boards
 
 Each table lists the parts of one document. "Implemented" means the code in this repo does it today. "Specified" means the document defines it and no code of this repo does it. Where another repository of the suite does it, the row says so.
 
-A sentence that starts with "State" in these documents, and a row below that names another repository, says what the default branch of that repository does. They were read at RobCo-Studio `a4d4ac7`, Pip-OS `da00306` and RobCo-Reel `14734d3`. The states of the two card commands and of the stored tapes of a terminal were read later, at RobCo-Studio `1ea0411` and UOS `b45f0e5`. The state of rescue start in Deitrix was read at Deitrix `104b19f`. The marker tables of `BOOT_PROTOCOL.md` were compared with RETROS-BIOS `889dcfa`, MFBootAgent `12b67bf`, UOS `a27b016`, Pip-OS `aea67c6` and Deitrix `c7b987d`.
+A sentence that starts with "State" in these documents, and a row below that names another repository, says what the default branch of that repository does. They were read at RobCo-Studio `a4d4ac7`, Pip-OS `da00306` and RobCo-Reel `14734d3`. The states of the two card commands and of the stored tapes of a terminal were read later, at RobCo-Studio `1ea0411` and UOS `b45f0e5`. The state of rescue start in Deitrix was read at Deitrix `104b19f`. The states of the manifest's file name, of the checks of `robco new` and of the template's manifest were read at RobCo-Studio `2cd0936`, RobCo-Reel `c0eb647` and Deitrix `dc207bb`. The marker tables of `BOOT_PROTOCOL.md` were compared with RETROS-BIOS `889dcfa`, MFBootAgent `12b67bf`, UOS `a27b016`, Pip-OS `aea67c6` and Deitrix `c7b987d`.
 
 ### BOARD_SUPPORT.md
 
@@ -159,7 +159,7 @@ Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU
 | Part | State |
 |---|---|
 | The manifest, and `robco.lock` as `robco build` reads and writes it | Specified. RobCo-Studio implements it. |
-| The manifest's file name `NAME.robco`, `project: many` and `manifest: file` | Specified. RobCo-Studio still reads `robco.toml`. |
+| The manifest's file name `NAME.robco`, `project: many` and `manifest: file` | Specified. RobCo-Studio implements it in `robco build`, `robco new` and the window. |
 | `robco update` | Specified |
 | Plain names in the paths of a manifest and in the files a pattern matches, the spelling rule for folders and for the icon, device names refused as a project name, `target.abi` with no leading zero | Specified. RobCo-Studio holds none of the four yet. Of the path rules it holds 1, 2, 3, 5 and 7. |
 
@@ -171,8 +171,8 @@ Pip-OS, in its own repository, implements ABI 1.0. Its controls have run in QEMU
 | The licences of `pipos`: the list and the two `LicenseRef-` texts | Specified. Pip-OS still writes MIT alone, so no `pipos` package is published yet. |
 | The closed lists of `flags.json` | Specified. RobCo-Studio holds them at every build, not at an install. The checker holds them. |
 | The runner ROM, `RUNNER.CFG`, the key of a run and the runner's markers | Specified. Pip-OS builds the runner. |
-| The `templates` package, `templates.json` and the `holotape-c` template | Specified. RobCo-Reel builds the package. RobCo-Studio installs it and reads it in `robco new`. RobCo-Reel and RobCo-Studio still use `robco.toml` in a template, not `template.robco`. |
-| What the files of a template must hold, and `flags.json` and `boot.json` read at an install | Specified. RobCo-Studio reads the tokens of a template in `robco new`, and no other file of a template. An install asks that a `pipos` package lists `flags.json` and `boot.json`, and reads neither. The checker holds all four rows of what a template must hold. |
+| The `templates` package, `templates.json` and the `holotape-c` template | Specified. RobCo-Reel builds the package. RobCo-Studio installs it and reads it in `robco new`. Both use `template.robco` in a template. |
+| What the files of a template must hold, and `flags.json` and `boot.json` read at an install | Specified. RobCo-Studio reads every file of a template in `robco new`: the tokens, `template.robco` and the icon it names. It reads no scenario file and no golden image. An install asks that a `pipos` package lists `flags.json` and `boot.json`, and reads neither. The checker holds all four rows of what a template must hold. |
 | The package checker, `tools/sdk_check.py` | Implemented, with its tests in `tests/tools/`. Pip-OS runs it through its RobCo-Core submodule. RobCo-Reel runs it through `tools/sdk_package.py check` of Pip-OS, at the RobCo-Core commit that its Pip-OS pins. The State lines of the spec name the rules it does not hold yet. |
 | The index | Specified. RobCo-Studio reads a local or an `https` index. No public index exists. |
 
