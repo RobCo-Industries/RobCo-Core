@@ -1810,6 +1810,16 @@ def test_state_sentences_claim_nothing_the_tool_lacks(name, text):
     assert text not in (SPEC / name).read_text(encoding="utf-8")
 
 
+def test_the_index_counts_the_checks_of_robco_new_as_the_spec_does():
+    """The index row of what robco new leaves says the state line's count."""
+    new = section((SPEC / "STUDIO_CLI.md").read_text(encoding="utf-8"), "robco new",
+                  level="##")
+    count = re.search(r"^State: RobCo-Studio makes (all \w+ checks)", new, re.M).group(1)
+    index = (SPEC / "README.md").read_text(encoding="utf-8")
+    row = next(r for r in index.splitlines() if r.startswith("| What `robco new` leaves"))
+    assert f"RobCo-Studio makes {count}" in row
+
+
 def test_the_index_says_where_the_states_were_read():
     index = (SPEC / "README.md").read_text(encoding="utf-8")
     pattern = re.compile(r"RobCo-Studio `[0-9a-f]{7}`.*Pip-OS `[0-9a-f]{7}`.*"
