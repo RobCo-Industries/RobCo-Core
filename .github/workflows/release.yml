@@ -102,7 +102,9 @@ jobs:
           persist-credentials: false
       # A tag push reads releases/<tag>.json at the tag. A manual start
       # reads its input, or writes a manifest from the six default heads
-      # when the input is empty.
+      # when the input is empty. A named manifest needs its note,
+      # releases/<suite>.md at the same ref, copied to out/notes.md. A
+      # rehearsal has no note.
       - name: Find the manifest
         env:
           EVENT: ${{ github.event_name }}
@@ -115,15 +117,25 @@ jobs:
               *..*|*/*) echo "::error::tag $TAG is not a suite name"; exit 1 ;;
             esac
             cp "lib/releases/$TAG.json" out/manifest.json
+            note="lib/releases/$TAG.md"
           elif [ -n "$INPUT" ]; then
             case "$INPUT" in
               *..*|*/*/*) echo "::error::manifest input $INPUT is not releases/suite-*.json"; exit 1 ;;
-              releases/suite-*.json) cp "lib/$INPUT" out/manifest.json ;;
+              releases/suite-*.json)
+                cp "lib/$INPUT" out/manifest.json
+                note="lib/${INPUT%.json}.md" ;;
               *) echo "::error::manifest input $INPUT is not releases/suite-*.json"; exit 1 ;;
             esac
           else
             python3 -I lib/tools/release/manifest.py new --suite "suite-$(date -u +%Y.%m)" \
               --work w --out out/manifest.json
+          fi
+          if [ -n "${note:-}" ]; then
+            if [ ! -f "$note" ]; then
+              echo "::error::${note#lib/} is missing: a named manifest needs its note"
+              exit 1
+            fi
+            cp "$note" out/notes.md
           fi
           cat out/manifest.json
       # On a tag push the changelog rule holds and the tag must be the
@@ -236,11 +248,14 @@ jobs:
             --manifest in/manifest.json --versions card-terminal/VERSIONS.txt
           python3 -I lib/tools/release/manifest.py verify-night \
             --manifest in/manifest.json --versions card-pipboy/VERSIONS.txt
+      # The manifest job uploads notes.md only for a named manifest.
       - name: Build the release files
-        run: >-
-          python3 -I lib/tools/release/assemble.py --manifest in/manifest.json
-          --terminal card-terminal --pipboy card-pipboy --notices in/NOTICES.txt
-          --fetch-firmware in/fetch_firmware.sh --out dist
+        run: |
+          args=(--manifest in/manifest.json --terminal card-terminal
+            --pipboy card-pipboy --notices in/NOTICES.txt
+            --fetch-firmware in/fetch_firmware.sh --out dist)
+          if [ -e in/notes.md ]; then args+=(--notes in/notes.md); fi
+          python3 -I lib/tools/release/assemble.py "${args[@]}"
       - name: Show the release files
         run: |
           ls -l dist/assets
