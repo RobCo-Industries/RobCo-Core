@@ -152,3 +152,51 @@ def test_suite_year_in_other_digits_fails(inputs, tmp_path):
     args[1] = str(bad)
     r = tool(*args)
     assert r.returncode == 1 and "is not suite-YYYY.MM" in r.stdout
+
+
+NOTE = "## Before you use it\n\nOnly QEMU ran these cards.\n"
+
+
+def with_notes(args, path):
+    return [*args, "--notes", str(path)]
+
+
+def test_notes_appended(inputs, tmp_path):
+    args, _, _, out = inputs
+    note = tmp_path / "note.md"
+    note.write_text(NOTE + "\n\n")
+    r = tool(*with_notes(args, note))
+    assert r.returncode == 0, r.stdout
+    text = (out / "NOTES.md").read_text()
+    head, sep, tail = text.partition("\n\n" + NOTE.rstrip("\n"))
+    assert sep and tail == "\n"
+    assert head.endswith("`NOTICES.txt` holds the licence texts.")
+
+
+def test_no_notes_unchanged(inputs, tmp_path):
+    args, _, _, out = inputs
+    assert tool(*args).returncode == 0
+    text = (out / "NOTES.md").read_text()
+    assert text.endswith("`NOTICES.txt` holds the licence texts.\n")
+    assert "## " not in text
+
+
+@pytest.mark.parametrize("make, message", [
+    (lambda p: None, "is missing or no regular file"),
+    (lambda p: p.mkdir(), "is missing or no regular file"),
+    (lambda p: p.write_bytes(b"## a\n" + b"x" * (64 * 1024)), "is larger than 64 KiB"),
+    (lambda p: p.write_bytes(b"## a\n\xff\n"), "is not UTF-8"),
+    (lambda p: p.write_text(""), "is empty"),
+    (lambda p: p.write_text(" \n\t\n"), "is empty"),
+    (lambda p: p.write_text("# Title\n"), "does not open with a ## heading"),
+    (lambda p: p.write_text("\nSome text\n"), "does not open with a ## heading"),
+    (lambda p: p.write_text("###  deep\n"), "does not open with a ## heading"),
+])
+def test_bad_notes_fail(inputs, tmp_path, make, message):
+    args, _, _, out = inputs
+    note = tmp_path / "note.md"
+    make(note)
+    r = tool(*with_notes(args, note))
+    assert r.returncode == 1
+    assert "::error::assemble:" in r.stdout and message in r.stdout, r.stdout
+    assert not out.exists()
