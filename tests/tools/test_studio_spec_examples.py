@@ -1810,6 +1810,36 @@ def test_state_sentences_claim_nothing_the_tool_lacks(name, text):
     assert text not in (SPEC / name).read_text(encoding="utf-8")
 
 
+def test_the_index_counts_the_checks_of_robco_new_as_the_spec_does():
+    """The index row of what robco new leaves says the state line's count."""
+    new = section((SPEC / "STUDIO_CLI.md").read_text(encoding="utf-8"), "robco new",
+                  level="##")
+    count = re.search(r"^State: RobCo-Studio makes (all \w+ checks)", new, re.M).group(1)
+    index = (SPEC / "README.md").read_text(encoding="utf-8")
+    row = next(r for r in index.splitlines() if r.startswith("| What `robco new` leaves"))
+    assert f"RobCo-Studio makes {count}" in row
+
+
+def test_the_state_of_what_robco_new_leaves_names_check_7_as_made():
+    """The state line of what robco new leaves agrees with the one of robco new."""
+    leaves = section((SPEC / "STUDIO_CLI.md").read_text(encoding="utf-8"),
+                     "What robco new leaves", level="###")
+    state = re.search(r"^State: .*$", leaves, re.M).group(0)
+    assert "reads no `template.robco`" not in state
+    assert "none of the checks of check 7" not in state
+    assert "In check 7 it reads" in state
+
+
+def test_the_state_of_the_files_of_a_template_names_two_rows_held():
+    """The state line under who holds each rule says Studio holds two rows."""
+    text = (SPEC / "SDK_PACKAGE.md").read_text(encoding="utf-8")
+    start = text.index("Who holds each rule:")
+    state = re.search(r"^State: .*$", text[start:], re.M).group(0)
+    assert "nothing else of a template's files" not in state
+    assert "does not hold the second row" not in state
+    assert "RobCo-Studio holds the first two rows" in state
+
+
 def test_the_index_says_where_the_states_were_read():
     index = (SPEC / "README.md").read_text(encoding="utf-8")
     pattern = re.compile(r"RobCo-Studio `[0-9a-f]{7}`.*Pip-OS `[0-9a-f]{7}`.*"
