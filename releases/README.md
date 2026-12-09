@@ -29,6 +29,10 @@ A suite release names one commit and one version for each of the six repositorie
 - No object gives a key twice. The tool refuses a file that does.
 - The RobCo-Core commit is the library commit the stages pin. The manifest itself sits on a later commit.
 
+## The note
+
+Each manifest has a note beside it: `releases/suite-<YYYY.MM>.md` for `releases/suite-<YYYY.MM>.json`. It is the hand-written part of the release note, such as what was tested and what ran on a real board. `assemble.py --notes` adds it after the generated text. Its first line with text is a `## ` heading, never a `# ` title, since the release note has one already. The release workflow fails a named manifest with no note beside it. A manifest's file name is its `suite` followed by `.json`, or the workflow fails it before the night.
+
 ## The rules
 
 `check` reads the six checkouts under a work folder, one folder per repository, named as the repository. It reads every file at the manifest's commit with git, never from the working tree, so an edit that is not committed changes nothing. A file missing at that commit is an error that names the repository, the commit and the path. It checks every rule, prints one `::error::` line per broken rule and only then exits with 1.

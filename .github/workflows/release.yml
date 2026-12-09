@@ -143,6 +143,26 @@ jobs:
             args+=(--rehearsal)
           fi
           python3 -I lib/tools/release/manifest.py "${args[@]}"
+      # A named manifest lives in releases/<suite>.json. Its note is
+      # releases/<suite>.md for the suite the check passed, copied to
+      # out/notes.md. A rehearsal has no note.
+      - name: Find the note
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ inputs.manifest }}
+          SUITE: ${{ steps.check.outputs.suite }}
+        run: |
+          if [ "$EVENT" != push ] && [ -z "$INPUT" ]; then exit 0; fi
+          if [ "$EVENT" != push ] && [ "$INPUT" != "releases/$SUITE.json" ]; then
+            echo "::error::$INPUT holds $SUITE: a manifest lives in releases/$SUITE.json"
+            exit 1
+          fi
+          note="lib/releases/$SUITE.md"
+          if [ ! -f "$note" ]; then
+            echo "::error::releases/$SUITE.md is missing: a named manifest needs its note"
+            exit 1
+          fi
+          cp "$note" out/notes.md
       # A v tag on another commit fails every run. A missing v tag fails
       # only a tag push, since the v tags are pushed before the suite tag.
       - name: Check the v tags
@@ -236,11 +256,14 @@ jobs:
             --manifest in/manifest.json --versions card-terminal/VERSIONS.txt
           python3 -I lib/tools/release/manifest.py verify-night \
             --manifest in/manifest.json --versions card-pipboy/VERSIONS.txt
+      # The manifest job uploads notes.md only for a named manifest.
       - name: Build the release files
-        run: >-
-          python3 -I lib/tools/release/assemble.py --manifest in/manifest.json
-          --terminal card-terminal --pipboy card-pipboy --notices in/NOTICES.txt
-          --fetch-firmware in/fetch_firmware.sh --out dist
+        run: |
+          args=(--manifest in/manifest.json --terminal card-terminal
+            --pipboy card-pipboy --notices in/NOTICES.txt
+            --fetch-firmware in/fetch_firmware.sh --out dist)
+          if [ -e in/notes.md ]; then args+=(--notes in/notes.md); fi
+          python3 -I lib/tools/release/assemble.py "${args[@]}"
       - name: Show the release files
         run: |
           ls -l dist/assets

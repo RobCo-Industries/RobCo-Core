@@ -2,7 +2,7 @@
 """Build the files of a suite release from one night's two pins cards.
 
     assemble.py --manifest F --terminal DIR --pipboy DIR --notices F \\
-        --fetch-firmware F --out dist
+        --fetch-firmware F --out dist [--notes F]
 
 --terminal and --pipboy are the card folders a nightly run uploads:
 each holds its image, VERSIONS.txt and SHA256SUMS. The tool checks every
@@ -16,6 +16,12 @@ SHA-256 again. It writes into --out, which must not exist yet:
     assets/<suite>.json, a copy of the manifest
     assets/SHA256SUMS over every other file in assets/
     NOTES.md, the release note
+
+With --notes, NOTES.md ends with one empty line and the text of that
+file, the hand-written part of the note. The tool refuses the file, in
+this order, when it is missing or no regular file, larger than 64 KiB,
+not UTF-8, empty or only white space, or when its first line with text
+is no "## " heading. It checks the file before it writes anything.
 
 It does not check the manifest against the night: manifest.py
 verify-night does that. It makes no tag and no release. Standard
@@ -146,8 +152,32 @@ def notes(suite, repos, cards):
     return "\n".join(lines)
 
 
+NOTES_MAX = 64 * 1024
+
+
+def load_notes(path):
+    """The hand-written part of the note, checked, ending with one newline."""
+    if not os.path.isfile(path):
+        raise AssembleError(f"{path} is missing or no regular file")
+    with open(path, "rb") as f:
+        data = f.read(NOTES_MAX + 1)
+    if len(data) > NOTES_MAX:
+        raise AssembleError(f"{path} is larger than 64 KiB")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise AssembleError(f"{path} is not UTF-8") from None
+    if not text.strip():
+        raise AssembleError(f"{path} is empty")
+    first = next(line for line in text.splitlines() if line.strip())
+    if not first.startswith("## "):
+        raise AssembleError(f"{path} does not open with a ## heading")
+    return text.rstrip() + "\n"
+
+
 def assemble(args):
     suite, repos = load_manifest(args.manifest)
+    extra = load_notes(args.notes) if args.notes is not None else None
     if os.path.lexists(args.out):
         raise AssembleError(f"{args.out} exists already")
     folders = (args.terminal, args.pipboy)
@@ -186,6 +216,8 @@ def assemble(args):
             f.write(f"{sha256_file(os.path.join(assets, name))}  {name}\n")
     with open(os.path.join(args.out, "NOTES.md"), "w", encoding="utf-8") as f:
         f.write(notes(suite, repos, cards))
+        if extra is not None:
+            f.write("\n" + extra)
     print(f"assemble: wrote {suite} to {args.out}")
     return 0
 
@@ -198,6 +230,7 @@ def run(argv):
     p.add_argument("--notices", required=True)
     p.add_argument("--fetch-firmware", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--notes")
     args = p.parse_args(argv)
     try:
         return assemble(args)

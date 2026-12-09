@@ -32,5 +32,14 @@ Builds the files of a release from one night's two `pins` card folders, as the n
 
 ```sh
 python3 -I tools/release/assemble.py --manifest suite.json --terminal card-terminal \
-    --pipboy card-pipboy --notices NOTICES.txt --fetch-firmware tools/fetch_firmware.sh --out dist
+    --pipboy card-pipboy --notices NOTICES.txt --fetch-firmware tools/fetch_firmware.sh --out dist \
+    [--notes releases/suite-2026.12.md]
 ```
+
+`--notes FILE` adds the hand-written part of the note. `NOTES.md` is then the generated text, one empty line, and the file's text, ending with exactly one newline. Without `--notes`, `NOTES.md` is the generated text alone. The tool checks the file before it writes anything, and refuses it in this order:
+
+1. `FILE is missing or no regular file`
+2. `FILE is larger than 64 KiB`
+3. `FILE is not UTF-8`
+4. `FILE is empty`, also for a file of white space only
+5. `FILE does not open with a ## heading`, when its first line with text does not start with `## `
