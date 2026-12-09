@@ -1820,6 +1820,16 @@ def test_the_index_counts_the_checks_of_robco_new_as_the_spec_does():
     assert f"RobCo-Studio makes {count}" in row
 
 
+def test_the_state_of_what_robco_new_leaves_names_check_7_as_made():
+    """The state line of what robco new leaves agrees with the one of robco new."""
+    leaves = section((SPEC / "STUDIO_CLI.md").read_text(encoding="utf-8"),
+                     "What robco new leaves", level="###")
+    state = re.search(r"^State: .*$", leaves, re.M).group(0)
+    assert "reads no `template.robco`" not in state
+    assert "none of the checks of check 7" not in state
+    assert "In check 7 it reads" in state
+
+
 def test_the_index_says_where_the_states_were_read():
     index = (SPEC / "README.md").read_text(encoding="utf-8")
     pattern = re.compile(r"RobCo-Studio `[0-9a-f]{7}`.*Pip-OS `[0-9a-f]{7}`.*"

@@ -472,7 +472,7 @@ Step 4, said plainly. A tool makes the check of that row with the reader of scen
 
 The folder that the command leaves is spelled `NAME`, byte for byte, in the listing of the current folder. Check 9 refused every other spelling, an empty folder included, and the command renames its new folder to `NAME`.
 
-State: RobCo-Studio makes the checks of the fourth column for the name, for steps 3 and 5, and for two paths that differ only in case. It holds the paths of a template to its own path rules, not to the plain name rule. It reads no `template.robco` and no icon of a template, so it makes none of the checks of check 7. It has no `robco test` yet.
+State: RobCo-Studio makes the checks of the fourth column for the name, for steps 3 and 5, and for two paths that differ only in case. It holds the paths of a template to its own path rules, not to the plain name rule. In check 7 it reads the tokens, `template.robco` and the icon of the template. It has no `robco test` yet.
 
 ## The steps of update, build, run and test
 

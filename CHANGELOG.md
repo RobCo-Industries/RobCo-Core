@@ -4,7 +4,7 @@
 
 ## [0.1.0] - 2026-12-09
 
-- The spec index says RobCo-Studio makes all nine checks of `robco new`, as the state line of `STUDIO_CLI.md` does. A test ties the two.
+- The spec index says RobCo-Studio makes all nine checks of `robco new`, as the state line of `STUDIO_CLI.md` does. A test ties the two. The state line under "What robco new leaves" says the same.
 - `tools/release/manifest.py`: MFBootAgent's version in code is `MFB_VERSION_STR` in `src/robco_config.h`, `MT_VERSION_STR` in `maint/robco_config.h` and `DG_VERSION_STR` in `diag/robco_config.h`. The three must agree, or the tool fails and names each file with its value.
 - `PIPOS_ABI.md`, item kinds: Pip-OS lists an item whose `subtype` is 0 to 255, and none with a higher value.
 - State lines: RobCo-Studio, RobCo-Reel and Deitrix use `NAME.robco` and `template.robco`. `robco new` makes all nine checks. Culvert's example manifest says version 0.1.0 and lists `input.c`.
