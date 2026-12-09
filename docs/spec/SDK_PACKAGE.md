@@ -1181,7 +1181,7 @@ So until a tool has `robco test`, the scenario files of a new project rest on th
 
 Every file of `holotape-c` passes these rules: its icon and its golden image are no `substitute` files, and its manifest writes the token as six bytes.
 
-State: RobCo-Studio holds the first row, at an install and in `robco new`. `robco new` reads the tokens of each `substitute` file and nothing else of a template's files. An install checks the list of the template and reads none of its files. So RobCo-Studio does not hold the second row yet, and it has no `robco test`. The checker holds all four rows, with a TOML 1.0 parser. It makes the three readings, so it refuses a name written through an escape, and it refuses an icon or a golden image with `substitute` set to `true`.
+State: RobCo-Studio holds the first two rows, at an install and in `robco new`. One function checks the files of a template: it reads every file with its tokens, makes the three readings of `template.robco`, and reads the icon and the sources. An install runs it after the hashes and before the package enters the cache, and `robco new` runs it on the files in the cache. RobCo-Studio has no `robco test` and reads no scenario file, so it does not hold the third row. The checker holds all four rows, with a TOML 1.0 parser. It makes the three readings, so it refuses a name written through an escape, and it refuses an icon or a golden image with `substitute` set to `true`.
 
 #### The one check
 

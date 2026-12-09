@@ -1830,6 +1830,16 @@ def test_the_state_of_what_robco_new_leaves_names_check_7_as_made():
     assert "In check 7 it reads" in state
 
 
+def test_the_state_of_the_files_of_a_template_names_two_rows_held():
+    """The state line under who holds each rule says Studio holds two rows."""
+    text = (SPEC / "SDK_PACKAGE.md").read_text(encoding="utf-8")
+    start = text.index("Who holds each rule:")
+    state = re.search(r"^State: .*$", text[start:], re.M).group(0)
+    assert "nothing else of a template's files" not in state
+    assert "does not hold the second row" not in state
+    assert "RobCo-Studio holds the first two rows" in state
+
+
 def test_the_index_says_where_the_states_were_read():
     index = (SPEC / "README.md").read_text(encoding="utf-8")
     pattern = re.compile(r"RobCo-Studio `[0-9a-f]{7}`.*Pip-OS `[0-9a-f]{7}`.*"
