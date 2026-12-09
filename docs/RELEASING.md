@@ -44,6 +44,8 @@ A manual start is always a dry run. The `publish` job runs only when the event i
 
 What the manifest job reads:
 
+A named manifest needs its note, `releases/<suite>.md` at the same ref. The job fails without it, before the night starts, and uploads it with the manifest. The `assemble` job passes it to `assemble.py --notes`. A rehearsal has no note.
+
 - On a tag push, `releases/<tag>.json` at the tag. The tag must equal the manifest's `suite`, every rule of `check` holds, and every `v` tag must exist on its manifest commit.
 - On a manual start with the `manifest` input, that file, such as `releases/suite-2026.12.json`, at the ref the run starts from. Every rule holds. A missing `v` tag is printed and passes. A `v` tag on another commit fails.
 - On a manual start with no input, a rehearsal: `manifest.py new` writes a manifest from the five stages' default heads and the library commit they pin, and `check --rehearsal` skips the changelog rule only. `new` fails at once when the four library pins differ or Deitrix does not pin the Pip-OS head.
@@ -61,7 +63,7 @@ The manifest's RobCo-Core commit is the library commit the stages pin, not the h
    python3 -I tools/release/manifest.py check --manifest releases/suite-2026.12.json --work w
    ```
 
-   Commit it to RobCo-Core through a pull request.
+   Write its note beside it, `releases/suite-2026.12.md`: what a person must know before using a card, such as what was tested and how little ran on a real board. Its first line with text is a `## ` heading. Commit both to RobCo-Core through a pull request.
 4. Run the final dry run: start `release.yml` by hand with `manifest` set to the file. Download its `release` artifact once and check it by hand with `sha256sum -c SHA256SUMS`.
 5. Go through the checklist below.
 6. Maintainer's decision: push the tags. `manifest.py tags` prints the commands and runs none. It pushes the six `v` tags first and the suite tag last, on the RobCo-Core commit that holds the manifest. The suite tag starts the workflow, which creates the draft. Before that, `manifest.py remote-tags --require` shows whether every `v` tag is in place.
