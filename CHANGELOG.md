@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `tools/release/assemble.py --notes FILE` adds the hand-written part of the release note after the generated text. It refuses a file that is missing, larger than 64 KiB, not UTF-8, empty, or whose first line with text is no `## ` heading. The note of a suite lives beside its manifest as `releases/<suite>.md`. `release.yml` fails a named manifest with no note, uploads the note with the manifest and passes it to `assemble.py`. A rehearsal has no note.
+- `tools/release/assemble.py --notes FILE` adds the hand-written part of the release note after the generated text. It refuses a file that is missing, larger than 64 KiB, not UTF-8, empty, or whose first line with text is no `## ` heading. The note of a suite lives beside its manifest as `releases/<suite>.md`. `release.yml` fails a named manifest with no note, uploads the note with the manifest and passes it to `assemble.py`. A named manifest's file name must be its `suite` followed by `.json`, on a manual run as on a tag push, and the note follows the suite the check passed. A rehearsal has no note.
 
 ## [0.1.0] - 2026-12-09
 

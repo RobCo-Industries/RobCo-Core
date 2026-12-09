@@ -44,7 +44,7 @@ A manual start is always a dry run. The `publish` job runs only when the event i
 
 What the manifest job reads:
 
-A named manifest needs its note, `releases/<suite>.md` at the same ref. The job fails without it, before the night starts, and uploads it with the manifest. The `assemble` job passes it to `assemble.py --notes`. A rehearsal has no note.
+A named manifest lives in `releases/<suite>.json`, named after its `suite` key. It needs its note, `releases/<suite>.md` at the same ref, chosen by the suite the check passed. The job fails a differing file name or a missing note before the night starts, and uploads the note with the manifest. The `assemble` job passes it to `assemble.py --notes`. A rehearsal has no note.
 
 - On a tag push, `releases/<tag>.json` at the tag. The tag must equal the manifest's `suite`, every rule of `check` holds, and every `v` tag must exist on its manifest commit.
 - On a manual start with the `manifest` input, that file, such as `releases/suite-2026.12.json`, at the ref the run starts from. Every rule holds. A missing `v` tag is printed and passes. A `v` tag on another commit fails.

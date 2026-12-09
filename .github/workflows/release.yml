@@ -102,9 +102,7 @@ jobs:
           persist-credentials: false
       # A tag push reads releases/<tag>.json at the tag. A manual start
       # reads its input, or writes a manifest from the six default heads
-      # when the input is empty. A named manifest needs its note,
-      # releases/<suite>.md at the same ref, copied to out/notes.md. A
-      # rehearsal has no note.
+      # when the input is empty.
       - name: Find the manifest
         env:
           EVENT: ${{ github.event_name }}
@@ -117,25 +115,15 @@ jobs:
               *..*|*/*) echo "::error::tag $TAG is not a suite name"; exit 1 ;;
             esac
             cp "lib/releases/$TAG.json" out/manifest.json
-            note="lib/releases/$TAG.md"
           elif [ -n "$INPUT" ]; then
             case "$INPUT" in
               *..*|*/*/*) echo "::error::manifest input $INPUT is not releases/suite-*.json"; exit 1 ;;
-              releases/suite-*.json)
-                cp "lib/$INPUT" out/manifest.json
-                note="lib/${INPUT%.json}.md" ;;
+              releases/suite-*.json) cp "lib/$INPUT" out/manifest.json ;;
               *) echo "::error::manifest input $INPUT is not releases/suite-*.json"; exit 1 ;;
             esac
           else
             python3 -I lib/tools/release/manifest.py new --suite "suite-$(date -u +%Y.%m)" \
               --work w --out out/manifest.json
-          fi
-          if [ -n "${note:-}" ]; then
-            if [ ! -f "$note" ]; then
-              echo "::error::${note#lib/} is missing: a named manifest needs its note"
-              exit 1
-            fi
-            cp "$note" out/notes.md
           fi
           cat out/manifest.json
       # On a tag push the changelog rule holds and the tag must be the
@@ -155,6 +143,26 @@ jobs:
             args+=(--rehearsal)
           fi
           python3 -I lib/tools/release/manifest.py "${args[@]}"
+      # A named manifest lives in releases/<suite>.json. Its note is
+      # releases/<suite>.md for the suite the check passed, copied to
+      # out/notes.md. A rehearsal has no note.
+      - name: Find the note
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ inputs.manifest }}
+          SUITE: ${{ steps.check.outputs.suite }}
+        run: |
+          if [ "$EVENT" != push ] && [ -z "$INPUT" ]; then exit 0; fi
+          if [ "$EVENT" != push ] && [ "$INPUT" != "releases/$SUITE.json" ]; then
+            echo "::error::$INPUT holds $SUITE: a manifest lives in releases/$SUITE.json"
+            exit 1
+          fi
+          note="lib/releases/$SUITE.md"
+          if [ ! -f "$note" ]; then
+            echo "::error::releases/$SUITE.md is missing: a named manifest needs its note"
+            exit 1
+          fi
+          cp "$note" out/notes.md
       # A v tag on another commit fails every run. A missing v tag fails
       # only a tag push, since the v tags are pushed before the suite tag.
       - name: Check the v tags
